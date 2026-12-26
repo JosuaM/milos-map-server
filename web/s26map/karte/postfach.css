@@ -1,0 +1,29 @@
+/* Reiter "Postfach" (karte/postfach.js). Grundform der Knoepfe: rahmen.css. */
+.po-karten { display: flex; gap: 2px; margin-bottom: 8px; }
+.po-karte { flex: 1; padding: 7px 4px; border: 0; border-radius: 8px; background: rgba(255,255,255,.06); color: #fff; font: 600 13px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.po-karte:hover { background: rgba(255,255,255,.12); }
+.po-karte.an { background: rgba(255,255,255,.2); }
+.po-nachricht { margin: 6px 0; padding: 9px 10px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.po-neu { background: rgba(88,101,242,.22); box-shadow: inset 3px 0 0 #6b77f5; }
+.po-kopf { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.po-kopf small, .po-zaehler { color: rgba(255,255,255,.55); white-space: nowrap; }
+.po-text { margin: 5px 0 7px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.po-tasten { display: flex; flex-wrap: wrap; gap: 6px; }
+.po-klein { padding: 5px 9px; border: 0; border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; font: 600 12px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.po-klein:hover { background: rgba(255,255,255,.2); }
+.po-rot { color: #ff8a80; }
+.po-rot[data-sicher], .po-rot[data-sicher]:hover { background: #b3261e; color: #fff; }
+.po-form { display: flex; flex-direction: column; gap: 8px; }
+/* 16px: sonst zoomt das Handy beim Antippen hinein */
+.po-form select, .po-form textarea, .po-wahl { width: 100%; box-sizing: border-box; padding: 8px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }
+.po-form textarea { resize: vertical; }
+.po-form option, .po-wahl option { background: #262a33; color: #fff; }
+.po-zaehler { font-size: 12px; text-align: right; }
+.po-haupt { background: #5865f2; text-align: center; }
+.po-haupt:hover { background: #6b77f5; }
+.po-haupt:disabled { opacity: .6; }
+.po-titel { margin: 14px 4px 4px; font-size: 13px; }
+.po-stumm { display: flex; justify-content: space-between; align-items: center; padding: 4px; font-size: 14px; }
+.po-hinweis { margin: 4px 4px 8px; font-size: 13px; color: #ffd27a; }
+.po-meldung, .po-leer { margin: 8px 4px; font-size: 13px; color: rgba(255,255,255,.75); }
+.po-daten { display: block; margin: 14px 4px 0; font-size: 12px; color: rgba(255,255,255,.55); }

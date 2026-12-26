@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{NAME}} – Deine Daten auf der Karte</title>
+  <link rel="stylesheet" href="../assets/fonts/roboto.css">
+  <style>
+    body { margin: 0; padding: 24px 16px 48px; background: #1b1b1b; color: #e8e8e8; font: 16px/1.55 "Roboto", system-ui, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; }
+    a { color: #7da3c0; }
+    h2 { margin-top: 28px; font-size: 18px; }
+  </style>
+</head>
+<body>
+<main>
+  <p><a href="../s26map/map.html">← Zur Karte</a></p>
+  <h1>Deine Daten auf der Karte</h1>
+  <p>Die Karte „{{NAME}}“ gehört zum Minecraft-Server {{SERVER}}. Die Karten-Mod schaut nur zu: Sie bewegt dich nicht, klickt nicht und spielt nicht für dich.</p>
+
+  <h2>Was die Mod sendet</h2>
+  <p>Nur, wenn du sie mit dieser Karte verbunden hast und das Teilen eingeschaltet ist:</p>
+  <ul>
+    <li>Gelände von oben: Blockname, Höhe, Biomfarbe. Nie Bilder von deinem Bildschirm.</li>
+    <li>Deinen Minecraft-Namen, deine Kennung (UUID) und beim Verbinden den Nachweis deines Kontos.</li>
+    <li>Deinen Standort, solange der Standort-Schalter an ist.</li>
+    <li>Verlauf: deine Wege (grob), Blöcke, die du setzt oder abbaust, und was du aus Kisten, Fässern oder Öfen nimmst oder hineinlegst. Du siehst ihn auf der Karte unter „Verlauf“ und in der Mod unter <code>/map history</code>.</li>
+    <li>Die Mod hält außerdem eine Spur auf deinem PC. Die bleibt dort; du kannst sie in der Mod abschalten, speichern und löschen.</li>
+    <li>Todesstellen und die Tageszeit im Spiel.</li>
+    <li>Was du selbst anlegst: Wegpunkte, Aufgaben, Zeichnungen, Nachrichten.</li>
+    <li>Fehlerberichte nur, wenn du selbst einen abschickst. Du siehst ihn vorher.</li>
+  </ul>
+  <p>Ist der Standort-Schalter aus, erscheint dein Punkt nicht. Gesetzte und abgebaute Blöcke, was du aus Kisten nimmst oder hineinlegst, Todesstellen und das Gelände um dich herum werden weiter gesendet. Alles stoppen: <code>/map off</code>. In Sperrzonen wird nichts aufgezeichnet.</p>
+
+  <h2>Wer was sieht</h2>
+  <ul>
+    <li><b>{{SEHEN}}:</b> Gelände und Standorte in den freigegebenen Gebieten, öffentliche Wegpunkte und Aufgaben.</li>
+    <li><b>Mitglieder:</b> zusätzlich geschützte Inhalte.</li>
+    <li><b>Nur du:</b> Nachrichten sehen du und die Person, an die sie gehen; deinen Verlauf siehst du. Ausnahme: das Team.</li>
+    <li><b>Team und Betreiber:</b> können Nachrichten und Verläufe ansehen. Jede solche Einsicht wird vermerkt (wer, wann, wessen, nie der Inhalt).</li>
+  </ul>
+
+  <h2>Wo und wie lange</h2>
+  <p>Gespeichert wird bei Cloudflare im Konto des Betreibers. Verläufe fallen weg, wenn dein Platz voll ist (früher löschen kann sie nur das Team); Nachrichten bleiben, bis sie gelöscht werden; Fehlerberichte sieben Tage; Gelände und Wegpunkte, bis sie überschrieben oder gelöscht werden.</p>
+
+  <p>Die Karten-Webseite lädt Spielerköpfe von fremden Bilddiensten; dabei sehen diese Dienste deine Netzadresse.</p>
+
+  <p>Meldest du dich auf der Webseite mit Discord an, kennt sie deinen Namen und deine Discord-Kennung und ob du auf dem Discord-Server bist. Die Anmeldung liegt 30 Tage in deinem Browser.</p>
+
+  <h2>Fragen oder etwas löschen lassen</h2>
+  <p>{{KONTAKT}}</p>
+</main>
+  <p><small>Kein offizielles Minecraft-Produkt. Nicht von Mojang oder Microsoft genehmigt oder mit ihnen verbunden.</small></p>
+</body>
+</html>

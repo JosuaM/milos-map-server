@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self'; connect-src 'self' http://127.0.0.1:8787 ws://127.0.0.1:8787; base-uri 'none'; form-action 'none'">
+  <title>Gemeinschaftskarte verwalten</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../assets/leaflet-1.9.4/leaflet.css" />
+  <style>
+    @font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("../assets/fonts/InterTight.woff2") format("woff2"); }
+    @font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("../assets/fonts/InterTight-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+0304, U+0308, U+1E00-1E9F, U+2020, U+20A0-20C0; }
+    :root {
+      --bg: #1b1b1b; --panel: #232323; --popup: #2c2c2c;
+      --line: rgba(255,255,255,.09); --line2: rgba(255,255,255,.16);
+      --text: rgba(255,255,255,.92); --muted: rgba(255,255,255,.55);
+      --accent: #7da3c0; --danger: #ef6b6b; --ok: #5ad18a; --warn: #f0c14b;
+      --hover: rgba(255,255,255,.09); --radius: 5px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 14px "Inter Tight", "Segoe UI", system-ui, sans-serif; }
+    button, input { font: inherit; color: inherit; }
+    button { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: var(--radius); background: transparent; cursor: pointer; }
+    button:hover:not(:disabled) { background: var(--hover); }
+    button:disabled { opacity: .35; cursor: default; }
+    a.knopf { display: inline-flex; align-items: center; min-height: 34px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: var(--radius); color: inherit; text-decoration: none; }
+    a.knopf:hover { background: var(--hover); }
+    a.zurueck { color: var(--muted); font-size: 13px; text-align: center; }
+    button.haupt { border-color: var(--accent); font-weight: 600; }
+    button.rot:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+    button.haupt.rot { border-color: var(--danger); }
+    input { width: 100%; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg); outline: none; }
+    input:focus { border-color: var(--accent); }
+
+    #tor { height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    #tor form { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px; padding: 22px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+    #tor b { font-size: 17px; }
+    #torFehler { color: var(--danger); }
+
+    #alles { height: 100%; display: grid; grid-template-columns: 1fr 360px; }
+    #kartenbereich { position: relative; min-width: 0; min-height: 0; }
+    #karte { position: absolute; inset: 0; background: #0f1115; }
+    #karte.zeichnet { cursor: crosshair; }
+    .leaflet-container .leaflet-tile { mix-blend-mode: normal !important; }
+    #dims { position: absolute; z-index: 800; top: 10px; right: 10px; display: flex; gap: 4px; }
+    #dims button { background: var(--popup); }
+    #dims button.an { border-color: var(--accent); }
+    #alterKnopf { margin-left: 8px; }
+    #legende { position: absolute; z-index: 800; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 10px; max-width: calc(100% - 20px); padding: 6px 10px; background: var(--popup); border: 1px solid var(--line2); border-radius: var(--radius); font-size: 12.5px; }
+    #legende i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; }
+    .alter { image-rendering: pixelated; }
+    #hinweis { position: absolute; z-index: 800; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--popup); border: 1px solid var(--accent); border-radius: var(--radius); white-space: nowrap; }
+
+    #seite { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+    #kopf { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+    #kopf b { font-size: 15px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #kopf .leer { flex: 1; }
+    .marke { padding: 2px 7px; border: 1px solid var(--warn); border-radius: var(--radius); color: var(--warn); font-size: 12px; }
+    #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0 8px 8px; border-bottom: 1px solid var(--line); }
+    #tabs button { padding: 6px 2px; border-color: transparent; color: var(--muted); min-width: 0; font-size: 13px; }
+    #tabs button.an { color: var(--text); background: var(--hover); border-color: var(--line2); }
+    #meldung { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--warn); }
+    #meldung.fehler { color: var(--danger); }
+    .inhalt { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .inhalt > * { flex-shrink: 0; }   /* sonst quetscht eine lange Liste die Kaesten auf die Mindesthoehe und der Text ragt heraus */
+    .zeile { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--popup); text-align: left; }
+    button.zeile { align-items: stretch; justify-content: flex-start; gap: 3px; }
+    button.zeile:hover { border-color: var(--line2); }
+    .oben { display: flex; align-items: baseline; gap: 8px; }
+    .oben .name { font-weight: 600; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .oben .wann { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .klein { color: var(--muted); font-size: 12.5px; }
+    .punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; align-self: center; }
+    .gesperrt { color: var(--danger); font-size: 12px; }
+    .rolle { color: var(--accent); font-size: 12px; white-space: nowrap; }
+    .rolle.besitzer { color: var(--warn); }
+    .knoepfe { display: flex; flex-wrap: wrap; gap: 6px; }
+    .knoepfe button { flex: 1; }
+    .nichts { color: var(--muted); text-align: center; padding: 28px 8px; }
+    .gross { min-height: 42px; }
+    h3 { margin: 10px 2px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+    h3.rot { color: var(--danger); }
+    p.klein { margin: 0 2px; }
+    p.rot { color: var(--danger); }
+    button.kopf { justify-content: flex-start; min-height: 0; padding: 0; border: 0; text-align: left; }
+    button.kopf .wann { margin-left: auto; }
+    .mehr { display: flex; flex-direction: column; gap: 8px; }
+    .gefahr { padding-top: 8px; border-top: 1px solid var(--line); }
+    .gefahr button { border-color: var(--danger); color: var(--danger); }
+    #protokollArten button.an { border-color: var(--accent); }
+    pre { margin: 0; max-height: 260px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    dialog { width: min(360px, calc(100vw - 24px)); padding: 18px; color: var(--text); background: var(--popup); border: 1px solid var(--line2); border-radius: var(--radius); }
+    dialog::backdrop { background: rgba(0,0,0,.6); }
+    dialog form { display: flex; flex-direction: column; gap: 14px; }
+    dialog b { font-size: 16px; overflow-wrap: anywhere; }
+    dialog p { margin: 0; color: var(--muted); }
+    select { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--bg); color: inherit; font: inherit; }
+    .ecken { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 8px; align-items: center; }
+    .ecken span { color: var(--muted); }
+
+    @media (max-width: 760px) {
+      #alles { grid-template-columns: 1fr; grid-template-rows: 42% 58%; }
+      #seite { border-left: 0; border-top: 1px solid var(--line); }
+      #tabs button { font-size: 12px; }
+      #hinweis { white-space: normal; width: calc(100% - 20px); }
+    }
+  </style>
+</head>
+<body>
+  <div id="tor" hidden>
+    <form id="torForm">
+      <b>Gemeinschaftskarte verwalten</b>
+      <button type="button" class="haupt gross" id="torDiscord" hidden>Mit Discord anmelden</button>
+      <input id="torFeld" type="password" placeholder="Betreiber-Schlüssel" aria-label="Betreiber-Schlüssel" autocomplete="current-password">
+      <div id="torFehler" hidden></div>
+      <button class="haupt gross">Öffnen</button>
+      
+    </form>
+  </div>
+
+  <div id="alles" hidden>
+    <div id="kartenbereich">
+      <div id="karte"></div>
+      <div id="dims"></div>
+      <div id="legende" hidden></div>
+      <div id="hinweis" hidden><span>Zieh ein Rechteck auf</span><button id="zeichnenAus">Abbrechen</button></div>
+    </div>
+    <div id="seite">
+      <div id="kopf">
+        <b>Verwaltung</b>
+        <span class="marke" id="probeMarke" hidden>Probekarte</span>
+        <span class="leer"></span>
+        <a class="knopf" id="zurKarte" href="map.html">Karte</a>
+        <a class="knopf" id="webseite" href="../index.html" title="Pläne, Flächen, Fotos, Veröffentlichen" hidden>Webseite</a>
+        <button id="abmelden">Abmelden</button>
+      </div>
+      <div id="tabs">
+        <button data-tab="neues" class="an">Übersicht</button>
+        <button data-tab="spieler">Spieler</button>
+        <button data-tab="gebiete">Gebiete</button>
+        <button data-tab="welten">Welten</button>
+        <button data-tab="zugang">Zugang</button>
+        <button data-tab="protokoll">Protokoll</button>
+      </div>
+      <div id="meldung" hidden></div>
+      <div class="inhalt" id="t-neues"></div>
+      <div class="inhalt" id="t-spieler" hidden>
+        <button class="haupt gross" id="mitgliedNeu">Mitglied eintragen</button>
+        <div id="spielerListe" style="display: contents"></div>
+      </div>
+      <div class="inhalt" id="t-gebiete" hidden>
+        <h3>Öffentlich</h3>
+        <div class="knoepfe"><button class="haupt" data-neu="oeffentlich" data-wie="karte">Aufziehen</button><button data-neu="oeffentlich">Koordinaten</button></div>
+        <div id="oeffentlich" style="display: contents"></div>
+        <h3>Sperrzonen</h3>
+        <p class="klein">Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt.</p>
+        <div class="knoepfe"><button class="haupt" data-neu="sperre" data-wie="karte">Aufziehen</button><button data-neu="sperre">Koordinaten</button></div>
+        <div id="sperrzonen" style="display: contents"></div>
+        <h3 class="rot">Löschzonen</h3>
+        <p class="klein">Von hier wird alles gelöscht und nicht mehr gezeigt.</p>
+        <div id="gebiete" style="display: contents"></div>
+        <div class="knoepfe gefahr"><button data-neu="loesch" data-wie="karte">Aufziehen</button><button data-neu="loesch">Koordinaten</button></div>
+      </div>
+      <div class="inhalt" id="t-welten" hidden>
+        <div id="welten" style="display: contents"></div>
+        <button class="haupt gross" id="weltNeu">Neue Welt</button>
+        <div id="kartenTeil" style="display: contents">
+          <h3>Karten</h3>
+          <div id="kartenListe" style="display: contents"></div>
+          <button class="gross" id="karteNeu">Neue Karte</button>
+        </div>
+      </div>
+      <div class="inhalt" id="t-zugang" hidden>
+        <h3>Webleser</h3>
+        <div id="webleser" style="display: contents"></div>
+        <div id="schluesselTeil" style="display: contents">
+          <h3>Mitgliederschlüssel</h3>
+          <div class="zeile" id="schluesselKasten" hidden>
+            <span>Diese Zeile gibst du deinen Spielern. Sie wird nur jetzt gezeigt.</span>
+            <input id="schluesselZeile" type="password" readonly>
+            <div class="knoepfe"><button class="haupt" id="schluesselKopieren">Kopieren</button></div>
+          </div>
+          <div class="knoepfe gefahr"><button id="schluesselNeu">Neuen Schlüssel erzeugen</button></div>
+        </div>
+      </div>
+      <div class="inhalt" id="t-protokoll" hidden>
+        <div class="knoepfe" id="protokollArten"><button data-art="rechte">Rechte</button><button data-art="einsichten">Einsichten</button><button data-art="berichte">Fehlerberichte</button></div>
+        <div id="protokollListe" style="display: contents"></div>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="frage">
+    <form method="dialog">
+      <b id="frageTitel"></b>
+      <p id="frageText"></p>
+      <div class="knoepfe">
+        <button value="nein" autofocus>Abbrechen</button>
+        <button value="ja" id="frageJa" class="haupt"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="weltDialog">
+    <form id="weltForm">
+      <b id="weltTitel"></b>
+      <input id="wName" placeholder="Name, z. B. Weihnachts-Event" maxlength="60" autocomplete="off" required>
+      <input id="wAdresse" placeholder="Server, z. B. play.example.org" autocomplete="off" required>
+      <input id="wKennung" placeholder="Kennung (leer = jede Welt dieses Servers)" maxlength="120" autocomplete="off">
+      <p>Server und Kennung bekommst du im Spiel: in der Welt <code>/map world</code> schreiben, „Kopieren“ anklicken und hier einfügen.</p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="bereichDialog">
+    <form id="bereichForm">
+      <b id="bereichTitel"></b>
+      <input id="bName" placeholder="Name, z. B. Baufeld" maxlength="60" autocomplete="off" required>
+      <select id="bWelt" aria-label="Welt"></select>
+      <select id="bDim" aria-label="Dimension">
+        <option value="overworld">Oberwelt</option>
+        <option value="nether">Nether</option>
+        <option value="end">End</option>
+      </select>
+      <div class="ecken">
+        <span>X</span><input id="bX1" type="number" required>
+        <span>Z</span><input id="bZ1" type="number" required>
+        <span>X</span><input id="bX2" type="number" required>
+        <span>Z</span><input id="bZ2" type="number" required>
+      </div>
+      <p>Zwei gegenüberliegende Ecken. Was darin liegt, sehen alle.</p>
+      <div class="ecken">
+        <span>Y von</span><input id="bYVon" type="number" placeholder="leer">
+        <span>Y bis</span><input id="bYBis" type="number" placeholder="leer">
+      </div>
+      <p>Höhenbereich, nur für Ausnahmen (zum Beispiel eine Basis in einer Höhle): Die Mod zeigt hier einen Querschnitt von Y „von“ bis Y „bis“ statt der Oberfläche. Leer lassen = übliche Oberfläche. Das weicht von der Regel „nur sichtbare Oberfläche“ ab, nur setzen, wenn der Server es erlaubt.</p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="hoeheDialog">
+    <form id="hoeheForm">
+      <b id="hoeheTitel"></b>
+      <div class="ecken">
+        <span>Y von</span><input id="hVon" type="number" placeholder="leer">
+        <span>Y bis</span><input id="hBis" type="number" placeholder="leer">
+      </div>
+      <p>Querschnitt von Y „von“ bis Y „bis“ statt der Oberfläche (beides eingeschlossen). Beide Felder leer = wieder die Oberfläche. Die Mod meldet dann alles in diesem Gebiet neu. Das weicht von der Regel „nur sichtbare Oberfläche“ ab: nur setzen, wenn der Server es erlaubt.</p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="karteDialog">
+    <form id="karteForm">
+      <b id="karteTitel">Neue Karte</b>
+      <input id="kName" placeholder="Name, z. B. Weihnachts-Event" maxlength="60" autocomplete="off" required>
+      <p id="karteText"></p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="gebietDialog">
+    <form id="gebietForm">
+      <b>Löschzone</b>
+      <input id="gName" placeholder="Name, z. B. Basis von Steve" maxlength="60" autocomplete="off">
+      <div class="ecken">
+        <span>X</span><input id="gX1" type="number" required>
+        <span>Z</span><input id="gZ1" type="number" required>
+        <span>X</span><input id="gX2" type="number" required>
+        <span>Z</span><input id="gZ2" type="number" required>
+      </div>
+      <p>Niemand bekommt von hier noch etwas zu sehen. Was bisher von hier gesendet wurde, wird gelöscht.</p>
+      <div class="knoepfe">
+        <button type="button" id="gAbbrechen">Abbrechen</button>
+        <button class="haupt rot">Löschen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sperrDialog">
+    <form id="sperrForm">
+      <b>Sperrzone</b>
+      <input id="sName" placeholder="Name, z. B. Basis von Steve" maxlength="60" autocomplete="off">
+      <select id="sWelt" aria-label="Welt"></select>
+      <select id="sDim" aria-label="Dimension">
+        <option value="overworld">Oberwelt</option>
+        <option value="nether">Nether</option>
+        <option value="end">End</option>
+      </select>
+      <div class="ecken">
+        <span>X</span><input id="sX1" type="number" required>
+        <span>Z</span><input id="sZ1" type="number" required>
+        <span>X</span><input id="sX2" type="number" required>
+        <span>Z</span><input id="sZ2" type="number" required>
+      </div>
+      <p>Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt.</p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="mitgliedDialog">
+    <form id="mitgliedForm">
+      <b id="mitgliedTitel"></b>
+      <input id="mName" placeholder="Minecraft-Name" maxlength="16" autocomplete="off">
+      <input id="mDiscord" placeholder="Discord-ID (Zahl)" inputmode="numeric" pattern="\d{5,20}" maxlength="20" autocomplete="off">
+      <input id="mDiscordName" placeholder="Discord-Name" maxlength="40" autocomplete="off">
+      <input id="mBasis" placeholder="Basis, z. B. am Nordstrand" maxlength="80" autocomplete="off">
+      <p id="mFehler" class="rot" hidden></p>
+      <div class="knoepfe">
+        <button type="button" value="zu">Abbrechen</button>
+        <button class="haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="../assets/leaflet-1.9.4/leaflet.js"></script>
+  <script src="/kacheln/hd/daten/index.js"></script>
+  <script src="blockkacheln.js"></script>
+  <script src="../admin/anmeldung.js?v=2"></script>
+  <script src="config.js"></script>
+  <script src="account.js?v=2"></script>
+  <script src="verwalten.js?v=8"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+/* Suche (karte/suche.js). Grundform der Knoepfe: rahmen.css. */
+.su-feld { width: 100%; box-sizing: border-box; margin: 2px 0 6px; padding: 9px 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }
+.su-titel { margin: 12px 4px 4px; font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: rgba(255,255,255,.5); }
+.su-spieler { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0; padding: 7px 9px; border-radius: 9px; background: rgba(255,255,255,.05); font-size: 14px; }
+.su-spieler img { flex: none; border-radius: 3px; image-rendering: pixelated; }
+.su-name { padding: 0; border: 0; background: transparent; color: #fff; font: 600 14px "Roboto", system-ui, Arial, sans-serif; text-align: left; }
+button.su-name { cursor: pointer; }
+button.su-name:hover { text-decoration: underline; }
+.su-online { width: 8px; height: 8px; border-radius: 50%; background: #4caf50; }
+.su-clan { padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.14); font-size: 11px; font-weight: 600; }
+.su-link { color: #9fc3ff; font-size: 13px; text-decoration: none; }
+.su-spieler .su-link { margin-left: auto; }
+.su-spieler span[style] ~ .su-link { margin-left: 0; }
+.su-link:hover { text-decoration: underline; }
+div > .su-link { display: inline-block; margin: 10px 4px; }
+.su-karte { margin-left: 8px; color: rgba(255,255,255,.55); font-weight: 500; }
+.su-leer { margin: 10px 4px; color: rgba(255,255,255,.6); font-size: 13px; }

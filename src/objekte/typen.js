@@ -1,0 +1,224 @@
+// Die Objektarten: Grenzen und Pruefung der Eingaben (Vertrag Etappe 3, Abschnitte 4, 5, 9). Reine Funktionen, keine Rechte.
+import { DIMS } from "../welten.js";
+
+export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone"];
+export const SICHTEN = ["oeffentlich", "geschuetzt", "teamintern"];
+
+export const GRENZEN = {
+  waypoint_set: { karte: 100, welt: 30 },
+  waypoint: { karte: 2000, set: 300, bytes: 4096, fotos: 8 },
+  task: { karte: 1000, bereich: 400, bytes: 12 * 1024, material: 60, bilder: 8 },
+  death: { karte: 500, spieler: 25 },
+  notice: { karte: 100, tage: { system: 30, event: 7, discord: 7 } },
+  event: { karte: 100, aktiv: 10, bytes: 4096 },
+  inbox: { karte: 10000, spieler: 500, text: 500, textHart: 2000, jeStunde: 3, stumm: 50 },
+  drawing: { karte: 1000, ersteller: 150, punkte: 2000, bytes: 16 * 1024 },
+  zone: { aktiv: 200 },
+  blob: { bytes: 700 * 1024, mindestens: 100 },
+};
+
+export class Fehler extends Error {
+  constructor(code, hinweis = "") {
+    super(hinweis || code);
+    this.code = code;
+  }
+}
+const falsch = (hinweis) => { throw new Fehler("ungueltig", hinweis); };
+
+// Einzeilig: keine Steuer- und Richtungszeichen, Leerraum zusammengezogen. Zu lang wird abgewiesen, nicht abgeschnitten.
+export function zeile(v, max, pflicht = false, was = "Text") {
+  if (v === undefined || v === null) v = "";
+  if (typeof v !== "string") falsch(was);
+  const aus = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  if (aus.length > max) falsch(was + " zu lang");
+  if (pflicht && !aus) falsch(was + " fehlt");
+  return aus;
+}
+export function absatz(v, max, pflicht = false, was = "Text") {
+  if (v === undefined || v === null) v = "";
+  if (typeof v !== "string") falsch(was);
+  const aus = v.replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  if (aus.length > max) falsch(was + " zu lang");
+  if (pflicht && !aus) falsch(was + " fehlt");
+  return aus;
+}
+
+const wahl = (v, erlaubt, was) => (erlaubt.includes(v) ? v : falsch(was));
+export const koordinate = (v) => (Number.isInteger(v) && Math.abs(v) <= 30000000 ? v : falsch("Koordinate"));
+const hoehe = (v) => (v === undefined || v === null ? null : Number.isInteger(v) && Math.abs(v) <= 4096 ? v : falsch("Hoehe"));
+export const dimension = (v) => wahl(v, DIMS, "Dimension");
+export const uuid = (v) => {
+  const aus = String(v ?? "").replace(/-/g, "").toLowerCase();
+  return /^[0-9a-f]{32}$/.test(aus) ? aus : falsch("UUID");
+};
+export const ort = (o) => {
+  if (!o || typeof o !== "object") falsch("Ort");
+  return { x: koordinate(o.x), y: hoehe(o.y), z: koordinate(o.z) };
+};
+const kennung = (v, was = "ID") => (typeof v === "string" && /^[a-z0-9_-]{1,80}$/i.test(v) ? v : falsch(was));
+const farbe = (v) => (v === undefined || v === null || v === "" ? undefined : /^#[0-9a-fA-F]{6}$|^[a-z]{1,20}$/.test(v) ? v : falsch("Farbe"));
+const nurBekannte = (daten, felder) => {
+  for (const k of Object.keys(daten)) if (!felder.includes(k)) falsch("unbekanntes Feld " + k);
+};
+
+// Die Huellenfelder, die ein Client beim Anlegen oder Aendern in "daten" mitgeben darf.
+export const HUELLE = ["welt", "dimension", "ort", "sichtbarkeit"];
+
+const material = (v) => {
+  if (!Array.isArray(v) || v.length > GRENZEN.task.material) falsch("Material");
+  return v.map((m) => ({ text: zeile(m?.text, 80, true, "Material"), anzahl: zeile(m?.anzahl, 20, false, "Anzahl"), done: m?.done === true }));
+};
+const bilder = (v) => {
+  if (!Array.isArray(v) || v.length > GRENZEN.task.bilder) falsch("Bilder");
+  return [...new Set(v.map((b) => kennung(b, "Bild")))];
+};
+// Fotos eines Wegpunkts: Pfade der Webseite (s26map/fotos/, dort legt admin.html sie ab), nie fremde Adressen.
+const fotos = (v) => {
+  if (!Array.isArray(v) || v.length > GRENZEN.waypoint.fotos) falsch("Fotos");
+  return [...new Set(v.map((f) => (typeof f === "string" && /^fotos\/[A-Za-z0-9][A-Za-z0-9._-]{0,90}\.(webp|jpe?g|png)$/.test(f) ? f : falsch("Foto"))))];
+};
+const positionen = (v) => {
+  if (!v || typeof v !== "object") falsch("Positionen");
+  nurBekannte(v, DIMS);
+  const aus = {};
+  for (const dim of DIMS) {
+    const p = v[dim];
+    if (p === undefined || p === null) continue;
+    const y = hoehe(p.y);
+    aus[dim] = { x: koordinate(p.x), z: koordinate(p.z), ...(y === null ? {} : { y }) };
+  }
+  if (!Object.keys(aus).length) falsch("Positionen");
+  return aus;
+};
+
+// Je Art die Felder in "daten". pruefe(wert, pflicht) liefert den sauberen Wert.
+const FELDER = {
+  waypoint_set: {
+    name: (v) => zeile(v, 60, true, "Name"),
+    ordnung: (v) => (Number.isInteger(v) && Math.abs(v) < 100000 ? v : falsch("Ordnung")),
+    beschreibung: (v) => absatz(v, 500),
+    herkunft: (v) => wahl(v, ["migration", "system"], "Herkunft"),
+  },
+  waypoint: {
+    set: (v) => kennung(v, "Set"),
+    titel: (v) => zeile(v, 80, true, "Titel"),
+    beschreibung: (v) => absatz(v, 1000),
+    icon: (v) => (typeof v === "string" && /^[a-z0-9_-]{1,40}$/.test(v) ? v : falsch("Icon")),
+    farbe,
+    positionen,
+    fotos,
+    kopplung: (v) => wahl(v, ["gekoppelt", "entkoppelt"], "Kopplung"),
+    mitglieder: (v) => zeile(v, 200),
+  },
+  task: {
+    titel: (v) => zeile(v, 80, true, "Titel"),
+    beschreibung: (v) => absatz(v, 2000),
+    material,
+    bilder,
+    bereich: (v) => wahl(v, ["karte", "dorf", "schloss", "event"], "Bereich"),
+    event: (v) => (v === null ? null : kennung(v, "Event")),
+  },
+  death: {
+    x: koordinate, y: (v) => (hoehe(v) ?? falsch("Hoehe")), z: koordinate,
+    clientZeit: (v) => (Number.isFinite(v) && v > 0 ? v : falsch("Zeit")),
+    ereignis: (v) => zeile(v, 120),
+    event: (v) => (v === null ? null : kennung(v, "Event")),
+  },
+  notice: {
+    titel: (v) => zeile(v, 80, true, "Titel"),
+    text: (v) => absatz(v, 1000),
+    art: (v) => wahl(v, ["system", "event", "discord"], "Art"),
+    bis: (v) => (typeof v === "string" && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : falsch("bis")),
+    event: (v) => (v === null ? null : kennung(v, "Event")),
+    aktion: (v) => wahl(v, ["aufgaben_oeffnen", "karte_oeffnen"], "Aktion"),
+  },
+  event: {
+    name: (v) => zeile(v, 60, true, "Name"),
+    bereich: (v) => zeile(v, 200),
+    zustand: (v) => wahl(v, ["beendet"], "Zustand"),
+  },
+  inbox: {
+    empfaenger: uuid,
+    text: (v) => absatz(v, GRENZEN.inbox.textHart, true),
+  },
+  drawing: {
+    form: (v) => wahl(v, ["freihand", "linie", "rechteck"], "Form"),
+    farbe: (v) => farbe(v) ?? falsch("Farbe"),
+    breite: (v) => (Number.isInteger(v) && v >= 1 && v <= 32 ? v : falsch("Breite")),
+    punkte: (v) => punkte(v),
+    zustand: (v) => wahl(v, ["offen", "fertig"], "Zustand"),
+  },
+  zone: {
+    zweck: (v) => wahl(v, ["sperre"], "Zweck"),
+    modus: (v) => wahl(v, ["einfrieren"], "Modus"),
+    name: (v) => zeile(v, 60),
+    x1: koordinate, z1: koordinate, x2: koordinate, z2: koordinate,
+    hoehe: (v) => {
+      if (v === null) return null;
+      const von = hoehe(v?.von), bis = hoehe(v?.bis);
+      return von !== null && bis !== null && von <= bis ? { von, bis } : falsch("Hoehe");
+    },
+    aktiv: (v) => (typeof v === "boolean" ? v : falsch("aktiv")),
+  },
+};
+
+export function punkte(v, mindestens = 0) {
+  if (!Array.isArray(v) || v.length > GRENZEN.drawing.punkte || v.length < mindestens) falsch("Punkte");
+  return v.map((p) => (Array.isArray(p) && p.length === 2 ? [koordinate(p[0]), koordinate(p[1])] : falsch("Punkte")));
+}
+
+const PFLICHT = {
+  waypoint_set: ["name"],
+  waypoint: ["set", "titel", "positionen"],
+  task: ["titel"],
+  death: ["x", "y", "z"],
+  notice: ["titel", "art", "bis"],
+  event: ["name"],
+  inbox: ["empfaenger", "text"],
+  drawing: ["form", "farbe", "breite", "punkte"],
+  zone: ["x1", "z1", "x2", "z2"],
+};
+// Nach dem Anlegen nicht mehr aenderbar.
+const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"] };
+
+// Prueft die Fachfelder. neu: Anlegen (Pflichtfelder), sonst Aendern (nur die genannten Felder). Zurueck: die sauberen Felder.
+export function felderPruefen(typ, daten, neu) {
+  const felder = FELDER[typ];
+  if (!felder) falsch("Objektart");
+  if (!daten || typeof daten !== "object" || Array.isArray(daten)) falsch("daten");
+  const aus = {};
+  for (const [name, wert] of Object.entries(daten)) {
+    if (HUELLE.includes(name)) continue;
+    if (!Object.hasOwn(felder, name)) falsch("unbekanntes Feld " + name);
+    if (!neu && FEST[typ]?.includes(name)) falsch(name + " ist fest");
+    const sauber = felder[name](wert);
+    if (sauber !== undefined) aus[name] = sauber;
+  }
+  if (neu) for (const name of PFLICHT[typ] || []) if (aus[name] === undefined) falsch(name + " fehlt");
+  return aus;
+}
+
+// Wegpunkte: Oberwelt und Nether gekoppelt heisst, gespeichert ist nur eine der beiden Seiten; die andere wird gerechnet.
+export function kopplungPruefen(daten) {
+  if ((daten.kopplung || "gekoppelt") === "gekoppelt" && daten.positionen.overworld && daten.positionen.nether) falsch("gekoppelt: nur eine der beiden Seiten");
+}
+
+export const groesse = (daten) => new TextEncoder().encode(JSON.stringify(daten)).length;
+
+// Freihandpunkte liegen als Schritte gespeichert (x0, z0, dx, dz, ...), das haelt ein Objekt klein.
+export function packenPunkte(liste) {
+  const aus = [];
+  let px = 0, pz = 0;
+  for (const [x, z] of liste) {
+    aus.push(x - px, z - pz);
+    px = x;
+    pz = z;
+  }
+  return aus;
+}
+export function entpackenPunkte(schritte) {
+  const aus = [];
+  let x = 0, z = 0;
+  for (let i = 0; i + 1 < schritte.length; i += 2) aus.push([(x += schritte[i]), (z += schritte[i + 1])]);
+  return aus;
+}

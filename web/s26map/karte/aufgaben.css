@@ -1,0 +1,43 @@
+/* Aufgaben-Reiter und -Ebene (karte/aufgaben.js). Grundform der Knoepfe: rahmen.css. */
+.au-karten { display: flex; gap: 2px; margin-bottom: 8px; }
+.au-karte { flex: 1; padding: 7px 4px; border: 0; border-radius: 8px; background: rgba(255,255,255,.06); color: #fff; font: 600 13px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.au-karte:hover { background: rgba(255,255,255,.12); }
+.au-karte.an { background: rgba(255,255,255,.2); }
+.au-zeile { display: block; width: 100%; margin: 6px 0; padding: 9px 10px; text-align: left; border: 0; border-radius: 10px; background: rgba(255,255,255,.05); color: #fff; font: 400 14px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.au-zeile:hover { background: rgba(255,255,255,.12); }
+.au-zeile b, .au-zeile small { display: block; overflow-wrap: anywhere; }
+.au-zeile small, .au-info { color: rgba(255,255,255,.55); font-size: 12px; }
+.au-titel { margin: 10px 4px 2px; font-size: 16px; overflow-wrap: anywhere; }
+.au-info { margin: 0 4px 6px; }
+.au-text { margin: 6px 4px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.au-bild { display: inline-block; width: 46%; margin: 4px 2%; border-radius: 8px; cursor: zoom-in; vertical-align: top; }
+.au-vollbild { position: fixed; inset: 0; z-index: 4000; display: flex; align-items: center; justify-content: center; padding: 12px; background: rgba(0,0,0,.9); cursor: zoom-out; }
+.au-vollbild img { max-width: 100%; max-height: 100%; }
+.kr-knopf.au-bildwahl { box-sizing: border-box; text-align: center; }
+.au-eventform { margin-bottom: 8px; }
+.au-material { margin: 8px 4px; }
+.au-posten { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 14px; }
+.au-klein { padding: 5px 9px; border: 0; border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; font: 600 12px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.au-klein:hover { background: rgba(255,255,255,.2); }
+.au-rot, .kr-knopf.au-rot { color: #ff8a80; }
+.au-rot[data-sicher], .au-rot[data-sicher]:hover, .kr-knopf.au-rot[data-sicher] { background: #b3261e; color: #fff; }
+.kr-knopf.au-haupt { background: #5865f2; text-align: center; }
+.kr-knopf.au-haupt:hover { background: #6b77f5; }
+.kr-knopf.au-haupt:disabled { opacity: .6; }
+.au-form { display: flex; flex-direction: column; gap: 8px; }
+.au-feld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: rgba(255,255,255,.65); }
+/* 16px: sonst zoomt das Handy beim Antippen hinein */
+.au-feld input, .au-feld textarea, .au-feld select { width: 100%; box-sizing: border-box; padding: 8px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }
+.au-feld textarea { resize: vertical; }
+.au-feld option { background: #262a33; color: #fff; }
+.au-ort { display: flex; gap: 8px; }
+.au-ort .au-feld { flex: 1; min-width: 0; }
+.au-event { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 8px; font-size: 13px; color: #ffd27a; }
+.au-meldung, .au-leer { margin: 8px 4px; font-size: 13px; color: rgba(255,255,255,.75); }
+.au-zeichen { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.au-zeichen svg { width: 18px; height: 18px; fill: #fff; }
+.au-offen { background: #3a7bd5; }
+.au-nimmt { background: #b27718; }
+.au-tod { background: #7a2130; }
+.au-tod-info { display: flex; flex-direction: column; gap: 4px; }
+.au-tod-info .au-klein { margin-top: 4px; background: rgba(0,0,0,.75); }

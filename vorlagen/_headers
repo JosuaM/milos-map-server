@@ -1,0 +1,7 @@
+/s26map/verwalten*
+  X-Frame-Options: DENY
+  X-Robots-Tag: noindex
+  Referrer-Policy: no-referrer
+/admin/*
+  X-Robots-Tag: noindex
+  Referrer-Policy: no-referrer

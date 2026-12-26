@@ -1,0 +1,19 @@
+/* Reiter "Verlauf" (karte/verlauf.js). Grundform der Knoepfe: rahmen.css. */
+/* 16px: sonst zoomt das Handy beim Antippen hinein */
+.vl-wahl { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }
+.vl-wahl option { background: #262a33; color: #fff; }
+.vl-stueck { margin: 6px 0; padding: 4px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.vl-stueck.an { background: rgba(88,101,242,.18); }
+.vl-kopf { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px; border: 0; background: none; color: #fff; text-align: left; font: 600 13px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.vl-kopf small { color: rgba(255,255,255,.6); font-weight: 400; }
+.vl-eintrag { display: flex; align-items: baseline; gap: 7px; width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: #fff; text-align: left; font: 400 12px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; overflow-wrap: anywhere; }
+.vl-eintrag:hover { background: rgba(255,255,255,.1); }
+.vl-eintrag small { color: rgba(255,255,255,.55); white-space: nowrap; }
+.vl-punkt { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.vl-klein { display: block; margin: 6px; padding: 6px 10px; border: 0; border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; font: 600 12px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.vl-klein:hover { background: rgba(255,255,255,.2); }
+.vl-rot { color: #ff8a80; }
+.vl-rot[data-sicher], .vl-rot[data-sicher]:hover { background: #b3261e; color: #fff; }
+.vl-hinweis { margin: 4px 4px 8px; font-size: 13px; color: #ffd27a; }
+.vl-leer { margin: 8px 4px; font-size: 13px; color: rgba(255,255,255,.7); }
+.vl-daten { display: block; margin: 14px 4px 0; font-size: 12px; color: rgba(255,255,255,.55); }

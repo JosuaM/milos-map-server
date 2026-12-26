@@ -1,0 +1,6 @@
+# Geheim: nie weitergeben, nie in ein Repo
+schluessel.json
+.dev.vars
+web/admin/betreiber.js
+.wrangler/
+texturen.json

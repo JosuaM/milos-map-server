@@ -1,0 +1,41 @@
+/* Reiter "Wegpunkte", Menue am Wegpunkt und Meldungen (karte/wegpunkte.js). Grundform der Knoepfe: rahmen.css. */
+.wp-set { margin: 6px 0; border-radius: 10px; background: rgba(255,255,255,.05); }
+.wp-set summary { display: flex; align-items: center; gap: 8px; padding: 9px 10px; cursor: pointer; font-size: 14px; font-weight: 700; }
+.wp-set summary::-webkit-details-marker { display: none; }
+.wp-set summary::before { content: "▸"; color: rgba(255,255,255,.5); }
+.wp-set[open] summary::before { content: "▾"; }
+.wp-set summary small { margin-left: auto; color: rgba(255,255,255,.55); font-weight: 600; }
+.wp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-marke { padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.14); font-size: 11px; font-weight: 600; }
+.wp-tasten { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 6px; }
+.wp-zeile { display: flex; align-items: center; gap: 4px; padding: 2px 6px; }
+.wp-zeile:last-child { padding-bottom: 8px; }
+.wp-ziel { flex: 1; min-width: 0; padding: 7px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; border: 0; border-radius: 8px; background: transparent; color: #fff; font: 500 14px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.wp-ziel:hover { background: rgba(255,255,255,.1); }
+.wp-klein { flex: none; padding: 5px 9px; border: 0; border-radius: 7px; background: rgba(255,255,255,.1); color: #fff; font: 600 12px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.wp-klein:hover { background: rgba(255,255,255,.2); }
+.wp-rot { color: #ff8a80; }
+.wp-rot[data-sicher] { background: #b3261e; color: #fff; }
+.wp-rot[data-sicher]:hover { background: #c6362d; }
+.wp-leer { margin: 10px 4px; color: rgba(255,255,255,.6); font-size: 13px; }
+
+.wp-form { display: flex; flex-direction: column; gap: 8px; }
+.wp-form > div { display: flex; flex-direction: column; gap: 8px; }
+.wp-form [hidden] { display: none; }
+.wp-feld { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: rgba(255,255,255,.7); }
+/* 16px: sonst zoomt das Handy beim Antippen hinein */
+.wp-feld input, .wp-feld select, .wp-feld textarea { width: 100%; box-sizing: border-box; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }
+.wp-feld textarea { resize: vertical; }
+.wp-feld option { background: #262a33; color: #fff; }
+.wp-reihe { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.wp-reihe legend { padding: 0 0 3px; font-size: 12px; color: rgba(255,255,255,.7); }
+.wp-reihe .wp-feld { flex: 1; min-width: 0; }
+.wp-fehler { margin: 0; color: #ff8a80; font-size: 13px; }
+.wp-fehler:empty { display: none; }
+.wp-haupt { background: #5865f2; text-align: center; }
+.wp-haupt:hover { background: #6b77f5; }
+.wp-haupt:disabled { opacity: .6; }
+
+.wp-menue { position: fixed; z-index: 4000; min-width: 190px; max-width: min(280px, calc(100vw - 16px)); padding: 8px; border-radius: 10px; background: rgba(24,26,32,.97); border: 1px solid rgba(255,255,255,.2); box-shadow: 0 10px 32px rgba(0,0,0,.45); color: #fff; font-family: "Roboto", system-ui, Arial, sans-serif; }
+.wp-menue strong { display: block; padding: 2px 4px 6px; font-size: 13px; overflow-wrap: anywhere; }
+.wp-meldung { position: fixed; z-index: 3900; left: 50%; bottom: 130px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 9px 14px; border-radius: 10px; background: rgba(24,26,32,.97); border: 1px solid rgba(255,255,255,.2); color: #fff; font: 600 14px "Roboto", system-ui, Arial, sans-serif; }

@@ -1,0 +1,494 @@
+// Server der Inselkarte (Cloudflare Worker): Discord-Login, eigene Marker-Namen, Dorfplan/Schlossplan und Aufgaben-Marker.
+// Einrichtung: siehe ANLEITUNG.md. Geheimnisse stehen nur in den Worker-Einstellungen, nie in dieser Datei.
+// Variablen: DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, SESSION_SECRET, SITE_URL (volle Adresse von map.html),
+// Angemeldet wird nur mit Discord. Die Rollen Admin, Mod und Supporter auf dem Discord-Server (stab) oeffnen die Verwaltung:
+//            STAB_ROLLEN (freiwillig, "admin=<Rollen-ID>,mod=<ID>,support=<ID>"), GITHUB_TOKEN (Secret, darf nur dieses Repo
+//            lesen und schreiben; ohne ihn kann die Verwaltung keine Dateien speichern), GITHUB_REPO
+// Fuer die geschuetzte Karte (Kartenserver, server-karte), alles freiwillig:
+//            TICKET_SECRET (dasselbe wie im Kartenserver; ohne gibt es keine Tickets), DISCORD_GUILD_ID (ID des Discord-Servers:
+//            dann bekommen alle Mitglieder des Servers ein Ticket, sonst nur wer in members.json steht),
+//            TICKET_KARTEN (Vorgabe "s26"), AUFGABEN_UMGEZOGEN="1" (Aufgaben sind im Kartenserver: hier nur noch lesen)
+//            WEITERE_SEITEN (weitere Adressen der Webseite, mit Komma getrennt; sonst keine)
+// Speicher:  KV-Namensraum mit der Bindung NAMES (Namen, Plaene, Aufgaben, Bilder, Bearbeiter-Liste)
+const MARKER_FILES = [["markers.js"]];
+const SESSION_DAYS = 30;
+const TICKET_MS = 15 * 60000;      // laenger nimmt der Kartenserver keines an
+const GILDE_MS = 7 * 864e5;        // so lange gilt der beim Anmelden gesehene Discord-Server
+const GEHEIM_MIN = 32;             // kuerzer (oder nicht gesetzt) zaehlt SESSION_SECRET nicht
+const STAB_MS = 12 * 36e5;         // so lange gilt die beim Anmelden gesehene Discord-Rolle, danach neu anmelden
+// Die Rollen der Insel (dieselben wie in s26map/members_sync.py), hoechste zuerst.
+const STAB_INSEL = "";
+// Die Verwaltung am eigenen Rechner (admin.bat) darf sich auch anmelden.
+const LOKAL = ["http://localhost:8124", "http://127.0.0.1:8124"];
+const enc = new TextEncoder();
+
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const hmacKey = (secret) => crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+
+// Ohne ordentliches SESSION_SECRET gibt es weder eine Anmeldung noch eine gueltige Sitzung.
+const geheimGut = (secret) => typeof secret === "string" && secret.length >= GEHEIM_MIN;
+
+async function sign(data, secret) {
+  const body = b64(enc.encode(JSON.stringify(data)));
+  return body + "." + b64(await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(body)));
+}
+async function verify(token, secret) {
+  const [body, mac] = String(token || "").split(".");
+  if (!body || !mac || !geheimGut(secret)) return null;
+  try {
+    if (!(await crypto.subtle.verify("HMAC", await hmacKey(secret), unb64(mac), enc.encode(body)))) return null;
+    const data = JSON.parse(new TextDecoder().decode(unb64(body)));
+    return data.exp > Date.now() ? data : null;
+  } catch { return null; }
+}
+
+// Liest "window.NAME = <JSON>;" aus einer Datendatei der Webseite
+function readVar(text, name) {
+  const m = new RegExp("window\\." + name + "\\s*=\\s*([\\s\\S]*?);\\s*(?:window\\.|$)").exec(text);
+  return m ? JSON.parse(m[1]) : null;
+}
+async function siteFile(env, file) {
+  const r = await fetch(new URL(file, env.SITE_URL).href, { cf: { cacheTtl: 60 } });
+  if (!r.ok) throw new Error("Datei fehlt: " + file);
+  return r.text();
+}
+async function allMarkers(env) {
+  const out = [];
+  for (const [file] of MARKER_FILES) {
+    const text = await siteFile(env, file);
+    out.push(...JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1)));
+  }
+  return out;
+}
+// Wer ist das auf der Insel? Discord-ID -> Mitglied (members.json) -> Minecraft-Name (Zuordnung aus der Verwaltung)
+async function rights(env, id) {
+  const members = JSON.parse(await siteFile(env, "members.json")).members || [];
+  const mapFile = await siteFile(env, "members_map.js");
+  const mem = members.find((m) => m.id === id);
+  const nomc = (readVar(mapFile, "S26_MEMBER_NOMC") || []).includes(id);
+  const mc = !mem || nomc || mem.nomc ? "" : String((readVar(mapFile, "S26_MEMBER_MAP") || {})[id] || mem.mc || "").trim();
+  const markers = await allMarkers(env);
+  const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => u.trim().toLowerCase() === mc.toLowerCase()));
+  return { member: !!mem, mc, all: !!mem && (mem.group === "admin" || mem.group === "mod"), markers, own: own.map((m) => m.id) };
+}
+
+// derselbe Anzeigename wie auf der Karte (mapstyle.js): Titel, sonst "<Name>'s Insel"
+function shownName(m) {
+  const t = String(m.title || "").trim();
+  const u = String(m.user || "").split(",").map((x) => x.trim()).filter(Boolean);
+  return t || (u.length ? u.join(" & ") + "'s Insel" : "");
+}
+
+// ---------- Anmeldung von mehreren Adressen ----------
+// Die Karte ist unter SITE_URL und unter eigener Adresse erreichbar. Nur diese Adressen duerfen den Server aus dem
+// Browser ansprechen, und nur dorthin geht es nach der Anmeldung zurueck (nie an eine Adresse aus der Anfrage).
+function seiten(env) {
+  const haupt = new URL(env.SITE_URL);
+  const insel = false;
+  const weitere = env.WEITERE_SEITEN ?? "";
+  return [haupt.origin, ...String(weitere).split(",").map((s) => s.trim()).filter(Boolean).map((s) => new URL(s).origin), ...(insel ? LOKAL : [])];
+}
+// Wohin zurueck auf dieser Adresse: eine Seite neben map.html ("dorf.html") oder der Rahmen ("/s26", "/map/").
+const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:[a-z0-9][a-z0-9-]{0,30}\/?)?)$/;
+function rueckweg(env, seite, back) {
+  const basis = new URL(env.SITE_URL);
+  const ziel = new URL(seiten(env).includes(seite) ? seite + basis.pathname : basis);
+  return ZURUECK.test(back) ? new URL(back, ziel).href : ziel.href;
+}
+
+// ---------- Plaene (Dorf, Schloss), Aufgaben, Bilder, Bearbeiter ----------
+const PLANS = { dorf: { file: "dorf.js", variable: "S26_DORF", ansicht: { mitte: [6490, -17950], zoom: 2 } },
+                schloss: { file: "schloss.js", variable: "S26_SCHLOSS", ansicht: { mitte: [7214, -18048], zoom: 2 } } };
+const TYPEN = new Set(["haus", "feld", "grundstueck", "platz", "strasse", "waypoint"]);
+const ZUSTAENDE = new Set(["fertig", "umbau", "abriss", "anfrage", "imbau"]);
+const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const MAX_OBJEKTE = 3000, MAX_AUFGABEN = 400, MAX_BILD = 700 * 1024;
+
+class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
+const fail = (message, status = 400) => { throw new Fail(status, message); };
+const line = (v, max) => String(v ?? "").replace(/[\u0000-\u001f\u007f​-‏‪-‮]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+const text = (v, max) => String(v ?? "").replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f​-‏‪-‮]/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, max);
+const isInt = (v) => Number.isInteger(v) && Math.abs(v) < 100000;
+const isNum = (v, max) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < max;
+
+async function readJson(request, max = 1500000) {
+  const raw = await request.text();
+  if (raw.length > max) fail("Die Anfrage ist zu groß.", 413);
+  try { return JSON.parse(raw || "{}"); } catch { return fail("Ungültige Daten."); }
+}
+
+function checkObjekt(o) {
+  if (!o || typeof o !== "object" || !TYPEN.has(o.typ)) fail("Unbekannter Objekttyp.");
+  if (!ID_RE.test(String(o.id))) fail("Ungültige Objekt-ID.");
+  const pts = o.punkte, mind = { strasse: 2, waypoint: 1 }[o.typ] || 3, maxi = o.typ === "waypoint" ? 1 : 5000;
+  if (!Array.isArray(pts) || pts.length < mind || pts.length > maxi || !pts.every((p) => Array.isArray(p) && p.length === 2 && isInt(p[0]) && isInt(p[1]))) fail("Ungültige Punkte bei " + o.id + ".");
+  const c = { id: o.id, typ: o.typ };
+  for (const k of ["name", "besitzer"]) { const v = line(o[k], 80); if (v) c[k] = v; }
+  if (c.besitzer && /^\d{5,25}$/.test(String(o.besitzerId || ""))) c.besitzerId = String(o.besitzerId);
+  if (["haus", "feld", "grundstueck"].includes(o.typ)) {
+    c.zustand = ZUSTAENDE.has(o.zustand) ? o.zustand : "fertig";
+    if ((o.typ === "haus" || o.typ === "grundstueck") && ["fertig", "wenig", "mittel", "viel"].includes(o.einrichtung)) c.einrichtung = o.einrichtung;
+    if (c.zustand === "imbau") {
+      const b = line(o.bearbeiter, 80); if (b) c.bearbeiter = b;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.bearbeiterSeit || ""))) c.bearbeiterSeit = o.bearbeiterSeit;
+    }
+  }
+  if (o.typ === "strasse") {
+    c.breite = Math.max(1, Math.min(60, Math.round(Number(o.breite) || 3)));
+    const g = o.griffe;
+    if (g != null) {
+      if (!Array.isArray(g) || g.length !== pts.length || !g.every((h) => h === null || (Array.isArray(h) && (h.length === 2 || h.length === 4) && h.every((v) => isNum(v, 1000))))) fail("Ungültige Kurven bei " + o.id + ".");
+      if (g.some((h) => h)) c.griffe = g;
+    }
+  }
+  const n = line(o.notiz, 400); if (n) c.notiz = n;
+  c.punkte = pts.map((p) => [p[0], p[1]]);
+  return c;
+}
+
+async function loadPlan(env, p) {
+  const kv = await env.NAMES.get("plan:" + p, "json");
+  if (kv && Array.isArray(kv.objekte)) return kv;
+  // noch nie online bearbeitet: Stand der Webseite (dorf.js / schloss.js) als Ausgangspunkt
+  const P = PLANS[p];
+  try {
+    const d = readVar(await siteFile(env, P.file), P.variable);
+    if (d && Array.isArray(d.objekte)) return { version: 1, ansicht: d.ansicht || P.ansicht, objekte: d.objekte, rev: 0 };
+  } catch {}
+  return { version: 1, ansicht: P.ansicht, objekte: [], rev: 0 };
+}
+
+function checkAufgabe(t, neu) {
+  if (!t || typeof t !== "object") fail("Ungültige Aufgabe.");
+  const c = {};
+  if (neu || "titel" in t) { c.titel = line(t.titel, 80); if (!c.titel) fail("Bitte einen Titel eingeben."); }
+  if ("beschreibung" in t) c.beschreibung = text(t.beschreibung, 2000);
+  if (neu || "x" in t || "z" in t) { if (!isInt(t.x) || !isInt(t.z)) fail("Ungültige Position."); c.x = t.x; c.z = t.z; }
+  if ("erledigt" in t) c.erledigt = t.erledigt === true;
+  if ("material" in t) {
+    if (!Array.isArray(t.material) || t.material.length > 60) fail("Höchstens 60 Materialien.");
+    c.material = t.material.map((m) => ({ text: line(m && m.text, 80), anzahl: line(m && m.anzahl, 20), done: !!(m && m.done) })).filter((m) => m.text);
+  }
+  if ("bilder" in t) {
+    if (!Array.isArray(t.bilder) || t.bilder.length > 8 || !t.bilder.every((b) => ID_RE.test(String(b)))) fail("Höchstens 8 Bilder.");
+    c.bilder = [...new Set(t.bilder.map(String))];
+  }
+  return c;
+}
+async function loadAufgaben(env, p) {
+  const kv = await env.NAMES.get("tasks:" + p, "json");
+  if (kv) return kv;
+  // noch nie online geaendert: Aufgaben aus der Datei der Webseite (wie beim Plan), sonst waeren sie weg
+  try {
+    const d = readVar(await siteFile(env, PLANS[p].file), PLANS[p].variable);
+    if (d && Array.isArray(d.aufgaben)) return d.aufgaben;
+  } catch {}
+  return [];
+}
+
+async function imageType(buf) {
+  const b = new Uint8Array(buf.slice(0, 12));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
+  return "";
+}
+
+// Die Verwaltungsrolle aus Discord ("admin", "mod", "support" oder ""), solange der Blick beim Anmelden frisch genug ist.
+const stabVon = (session) => (session.stab && session.stabAt > Date.now() - STAB_MS ? session.stab : "");
+function stabAus(env, rollen) {
+  const meine = new Set(rollen || []);
+  for (const teil of String(env.STAB_ROLLEN || STAB_INSEL).split(",")) {
+    const [name, id] = teil.split("=").map((x) => x.trim());
+    if (/^(admin|mod|support)$/.test(name) && meine.has(id)) return name;
+  }
+  return "";
+}
+
+// Rolle: owner (OWNER_IDS, Discord-Admin), editor (vom Besitzer freigeschaltet, Mod, Supporter) oder "" (nur ansehen)
+async function roleOf(env, id, session) {
+  if (String(env.OWNER_IDS || "").split(/[\s,]+/).filter(Boolean).includes(id) || stabVon(session) === "admin") return "owner";
+  if (stabVon(session)) return "editor";
+  const ed = (await env.NAMES.get("editors", "json")) || {};
+  return ed[id] ? "editor" : "";
+}
+
+// ---------- Dateien der Verwaltung auf GitHub ----------
+// Der Schluessel (GITHUB_TOKEN) bleibt hier. Geschrieben werden nur die Datendateien der Karte und Fotos, und in den Datendateien
+// steht nur "window.NAME = <JSON>;": So kommt ueber die Verwaltung kein Programmcode auf die Webseite.
+const DATEN = /^s26map\/((markers|areas)(_lule|_vyt3xx|_lotterkiwi)?|members_map|dorf|schloss)\.js$/;
+const FOTO = /^s26map\/fotos\/[A-Za-z0-9_-]{1,60}\.(webp|jpg)$/;
+
+export function nurDaten(text) {
+  const rumpf = String(text).replace(/^(\s*\/\/[^\n]*\n)+/, "").trim();
+  const teile = rumpf.split(/;\s*(?=window\.[A-Z0-9_]+ = )/);
+  return teile.length > 0 && teile.every((teil) => {
+    const m = /^window\.[A-Z0-9_]+ = ([\s\S]*?);?$/.exec(teil);
+    if (!m) return false;
+    try { JSON.parse(m[1]); return true; } catch { return false; }
+  });
+}
+
+async function github(env, pfad, methode, koerper) {
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}${pfad}`, {
+    method: methode || "GET",
+    headers: { Authorization: "Bearer " + env.GITHUB_TOKEN, Accept: "application/vnd.github+json", "User-Agent": "insel-konto" },
+    body: koerper ? JSON.stringify(koerper) : undefined,
+  });
+  if (!r.ok) fail(r.status === 401 || r.status === 403 || r.status === 404 ? "Der GitHub-Schlüssel des Servers gilt nicht (mehr)." : `GitHub antwortet mit ${r.status}.`, 502);
+  return r.json();
+}
+const kopf = async (env) => (await github(env, "/git/ref/heads/main")).object.sha;
+const kennungen = async (env, commit) => Object.fromEntries((await github(env, `/contents/s26map?ref=${commit}`))
+  .filter((d) => DATEN.test("s26map/" + d.name)).map((d) => [d.name, d.sha]));
+
+async function speichern(env, b, wer) {
+  const dateien = Object.entries(b.dateien || {});
+  if (!dateien.length || dateien.length > 40) fail("Ungültige Daten.");
+  for (const [pfad, d] of dateien) {
+    const gut = DATEN.test(pfad) ? typeof d?.text === "string" && d.text.length < 2e6 && nurDaten(d.text)
+      : FOTO.test(pfad) && typeof d?.b64 === "string" && d.b64.length <= 8e6 && /^[A-Za-z0-9+/=]+$/.test(d.b64);
+    if (!gut) fail("Diese Datei darf die Verwaltung nicht schreiben: " + line(pfad, 80));
+  }
+  const alt = await kopf(env), jetzt = await kennungen(env, alt), basis = b.basis || {};
+  for (const [pfad] of dateien) {
+    const name = pfad.slice("s26map/".length);
+    if (basis[name] && jetzt[name] !== basis[name]) fail("Inzwischen hat jemand anderes dieselbe Karte geändert. Bitte die Seite neu laden und die Änderung noch einmal machen.", 409);
+  }
+  const baum = [];
+  for (const [path, d] of dateien) {
+    const blob = await github(env, "/git/blobs", "POST", d.b64 ? { content: d.b64, encoding: "base64" } : { content: d.text, encoding: "utf-8" });
+    baum.push({ path, mode: "100644", type: "blob", sha: blob.sha });
+  }
+  const eltern = await github(env, `/git/commits/${alt}`);
+  const neuerBaum = await github(env, "/git/trees", "POST", { base_tree: eltern.tree.sha, tree: baum });
+  const commit = await github(env, "/git/commits", "POST", { message: `${line(b.message, 120) || "Marker aktualisiert"} (online, ${wer})`, tree: neuerBaum.sha, parents: [alt] });
+  await github(env, "/git/refs/heads/main", "PATCH", { sha: commit.sha, force: false });
+  return kennungen(env, commit.sha);
+}
+
+const cookie = (request, name) => (request.headers.get("Cookie") || "").split(/;\s*/).find((c) => c.startsWith(name + "="))?.slice(name.length + 1) || "";
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const erlaubt = seiten(env), origin = request.headers.get("Origin");
+    const cors = {
+      "Access-Control-Allow-Origin": erlaubt.includes(origin) ? origin : erlaubt[0],
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, PUT, POST, PATCH, DELETE, OPTIONS",
+      "Vary": "Origin"
+    };
+    const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...cors } });
+    const redirectUri = url.origin + "/callback";
+    try {
+      if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+
+      if ((url.pathname === "/login" || url.pathname === "/callback") && !(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET && geheimGut(env.SESSION_SECRET))) {
+        return new Response("Die Discord-Anmeldung ist noch nicht eingerichtet.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+      }
+
+      if (url.pathname === "/login") {
+        const state = crypto.randomUUID();
+        const back = ZURUECK.test(url.searchParams.get("r") || "") ? url.searchParams.get("r") : "";
+        const seite = erlaubt.includes(url.searchParams.get("o")) ? url.searchParams.get("o") : "";
+        const q = new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, redirect_uri: redirectUri, response_type: "code", scope: env.DISCORD_GUILD_ID ? "identify guilds.members.read" : "identify", state });
+        const h = new Headers({ Location: "https://discord.com/oauth2/authorize?" + q });
+        h.append("Set-Cookie", `state=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+        h.append("Set-Cookie", `back=${back}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+        h.append("Set-Cookie", `seite=${seite}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
+        return new Response(null, { status: 302, headers: h });
+      }
+
+      if (url.pathname === "/callback") {
+        const code = url.searchParams.get("code"), state = url.searchParams.get("state");
+        if (!code || !state || state !== cookie(request, "state")) return new Response("Anmeldung abgebrochen. Bitte auf der Karte neu anmelden.", { status: 400 });
+        const t = await fetch("https://discord.com/api/oauth2/token", {
+          method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code", code, redirect_uri: redirectUri })
+        });
+        if (!t.ok) return new Response("Discord hat die Anmeldung abgelehnt.", { status: 502 });
+        const zugang = { headers: { Authorization: "Bearer " + (await t.json()).access_token } };
+        const u = await fetch("https://discord.com/api/users/@me", zugang);
+        if (!u.ok) return new Response("Discord ist nicht erreichbar.", { status: 502 });
+        const user = await u.json();
+        // Ist er auf dem Discord-Server? Nur dann antwortet Discord mit 200. Gemerkt wird nur der Zeitpunkt, nicht der Zugang.
+        const dort = env.DISCORD_GUILD_ID ? await fetch(`https://discord.com/api/users/@me/guilds/${encodeURIComponent(env.DISCORD_GUILD_ID)}/member`, zugang) : null;
+        const aufDemServer = !!dort?.ok;
+        const stab = aufDemServer ? stabAus(env, (await dort.json().catch(() => ({}))).roles) : "";
+        const token = await sign({ id: user.id, name: user.global_name || user.username, exp: Date.now() + SESSION_DAYS * 864e5, ...(aufDemServer ? { gilde: Date.now() } : {}), ...(stab ? { stab, stabAt: Date.now() } : {}) }, env.SESSION_SECRET);
+        const h = new Headers({ Location: rueckweg(env, cookie(request, "seite"), cookie(request, "back")) + "#login=" + token });
+        h.append("Set-Cookie", "state=; Path=/; HttpOnly; Secure; Max-Age=0");
+        h.append("Set-Cookie", "back=; Path=/; HttpOnly; Secure; Max-Age=0");
+        h.append("Set-Cookie", "seite=; Path=/; HttpOnly; Secure; Max-Age=0");
+        return new Response(null, { status: 302, headers: h });
+      }
+
+      const names = async () => (await env.NAMES.get("names", "json")) || {};
+      if (url.pathname === "/names" && request.method === "GET") {
+        const all = await names();
+        return json(Object.fromEntries(Object.entries(all).map(([id, n]) => [id, { name: n.name, orig: n.orig }])));
+      }
+
+      // Plan + Aufgaben ansehen: fuer alle offen
+      let m = /^\/plan\/(dorf|schloss)$/.exec(url.pathname);
+      if (m && request.method === "GET") {
+        const plan = await loadPlan(env, m[1]);
+        return json({ plan, aufgaben: await loadAufgaben(env, m[1]) });
+      }
+      m = /^\/img\/([\w-]{1,40})$/.exec(url.pathname);
+      if (m && request.method === "GET") {
+        const r = await env.NAMES.getWithMetadata(m[1].startsWith("img_") ? m[1] : "img_" + m[1], "arrayBuffer");
+        if (!r.value) return json({ error: "Bild nicht gefunden." }, 404);
+        return new Response(r.value, { headers: { "Content-Type": (r.metadata && r.metadata.type) || "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", ...cors } });
+      }
+
+      const session = await verify((request.headers.get("Authorization") || "").replace(/^Bearer /, ""), env.SESSION_SECRET);
+      // Sitzungen aus der frueheren Passwort-Anmeldung gelten nicht mehr.
+      if (!session || session.pw) return json({ error: "Bitte neu anmelden." }, 401);
+
+      if (url.pathname === "/me") {
+        const r = await rights(env, session.id);
+        return json({ id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: stabVon(session), member: r.member, mc: r.mc, all: r.all, markers: r.own });
+      }
+
+      // Verwaltung (admin/): Stand der Datendateien und Speichern, nur mit Discord-Rolle Admin, Mod oder Supporter.
+      if (url.pathname.startsWith("/admin/")) {
+        if (!stabVon(session)) return json({ error: "Dafür braucht dein Discord-Konto die Rolle Mod, Supporter oder Admin. Sonst bitte neu anmelden." }, 403);
+        if (url.pathname === "/admin/stand" && request.method === "GET") {
+          if (!env.GITHUB_TOKEN) return json({ bereit: false, kennungen: {} });
+          return json({ bereit: true, kennungen: await kennungen(env, await kopf(env)) });
+        }
+        if (url.pathname === "/admin/speichern" && request.method === "POST") {
+          if (!env.GITHUB_TOKEN) return json({ error: "Auf dem Server fehlt noch der GitHub-Schlüssel (GITHUB_TOKEN). Marker werden trotzdem gespeichert, Dateien nicht." }, 503);
+          return json({ ok: true, kennungen: await speichern(env, await readJson(request, 20e6), line(session.name, 40)) });
+        }
+        return json({ error: "Unbekannte Adresse." }, 404);
+      }
+
+      // Kurzlebiger Identitaetsnachweis fuer den Kartenserver. Er sagt nur, wer das ist; welche Rechte das sind, entscheidet der.
+      if (url.pathname === "/karten-ticket" && request.method === "GET") {
+        const karte = url.searchParams.get("karte") || "s26";
+        if (!env.TICKET_SECRET || env.TICKET_SECRET.length < 32) return json({ error: "Nicht eingerichtet." }, 503);
+        // Die Verwaltung (stab) darf jede Karte des Kartenservers, alle anderen nur die eingetragenen.
+        const stab = stabVon(session);
+        if (!/^[a-z0-9]{1,24}$/.test(karte) || (!stab && !String(env.TICKET_KARTEN || "s26").split(/[\s,]+/).includes(karte))) return json({ error: "Unbekannte Karte." }, 404);
+        if (!/^\d{5,20}$/.test(String(session.id))) return json({ error: "Dafür bitte mit Discord anmelden." }, 403);
+        const aufDemServer = !!env.DISCORD_GUILD_ID && session.gilde > Date.now() - GILDE_MS;
+        if (!aufDemServer && !(await rights(env, session.id)).member) {
+          return json({ error: env.DISCORD_GUILD_ID ? "Bitte neu anmelden: nur für Mitglieder des Discord-Servers." : "Nur für Mitglieder." }, 403);
+        }
+        const jetzt = Date.now();
+        const ticket = await sign({ t: "karte", karte, discord: String(session.id), name: String(session.name || "").slice(0, 40), ...(stab ? { stab } : {}), iss: url.host, iat: jetzt, exp: jetzt + TICKET_MS }, env.TICKET_SECRET);
+        return json({ ticket, bis: new Date(jetzt + TICKET_MS).toISOString() });
+      }
+
+      const match = /^\/names\/([\w-]{1,40})$/.exec(url.pathname);
+      if (match && request.method === "PUT") {
+        const r = await rights(env, session.id);
+        const marker = r.markers.find((m) => m.id === match[1]);
+        if (!marker) return json({ error: "Diesen Marker gibt es nicht." }, 404);
+        if (!r.all && !r.own.includes(marker.id)) return json({ error: "Das ist nicht dein Marker." }, 403);
+        const body = await request.json().catch(() => ({}));
+        const name = String(body.name ?? "").replace(/[\u0000-\u001f\u007f​-‏‪-‮]/g, "").replace(/\s+/g, " ").trim();
+        if (name.length > 40) return json({ error: "Höchstens 40 Zeichen." }, 400);
+        const all = await names();
+        if (name) all[marker.id] = { name, orig: shownName(marker), by: session.id, at: new Date().toISOString() };
+        else delete all[marker.id];   // leer = wieder der urspruengliche Name
+        await env.NAMES.put("names", JSON.stringify(all));
+        return json({ ok: true });
+      }
+      // ---------- ab hier: nur freigeschaltete Bearbeiter (Besitzer immer) ----------
+      const role = await roleOf(env, session.id, session);
+      const isOwner = role === "owner";
+
+      if (url.pathname === "/editors") {
+        if (!isOwner) return json({ error: "Nur Besitzer." }, 403);
+        return json(await env.NAMES.get("editors", "json") || {});
+      }
+      m = /^\/editors\/(\d{5,25})$/.exec(url.pathname);
+      if (m) {
+        if (!isOwner) return json({ error: "Nur Besitzer." }, 403);
+        const ed = (await env.NAMES.get("editors", "json")) || {};
+        if (request.method === "PUT") {
+          const b = await readJson(request, 2000);
+          ed[m[1]] = { name: line(b.name, 60), by: session.id, at: new Date().toISOString() };
+        } else if (request.method === "DELETE") delete ed[m[1]];
+        else return json({ error: "Unbekannte Adresse." }, 404);
+        await env.NAMES.put("editors", JSON.stringify(ed));
+        return json({ ok: true, editors: ed });
+      }
+
+      if (!role && url.pathname !== "/") {
+        if (/^\/(plan|tasks|img)/.test(url.pathname) && request.method !== "GET") return json({ error: "Dafür fehlt dir die Freigabe." }, 403);
+      }
+
+      m = /^\/plan\/(dorf|schloss)\/ops$/.exec(url.pathname);
+      if (m && request.method === "POST") {
+        const body = await readJson(request);
+        const plan = await loadPlan(env, m[1]);
+        const byId = new Map(plan.objekte.map((o) => [o.id, o]));
+        if (Array.isArray(body.upsert)) body.upsert.slice(0, 500).forEach((o) => { const c = checkObjekt(o); byId.set(c.id, c); });
+        if (Array.isArray(body.remove)) body.remove.slice(0, 500).forEach((id) => byId.delete(String(id)));
+        if (byId.size > MAX_OBJEKTE) fail("Zu viele Objekte.");
+        const a = body.ansicht;
+        if (a && Array.isArray(a.mitte) && a.mitte.length === 2 && isInt(a.mitte[0]) && isInt(a.mitte[1]) && isNum(a.zoom, 10)) plan.ansicht = { mitte: a.mitte, zoom: a.zoom };
+        plan.objekte = [...byId.values()];
+        plan.rev = (plan.rev || 0) + 1;
+        await env.NAMES.put("plan:" + m[1], JSON.stringify(plan));
+        return json({ ok: true, plan });
+      }
+
+      // Nach der Umstellung gibt es nur noch eine Wahrheit: Aufgaben und ihre Bilder aendert man im Kartenserver.
+      if (env.AUFGABEN_UMGEZOGEN === "1" && /^\/(tasks|img)(\/|$)/.test(url.pathname) && request.method !== "GET") {
+        return json({ error: "Die Aufgaben sind auf den Kartenserver umgezogen." }, 410);
+      }
+
+      m = /^\/tasks\/(dorf|schloss)(?:\/([\w-]{1,40}))?$/.exec(url.pathname);
+      if (m) {
+        const list = await loadAufgaben(env, m[1]);
+        const save = () => env.NAMES.put("tasks:" + m[1], JSON.stringify(list));
+        if (!m[2] && request.method === "POST") {
+          if (list.length >= MAX_AUFGABEN) fail("Zu viele Aufgaben.");
+          const t = { id: "t_" + crypto.randomUUID().slice(0, 12), ...checkAufgabe(await readJson(request, 100000), true), by: session.id, byName: session.name, at: new Date().toISOString() };
+          t.beschreibung ||= ""; t.material ||= []; t.bilder ||= []; t.erledigt = !!t.erledigt;
+          list.push(t); await save();
+          return json({ ok: true, aufgabe: t });
+        }
+        const t = list.find((x) => x.id === m[2]);
+        if (!t) return json({ error: "Aufgabe nicht gefunden." }, 404);
+        if (t.by !== session.id && !isOwner) return json({ error: "Das ist nicht deine Aufgabe." }, 403);
+        if (request.method === "PATCH") {
+          const old = t.bilder || [];
+          Object.assign(t, checkAufgabe(await readJson(request, 100000), false), { upd: new Date().toISOString() });
+          await Promise.all(old.filter((i) => !t.bilder.includes(i)).map((i) => env.NAMES.delete("img_" + i)));
+          await save();
+          return json({ ok: true, aufgabe: t });
+        }
+        if (request.method === "DELETE") {
+          list.splice(list.indexOf(t), 1);
+          await Promise.all((t.bilder || []).map((i) => env.NAMES.delete("img_" + i)));
+          await save();
+          return json({ ok: true });
+        }
+      }
+
+      if (url.pathname === "/img" && request.method === "POST") {
+        const buf = await request.arrayBuffer();
+        if (buf.byteLength > MAX_BILD || buf.byteLength < 100) fail("Das Bild ist zu groß (höchstens 700 KB).", 413);
+        const type = await imageType(buf);
+        if (!type) fail("Nur JPEG-, PNG- oder WebP-Bilder.");
+        const id = crypto.randomUUID().replace(/-/g, "").slice(0, 20);
+        await env.NAMES.put("img_" + id, buf, { metadata: { type, by: session.id } });
+        return json({ ok: true, id });
+      }
+
+      return json({ error: "Unbekannte Adresse." }, 404);
+    } catch (e) {
+      if (e instanceof Fail) return json({ error: e.message }, e.status);
+      console.error(e);
+      return json({ error: "Fehler auf dem Server." }, 500);
+    }
+  }
+};

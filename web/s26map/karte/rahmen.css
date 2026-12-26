@@ -1,0 +1,56 @@
+/* Reiterleiste und Seitenfeld der Karte (karte/rahmen.js). Wird nur geladen, wenn die Karte den Rahmen einrichtet. */
+#kr-leiste, #kr-feld {
+  position: fixed; z-index: 2850; color: #fff; font-family: "Roboto", system-ui, Arial, sans-serif;
+  background: var(--glass-bg); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18);
+}
+#kr-leiste {
+  top: 104px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  gap: 2px; padding: 4px; border-radius: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+}
+#kr-leiste[hidden] { display: none; }
+.kr-reiter { padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: 600 14px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; white-space: nowrap; }
+.kr-reiter:hover { background: rgba(255,255,255,.1); }
+.kr-reiter.an { background: rgba(255,255,255,.18); }
+.kr-konto { border: 1px solid rgba(255,255,255,.2); }
+.kr-konto { background: #5865f2; }
+.kr-konto:hover { background: #6b77f5; }
+.kr-hinweis { flex-basis: 100%; text-align: center; font-size: 12px; color: rgba(255,255,255,.7); padding: 0 6px 2px; }
+
+#kr-feld {
+  top: 150px; right: 12px; bottom: 12px; width: min(390px, calc(100vw - 24px)); display: flex; flex-direction: column;
+  border-radius: 12px; overflow: hidden; transform: translateX(calc(100% + 24px)); visibility: hidden;
+  transition: transform .35s cubic-bezier(.22,1,.36,1), visibility 0s .35s;
+}
+#kr-feld.offen { transform: none; visibility: visible; transition: transform .35s cubic-bezier(.22,1,.36,1); }
+.kr-kopf { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.kr-kopf h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.kr-zu { width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,.14); background: transparent; color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.kr-zu:hover { background: rgba(255,255,255,.1); }
+.kr-inhalt { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 16px; }
+.kr-schalterkasten:not(:empty) { padding: 6px 12px 0; }
+.kr-name { margin: 4px 8px 10px; font-size: 14px; font-weight: 700; }
+.kr-schalter { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 8px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+.kr-schalter:hover { background: rgba(255,255,255,.07); }
+.kr-knopf { display: block; width: 100%; margin: 4px 0; padding: 9px 12px; text-align: left; border-radius: 8px; border: 0; background: rgba(255,255,255,.08); color: #fff; font: 600 14px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; }
+.kr-knopf:hover { background: rgba(255,255,255,.16); }
+a.kr-daten { box-sizing: border-box; text-decoration: none; }
+#ctx-menu .kr-eintrag { display: block; margin-top: 6px; }
+
+body.kr-offen .update-box { display: none; }   /* wie bei der Mitgliederliste */
+body.hat-reiter #ver-label { top: 156px; }
+body.members-open #kr-leiste { z-index: 2750; }   /* die offene Mitgliederliste (2800) liegt darueber */
+
+/* Eingebettet (karte.example.org): oben ist frei, unten liegen Koordinaten und Leiste des Rahmens. */
+html.eingebettet #kr-leiste { top: 12px; }
+html.eingebettet #kr-feld { bottom: 114px; }   /* darunter liegen Koordinaten-Kasten und Leiste des Rahmens */
+
+@media (max-width: 700px) {
+  #kr-leiste { top: 86px; }
+  .kr-reiter { padding: 7px 9px; font-size: 13px; }
+  html.eingebettet #kr-leiste { top: 8px; }
+}
+/* Handy und Tablet: kein Weichzeichner ueber der Karte (wie map.html) */
+@media (pointer: coarse) {
+  #kr-leiste, #kr-feld { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(31, 34, 42, .94); }
+}

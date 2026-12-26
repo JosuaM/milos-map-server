@@ -1,0 +1,1 @@
+window.S26_BLOCKS = {"dims":{"overworld":{"t":{},"u":{}},"nether":{"t":{},"u":{}},"end":{"t":{},"u":{}}},"shadow":20,"shadowLength":100,"atlas":"leer","flags":[],"cols":64,"cell":32,"v":0,"date":"","versionen":[],"gemeinsam":true};
