@@ -305,6 +305,7 @@
       neu("span", "klein", "Besitzer: " + (stand.besitzer ? wer(stand.besitzer) : "–")),
       neu("span", "klein", "Team: " + namen(stand.team || [])));
     neues.append(zahlen);
+    if (stand.wartet) neues.append(knopf("Weiter aufräumen", "haupt", () => tue({ was: "weiter" })));
     if (betreiber()) {
       const alter = knopf("Kachelalter auf der Karte", alterAn ? "an" : "", () => {
         alterAn = !alterAn;
@@ -350,26 +351,46 @@
     return [...alle.values()].sort((a, b) => b.online - a.online || wer(a).localeCompare(wer(b), "de"));
   }
 
+  // UUID zu einem Namen aus der Spielersuche des Servers, "" wenn sie ihn nicht kennt.
+  async function uuidVon(name) {
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(name)) return "";
+    try {
+      const a = await fetch(server + "spielersuche?q=" + encodeURIComponent(name));
+      const t = a.ok && ((await a.json()).treffer || []).find((x) => String(x.name).toLowerCase() === name.toLowerCase());
+      return t ? String(t.uuid).replace(/-/g, "") : "";
+    } catch (e) { return ""; }
+  }
+  // Ein Befehl zu einem Spieler. Steht er noch in keiner Liste, gehen Name und (wenn gefunden) UUID mit.
+  async function fuer(s, befehl) {
+    if (s.uuid) return tue({ ...befehl, uuid: s.uuid });
+    const uuid = await uuidVon(s.name);
+    return tue({ ...befehl, name: s.name, ...(uuid ? { uuid } : {}) });
+  }
+  el("spielerSuche").addEventListener("input", () => { if (stand) spielerZeichnen(); });
+
   function spielerZeichnen() {
     const spieler = el("spielerListe");
     spieler.replaceChildren();
-    const liste = alleSpieler();
-    if (!liste.length) spieler.append(neu("div", "nichts", "Noch keine Spieler."));
+    const alle = alleSpieler(), suche = el("spielerSuche").value.trim(), klein = suche.toLowerCase();
+    const liste = alle.filter((s) => wer(s).toLowerCase().includes(klein));
+    if (/^[A-Za-z0-9_]{1,16}$/.test(suche) && !alle.some((s) => s.name.toLowerCase() === klein)) liste.unshift({ uuid: "", name: suche, zuletzt: 0, online: false, gesperrt: false });
+    if (!liste.length) spieler.append(neu("div", "nichts", suche ? "Niemand gefunden." : "Noch keine Spieler."));
     for (const s of liste) {
       const z = neu("div", "zeile");
-      z.title = s.uuid;
+      z.title = s.uuid || "Noch in keiner Liste";
       const oben = neu("button", "oben kopf");
       oben.type = "button";
       if (s.online) oben.append(neu("span", "punkt"));
       oben.append(neu("span", "name", wer(s)));
       const istBesitzer = !!(stand.besitzer && s.uuid === stand.besitzer.uuid);
+      if (!s.uuid) oben.append(neu("span", "rolle", "nicht in der Liste"));
       if (istBesitzer) oben.append(neu("span", "rolle besitzer", "Besitzer"));
       else if (s.team) oben.append(neu("span", "rolle", "Team"));
       else if (s.helfer) oben.append(neu("span", "rolle", "Helfer"));
       if (s.gesperrt) oben.append(neu("span", "gesperrt", "gesperrt"));
       oben.append(neu("span", "wann", s.online ? "sendet gerade" : wann(s.zuletzt)));
       const mehr = neu("div", "mehr");
-      mehr.hidden = !offeneSpieler.has(s.uuid);
+      mehr.hidden = !!s.uuid && !offeneSpieler.has(s.uuid);
       oben.setAttribute("aria-expanded", String(!mehr.hidden));
       oben.addEventListener("click", () => {
         mehr.hidden = !mehr.hidden;
@@ -384,15 +405,15 @@
 
       const oft = [
         knopf(m ? "Bearbeiten" : "Als Mitglied", "", () => mitgliedFragen(s)),
-        knopf(s.helfer ? "Kein Helfer" : "Helfer", "", () => tue({ was: "helfer", uuid: s.uuid, an: !s.helfer })),
+        knopf(s.helfer ? "Kein Helfer" : "Helfer", "", () => fuer(s, { was: "helfer", an: !s.helfer })),
       ];
       oft[1].title = "Helfer dürfen im Spiel Aufgaben anlegen.";
       if (darfBesitzer()) {
-        const team = knopf(s.team ? "Aus dem Team" : "Ins Team", "", () => tue({ was: s.team ? "team_weg" : "team", uuid: s.uuid }));
+        const team = knopf(s.team ? "Aus dem Team" : "Ins Team", "", () => fuer(s, { was: s.team ? "team_weg" : "team" }));
         team.title = "Das Team darf die Karte verwalten, nur nicht Team und Schlüssel.";
         oft.push(team);
       }
-      if (betreiber()) {
+      if (betreiber() && s.uuid) {
         const b = knopf(istBesitzer ? "Besitzer weg" : "Zum Besitzer", "", async () => {
           const frage = istBesitzer
             ? [`${wer(s)} ist nicht mehr Besitzer?`, "Dann kann im Spiel niemand mehr Team und Schlüssel verwalten, bis ein Neuer gesetzt ist."]
@@ -407,9 +428,9 @@
 
       const gefahr = [];
       if (!s.gesperrt) gefahr.push(knopf("Sperren", "", async () => {
-        if (await ja(`${wer(s)} sperren?`, "Kann sofort nichts mehr senden.", "Sperren")) tue({ was: "sperren", uuid: s.uuid });
+        if (await ja(`${wer(s)} sperren?`, "Kann sofort nichts mehr senden.", "Sperren")) fuer(s, { was: "sperren" });
       }));
-      gefahr.push(knopf("Zurücknehmen", "", async () => {
+      if (s.uuid) gefahr.push(knopf("Zurücknehmen", "", async () => {
         if (await ja(`Alles von ${wer(s)} von der Karte nehmen?`, "Das lässt sich nicht rückgängig machen.", "Zurücknehmen")) tue({ was: "zuruecknehmen", uuid: s.uuid });
       }));
       if (m || s.helfer) gefahr.push(knopf("Austragen", "", async () => {
@@ -427,7 +448,7 @@
     const m = s.mitglied || {};
     mitgliedOffen = { uuid: s.uuid || "", discord: m.discord || "", vorhanden: !!s.mitglied };
     el("mitgliedTitel").textContent = s.uuid ? wer(s) : "Mitglied eintragen";
-    el("mName").value = "";
+    el("mName").value = s.uuid ? "" : s.name || "";
     el("mName").hidden = !!s.uuid;
     el("mName").required = !s.uuid;
     el("mDiscord").value = m.discord || s.discord || "";
@@ -441,8 +462,10 @@
     e.preventDefault();
     const discord = el("mDiscord").value.trim();
     const befehl = { was: "mitglied" };
+    const eingabe = el("mName").value.trim(), alsUuid = eingabe.replace(/-/g, "").toLowerCase();
     if (mitgliedOffen.uuid) befehl.uuid = mitgliedOffen.uuid;
-    else befehl.name = el("mName").value.trim();
+    else if (/^[0-9a-f]{32}$/.test(alsUuid)) befehl.uuid = alsUuid;
+    else befehl.name = eingabe;
     // Leere Felder nur mitschicken, wenn sie die Werte dieses Mitglieds zeigen: Sonst loeschten sie, was schon eingetragen ist.
     for (const [feld, id] of [["discordName", "mDiscordName"], ["basis", "mBasis"]]) {
       const wert = el(id).value.trim();
@@ -455,6 +478,10 @@
     // Die Verknuepfung nur mitschicken, wenn sie sich aendert: Sonst gilt sie als neu von mir gesetzt.
     if (discord !== mitgliedOffen.discord) befehl.discord = discord;
     let text = "";
+    if (befehl.name && !befehl.uuid) {
+      const uuid = await uuidVon(befehl.name);
+      if (uuid) befehl.uuid = uuid;
+    }
     try {
       const a = await frage(befehl);
       if (a.spieler) { stand = a; rolle = a.rolle || "betreiber"; zeichnen(); }
@@ -465,7 +492,7 @@
     } catch (err) {
       if (err.status === 401) return el("mitgliedDialog").close();
       text = err.status === 403 ? "Die Verknüpfung dieses Spielers darf nur der Besitzer ändern."
-        : err.fehler === "Spieler unbekannt" ? "Diesen Spieler kennt die Karte noch nicht. Stimmt der Minecraft-Name?"
+        : err.fehler === "Spieler unbekannt" ? "Diesen Namen findet die Karte nicht. Stimmt er? Sonst geht auch die UUID."
         : err.fehler ? "Nicht gespeichert: " + err.fehler : "Keine Verbindung zum Kartenserver.";
     }
     el("mFehler").textContent = text;
@@ -596,7 +623,18 @@
       const oben = neu("div", "oben");
       oben.append(neu("span", "name", w.name), neu("span", "wann", w.adressen.join(", ")));
       const flaechen = w.gebiete.length === 1 ? "1 öffentliches Gebiet" : w.gebiete.length + " öffentliche Gebiete";
-      z.append(oben, neu("span", "klein", (w.kennung ? "Kennung " + w.kennung : "Jede Welt dieses Servers") + " · " + flaechen),
+      z.append(oben, neu("span", "klein", (w.kennung ? "Kennung " + w.kennung : "Jede Welt dieses Servers") + " · " + flaechen));
+      if (darfBesitzer()) {
+        const auto = knopf("Von selbst verbinden: " + (w.entdecken ? "an" : "aus"), w.entdecken ? "an" : "", () => {
+          const adresse = w.adressen[0] || (w.server || [])[0];
+          if (adresse && w.kennung) entdecken(adresse, w.kennung, !w.entdecken);
+          else ortFragen("Von selbst verbinden " + (w.entdecken ? "aus" : "an"), adresse, (a, k) => entdecken(a, k, !w.entdecken));
+        });
+        auto.title = "Mitglieder verbinden sich auf diesem Server ohne eingefügte Zeile.";
+        auto.setAttribute("aria-pressed", String(!!w.entdecken));
+        z.append(reihe("knoepfe", auto));
+      }
+      z.append(
         reihe("knoepfe gefahr", knopf("Welt entfernen", "", async () => {
           if (!(await ja(`„${w.name}“ entfernen?`, "Aus dieser Welt kommt dann nichts Neues mehr auf die Karte.", "Entfernen"))) return;
           weltenSpeichern(weltenKopie().filter((_, n) => n !== i));
@@ -605,19 +643,43 @@
     });
   }
 
+  // Server und Kennung einer Welt, wie /map world sie im Spiel kopiert
+  let ortWeiter = null;
+  function ortFragen(titel, adresse, weiter) {
+    ortWeiter = weiter;
+    el("ortTitel").textContent = titel;
+    el("aAdresse").value = adresse || "";
+    el("aKennung").value = "";
+    el("ortDialog").showModal();
+  }
+  el("ortForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (await ortWeiter(el("aAdresse").value.trim(), el("aKennung").value.trim())) el("ortDialog").close();
+  });
+  async function entdecken(adresse, kennung, an) {
+    const a = await tue({ was: "entdecken", adresse, kennung, an });
+    if (!a) return false;
+    await tue({ was: "stand" });
+    return true;
+  }
+  el("lobbyNeu").addEventListener("click", () => ortFragen("Lobby melden", (stand.welten || [])[0]?.adressen[0], async (adresse, kennung) => {
+    const a = await tue({ was: "lobby", adresse, kennung });
+    if (a) melde("Lobby gemeldet. Von dort wird nichts geteilt.");
+    return !!a;
+  }));
   el("weltNeu").addEventListener("click", () => {
     el("weltTitel").textContent = "Neue Welt";
     for (const id of ["wName", "wAdresse", "wKennung"]) el(id).value = "";
     el("weltDialog").showModal();
   });
   // Was /map world kopiert, ist "Server  Kennung": In eines der beiden Felder eingefuegt, verteilt es sich von selbst.
-  for (const id of ["wAdresse", "wKennung"]) {
+  for (const [adresse, kennung] of [["wAdresse", "wKennung"], ["aAdresse", "aKennung"]]) for (const id of [adresse, kennung]) {
     el(id).addEventListener("paste", (e) => {
       const t = /^\s*(\S+)\s+(-?\d+\|\S+)\s*$/.exec(e.clipboardData.getData("text"));
       if (!t) return;
       e.preventDefault();
-      el("wAdresse").value = t[1];
-      el("wKennung").value = t[2];
+      el(adresse).value = t[1];
+      el(kennung).value = t[2];
     });
   }
   el("weltForm").addEventListener("submit", async (e) => {
@@ -654,7 +716,7 @@
     }
     // Die Karte eines offenen Feldes und das Feld der Verwaltung liegen nie nebeneinander.
     if (name) karteApp() && fenster().S26Rahmen.schliesse();
-    if (name !== "gebiete") zeichnenEnde();
+    zeichnenEnde();
     if (name !== "neues") zeiger = null;
     neuMalen();
     if (name !== "zugang") {
@@ -874,7 +936,7 @@
   });
 
   // ---------- Auf der Webkarte: Rechtecke, Zeiger, Kachelalter ----------
-  const FARBE = { loesch: "#ef6b6b", sperre: "#f0c14b", oeffentlich: "#5ad18a" };
+  const FARBE = { loesch: "#ef6b6b", sperre: "#f0c14b", oeffentlich: "#5ad18a", bild: "#ffffff" };
   let alterAn = false, alterDaten = null;
   const ALTER = [[24, "#5ad18a", "heute"], [7 * 24, "#f0c14b", "diese Woche"], [30 * 24, "#f08a3c", "diesen Monat"], [Infinity, "#ef6b6b", "älter"]];
   for (const [, farbe, text] of ALTER) {
@@ -941,7 +1003,55 @@
 
   // ---------- Rechteck auf der Karte aufziehen oder eintippen ----------
   let zeichnet = null;
-  const FRAGEN = { loesch: loeschFragen, sperre: sperrFragen, oeffentlich: bereichFragen };
+  const FRAGEN = { loesch: loeschFragen, sperre: sperrFragen, oeffentlich: bereichFragen, bild: bildSpeichern };
+
+  // Die Kartenbilder, die gerade zu sehen sind, zu einem PNG zusammensetzen (ohne Marker und Schilder).
+  // Ohne Ecken: der ganze sichtbare Ausschnitt.
+  function bildSpeichern(x1, z1, x2, z2) {
+    const app = karteApp();
+    if (!app) return melde("Die Karte lädt noch.", true);
+    const karteEl = app.map.getContainer(), rand = karteEl.getBoundingClientRect();
+    let links = 0, oben = 0, breite = rand.width, hoehe = rand.height;
+    if (x1 !== undefined) {
+      const a = app.map.latLngToContainerPoint(app.latlng(x1, z1)), b = app.map.latLngToContainerPoint(app.latlng(x2 + 1, z2 + 1));
+      links = Math.max(0, a.x); oben = Math.max(0, a.y);
+      breite = Math.min(rand.width, b.x) - links; hoehe = Math.min(rand.height, b.y) - oben;
+    }
+    if (breite < 2 || hoehe < 2) return melde("Der Ausschnitt ist zu klein.", true);
+    const mass = Math.max(2, window.devicePixelRatio || 1);
+    const bild = document.createElement("canvas");
+    bild.width = Math.round(breite * mass);
+    bild.height = Math.round(hoehe * mass);
+    const g = bild.getContext("2d");
+    g.imageSmoothingEnabled = false;
+    g.fillStyle = "#0f1115";
+    g.fillRect(0, 0, bild.width, bild.height);
+    const lage = (e) => Number(e.closest(".leaflet-layer")?.style.zIndex || 0) + (e.matches(".leaflet-image-layer") ? 1000 : 0);
+    const teile = [...karteEl.querySelectorAll("img.leaflet-tile, canvas.leaflet-tile, img.leaflet-image-layer")].sort((a, b) => lage(a) - lage(b));
+    if (teile.some((t) => t.classList.contains("leaflet-tile") && !t.classList.contains("leaflet-tile-loaded"))) return melde("Die Karte lädt noch, gleich noch einmal.", true);
+    for (const t of teile) {
+      if (t.tagName === "IMG" && !(t.complete && t.naturalWidth)) continue;
+      const r = t.getBoundingClientRect();
+      g.globalAlpha = t.matches(".alter") ? 0.6 : 1;
+      g.drawImage(t, (r.left - rand.left - links) * mass, (r.top - rand.top - oben) * mass, r.width * mass, r.height * mass);
+    }
+    try {
+      bild.toBlob((blob) => {
+        if (!blob) return melde("Das Bild ließ sich nicht erzeugen.", true);
+        const a = document.createElement("a");
+        const [x, z] = app.block(app.map.containerPointToLatLng([links, oben]));
+        a.href = URL.createObjectURL(blob);
+        a.download = `karte ${x} ${z}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        melde("Bild gespeichert.");
+      }, "image/png");
+    } catch (e) {
+      melde("Das Bild ließ sich nicht erzeugen.", true);
+    }
+  }
+  el("bildZiehen").addEventListener("click", () => zeichnenStarten("bild"));
+  el("bildSichtbar").addEventListener("click", () => bildSpeichern());
 
   function zeichnenEnde() {
     if (!zeichnet) return;
