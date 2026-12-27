@@ -32,12 +32,12 @@
   try {
     const me = /(?:^|; )s26_login=|^/.test(document.cookie) && localStorage.getItem('s26_login') && JSON.parse(localStorage.getItem('s26_me') || 'null')?.me;
     const wer = me && (me.uuid || me.mc), knopf = document.getElementById('topKonto');
-    if (wer && knopf && !knopf.firstChild) knopf.innerHTML = '<img class="sk-kopfbild" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated" alt="" src="https://minotar.net/helm/' + encodeURIComponent(wer) + '/64">';
+    if (wer && knopf && !knopf.firstChild) knopf.innerHTML = '<img class="sk-kopfbild" style="width:32px;height:32px;border-radius:6px;image-rendering:pixelated" alt="" src="https://minotar.net/helm/' + encodeURIComponent(wer) + '/64">';
   } catch (e) {}
   if (window.S26Konto) kontoDa();
   else {
     addEventListener('s26kontobereit', kontoDa, { once: true });
-    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=8'];
+    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=9'];
     for (const pfad of fehlt.filter(Boolean)) {
       const s = document.createElement('script');
       s.src = abs(pfad);

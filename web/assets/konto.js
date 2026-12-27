@@ -14,7 +14,7 @@
 
   const stil = document.createElement("link");
   stil.rel = "stylesheet";
-  stil.href = wurzel + "assets/konto.css?v=8";
+  stil.href = wurzel + "assets/konto.css?v=9";
   document.head.append(stil);
 
   const neu = (art, klasse, text) => {
@@ -159,20 +159,12 @@
     return z;
   }
 
-  // ---------- CastCrafter und Mod ----------
+  // ---------- CastCrafter ----------
   // Je Anmeldung einmal geholt, damit das Fenster beim Neuzeichnen nicht jedes Mal fragt.
-  let cc = null, mod = null, fuer = "";
-  const MOD_PAUSE = 14 * 86400000;
+  let cc = null, fuer = "";
   function holen(me) {
-    if (fuer !== me.id) { fuer = me.id; cc = mod = null; }
+    if (fuer !== me.id) { fuer = me.id; cc = null; }
     if (!cc) cc = konto().api("/castcrafter").then((d) => { try { localStorage.setItem("s26_cc", JSON.stringify({ u: me.uuid, d })); } catch (e) {} return d; }).catch(() => { cc = null; return null; });
-    // Wann war die Mod zuletzt am Kartenserver? Laesst sich das nicht sagen, bleibt der Hinweis weg.
-    if (!mod) {
-      mod = !KARTENSERVER || !me.member ? Promise.resolve(null) : konto().api("/karten-ticket?karte=s26")
-        .then((t) => fetch(KARTENSERVER + "/s26/ich", { headers: { Authorization: "Bearer " + t.ticket } }))
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => { mod = null; return null; });
-    }
   }
   // Das Clan-Kuerzel hinter dem Namen, in den Farben des CastCrafter-Servers.
   function kuerzel(clan) {
@@ -182,21 +174,8 @@
     if (clan.grund) s.style.background = clan.grund;
     return s;
   }
-  function modHinweis() {
-    const s = abschnitt("Karten-Mod verbinden");
-    const k = knopf("Schlüssel kopieren", "", async () => {
-      try {
-        zeileMod = zeileMod || (await konto().api("/mod-zeile")).zeile;
-        await navigator.clipboard.writeText(zeileMod);
-        k.textContent = "Kopiert";
-      } catch (e) { k.textContent = e.message; }
-    });
-    s.append(neu("p", "sk-klein", "Deine Mod war seit über zwei Wochen nicht verbunden. Im Spiel /map connect, Schlüssel einfügen. Nicht weitergeben."), k, link("Mod herunterladen", wurzel + "mod/"));
-    return s;
-  }
-
   // ---------- Fenster ----------
-  let fenster = null, anker = null, lauf = 0, zeileMod = "";
+  let fenster = null, anker = null, lauf = 0;
 
   function fuellen() {
     if (!fenster) return;
@@ -259,7 +238,6 @@
       inhalt.push(s);
     }
 
-    const platzMod = neu("div");
     if (!installation && me.uuid) {
       holen(me);
       const zeigeCc = (d) => {
@@ -275,9 +253,7 @@
       cc.then((d) => {
         if (diesmal === lauf && d) zeigeCc(d);
       });
-      mod.then((d) => { if (diesmal === lauf && d && Date.now() - d.mod > MOD_PAUSE) platzMod.replaceChildren(modHinweis()); });
     }
-    inhalt.push(platzMod);
 
     // Auf karte.example.org: was neben Wegpunkten, Aufgaben und Biomen noch geht (Postfach, Verlauf ...).
     const mehr = window.S26Konto.zusatz?.() || [];
@@ -290,7 +266,7 @@
     const fuss = neu("div", "sk-fuss");
     if (me.stab && !installation) fuss.append(link("Verwaltung", VERWALTUNG, "sk-knopf"));
     if (!installation) fuss.append(link("Deine Daten", wurzel + "seiten/daten.html", "sk-link"));
-    fuss.append(knopf("Abmelden", "", () => { zeileMod = ""; konto().logout(); }));
+    fuss.append(knopf("Abmelden", "", () => konto().logout()));
     inhalt.push(fuss);
     const zu = knopf("×", "sk-zu", schliesse);
     zu.setAttribute("aria-label", "Schließen");

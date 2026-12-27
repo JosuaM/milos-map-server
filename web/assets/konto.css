@@ -56,7 +56,7 @@
 }
 .top-konto:hover, .top-konto[aria-expanded="true"] { background: rgba(255,255,255,0.13); }
 .u-knopf .sk-kopfbild { width: 24px; height: 24px; border-radius: 5px; }
-.top-konto .sk-kopfbild { width: 28px; height: 28px; margin: 0; }
+.top-konto .sk-kopfbild { width: 32px; height: 32px; margin: 0; }
 .top-konto[hidden] { display: none; }
 
 /* Handy: Das Profil ist eine eigene Seite. */

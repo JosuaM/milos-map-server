@@ -74,9 +74,13 @@ async function rights(env, id) {
   const mapFile = await siteFile(env, "members_map.js");
   const mem = members.find((m) => m.id === id);
   const nomc = (readVar(mapFile, "S26_MEMBER_NOMC") || []).includes(id);
-  const mc = !mem || nomc || mem.nomc ? "" : String((readVar(mapFile, "S26_MEMBER_MAP") || {})[id] || mem.mc || "").trim();
+  // members.json traegt den heutigen Namen (auch nach einer Umbenennung) und in "eintrag", wofuer er ermittelt wurde.
+  const zuordnung = String((readVar(mapFile, "S26_MEMBER_MAP") || {})[id] || "").trim();
+  const gilt = !zuordnung || [mem?.mc, mem?.eintrag].some((n) => String(n || "").toLowerCase() === zuordnung.toLowerCase());
+  const mc = !mem || nomc || mem.nomc ? "" : String((gilt ? mem.mc : zuordnung) || "").trim();
+  const namen = [mc, gilt ? mem?.eintrag : ""].map((n) => String(n || "").trim().toLowerCase()).filter(Boolean);
   const markers = await allMarkers(env);
-  const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => u.trim().toLowerCase() === mc.toLowerCase()));
+  const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => namen.includes(u.trim().toLowerCase())));
   const uuid = mem?.uuid && String(mem.mc || "").toLowerCase() === mc.toLowerCase() ? mem.uuid : "";
   return { member: !!mem, mc, uuid, all: !!mem && ["admin", "mod", "support"].includes(mem.group), markers, own: own.map((m) => m.id), eigene: own };
 }
