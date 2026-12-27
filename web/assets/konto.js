@@ -14,7 +14,7 @@
 
   const stil = document.createElement("link");
   stil.rel = "stylesheet";
-  stil.href = wurzel + "assets/konto.css?v=5";
+  stil.href = wurzel + "assets/konto.css?v=7";
   document.head.append(stil);
 
   const neu = (art, klasse, text) => {
@@ -54,19 +54,42 @@
   const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
   const VERWALTUNG = wurzel + "s26map/verwalten.html";
   const TEAM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3 7.8-7.5 9.5-4.5-1.7-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>';
-  // Wer zum Team gehoert, hat links neben dem Konto den Weg zur Verwaltung (dort ist man schon angemeldet).
-  function team(el, me) {
-    let a = el.previousElementSibling?.classList.contains("sk-team") ? el.previousElementSibling : null;
-    if (!a) {
-      a = neu("a", "sk-team");
-      a.href = VERWALTUNG;
-      a.target = "_top";
-      a.title = "Verwaltung (Team)";
-      a.setAttribute("aria-label", a.title);
-      a.innerHTML = TEAM;
-      el.before(a);
+  const BRIEFKASTEN = wurzel + "s26map/briefkasten.html";
+  const BRIEF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7.5l8 6 8-6"/></svg>';
+  // Hatte dieses Konto je die Mod am Kartenserver? Einmal erfragt und dann gemerkt.
+  let modFrage = "";
+  function hatteMod(me) {
+    if (!me.member || !KARTENSERVER) return false;
+    try { if (localStorage.getItem("s26_mod") === String(me.id)) return true; } catch (e) {}
+    if (modFrage !== me.id) {
+      modFrage = me.id;
+      konto().api("/karten-ticket?karte=s26")
+        .then((t) => fetch(KARTENSERVER + "/s26/ich", { headers: { Authorization: "Bearer " + t.ticket } }))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d?.mod) { localStorage.setItem("s26_mod", String(me.id)); alle(); } })
+        .catch(() => {});
     }
-    a.hidden = !me?.stab || installation;
+    return false;
+  }
+  // Links neben dem Konto: der Briefkasten (wer die Mod je hatte, und das Team) und fuer das Team die Verwaltung,
+  // dort ist man schon angemeldet.
+  function nebenan(el, me) {
+    let halter = el.previousElementSibling?.classList.contains("sk-neben") ? el.previousElementSibling : null;
+    if (!halter) {
+      halter = neu("span", "sk-neben");
+      for (const [klasse, ziel, name, bild] of [["sk-team", VERWALTUNG, "Verwaltung (Team)", TEAM], ["sk-post", BRIEFKASTEN, "Briefkasten", BRIEF]]) {
+        const a = neu("a", klasse);
+        a.href = ziel;
+        a.target = "_top";
+        a.title = name;
+        a.setAttribute("aria-label", name);
+        a.innerHTML = bild;
+        halter.append(a);
+      }
+      el.before(halter);
+    }
+    halter.children[0].hidden = !me?.stab || !!installation;
+    halter.children[1].hidden = !me || !(installation || me.stab || hatteMod(me));
   }
   // Inhalt eines Konto-Knopfes: Minecraft-Kopf, wenn angemeldet, sonst das Mensch-Zeichen.
   function zeichen(el) {
@@ -76,7 +99,7 @@
     else el.innerHTML = MENSCH;   // feste Zeichnung von oben
     el.title = me ? "Dein Konto (" + (me.mc || me.name) + ")" : "Anmelden";
     el.setAttribute("aria-label", el.title);
-    if (el.classList.contains("top-konto")) team(el, me);
+    if (el.classList.contains("top-konto")) nebenan(el, me);
   }
 
   const datum = (iso) => {

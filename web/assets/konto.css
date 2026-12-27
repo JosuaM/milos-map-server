@@ -71,8 +71,10 @@
 
 .sk-fenster .sk-rolle[title] { cursor: help; }
 .sk-fenster .sk-erklaerung:empty { display: none; }
-.sk-team { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: var(--team, #ffaa00); }
-.sk-team:hover { background: rgba(255,170,0,0.16); }
-.sk-team[hidden] { display: none; }
-.sk-team:not([hidden]) { margin-left: auto; margin-right: 6px; }
-.sk-team:not([hidden]) + .top-konto { margin-left: 0; }
+.sk-neben { margin-left: auto; display: flex; gap: 2px; margin-right: 6px; }
+.sk-neben + .top-konto { margin-left: 0; }
+.sk-neben > a { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; }
+.sk-neben > a:hover { background: rgba(255,255,255,0.14); }
+.sk-neben > .sk-team { color: var(--team, #ffaa00); }
+.sk-neben > .sk-team:hover { background: rgba(255,170,0,0.16); }
+.sk-neben > [hidden] { display: none; }

@@ -28,12 +28,12 @@
   const zeit = (iso) => new Date(iso).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
   // Was zuletzt offen war; beim Abmelden und Sichtwechsel wird alles vergessen.
-  let karte = "eingang", an = "", text = "", personen = null, stumm = null, alle = null, wen = "", meldung = "";
+  let karte = "eingang", an = "", text = "", personen = null, stumm = null, alle = null, wen = "", meldung = "", suche = "";
   let feld = null, lauf = 0;
   const laedt = {};
   function vergessen() {
     lauf++;   // was noch unterwegs ist, wird nicht mehr eingetragen
-    karte = "eingang"; an = text = wen = meldung = ""; personen = stumm = alle = null;
+    karte = "eingang"; an = text = wen = meldung = suche = ""; personen = stumm = alle = null;
     laedt.personen = laedt.stumm = false;
   }
 
@@ -71,13 +71,41 @@
   }
   const stummSetzen = (uuid, an) => senden({ aktion: "stumm", daten: { uuid, an } }).then(stummDa, scheitern);
 
+  // Mehrere Seiten auf einmal, damit die Suche alles findet; bei sehr viel gibt es "Mehr laden".
   async function holeAlle(nach) {
-    const filter = { moderation: true, ...(wen ? { spieler: wen } : {}), ...(nach != null ? { nach } : {}) };
     try {
-      const a = await senden({ aktion: "lesen", filter });
-      alle = { liste: (nach != null && alle ? alle.liste : []).concat(a.objekte || []), weiter: a.weiter ?? null };
+      let liste = nach != null && alle ? alle.liste : [], weiter = nach ?? null;
+      for (let i = 0; i < 20; i++) {
+        const a = await senden({ aktion: "lesen", filter: { moderation: true, ...(wen ? { spieler: wen } : {}), ...(weiter != null ? { nach: weiter } : {}) } });
+        liste = liste.concat(a.objekte || []);
+        weiter = a.weiter ?? null;
+        if (weiter === null) break;
+      }
+      alle = { liste, weiter };
       zeichne();
     } catch (e) { scheitern(e); }
+  }
+
+  // Suchfeld ueber einer Liste: alle Woerter muessen in Absender, Empfaenger oder Text vorkommen.
+  function suchliste(halter, liste, art) {
+    const feldSuche = el("input", "po-suche");
+    feldSuche.type = "search";
+    feldSuche.placeholder = "Nachrichten durchsuchen (Text, Name) …";
+    feldSuche.setAttribute("aria-label", "Nachrichten durchsuchen");
+    feldSuche.value = suche;
+    const kasten = el("div");
+    const fuellen = () => {
+      const woerter = suche.toLowerCase().split(/\s+/).filter(Boolean);
+      const treffer = liste.filter((o) => {
+        const alles = [o.daten.sender?.name, o.daten.empfaenger?.name, o.daten.globalGeloeschtAm ? "" : o.daten.text].join(" ").toLowerCase();
+        return woerter.every((w) => alles.includes(w));
+      });
+      kasten.replaceChildren(...treffer.map((o) => zeile(o, art)));
+      if (!treffer.length) kasten.append(el("p", "po-leer", liste.length ? "Nichts gefunden" : "Keine Nachrichten"));
+    };
+    feldSuche.addEventListener("input", () => { suche = feldSuche.value; fuellen(); });
+    fuellen();
+    halter.append(feldSuche, kasten);
   }
 
   // ---------- Eine Nachricht ----------
@@ -174,14 +202,14 @@
     wahl.addEventListener("change", () => { wen = wahl.value; alle = null; zeichne(); });
     halter.append(wahl);
     if (!alle) return void halter.append(taste("Nachrichten anzeigen", () => holeAlle()));
-    if (!alle.liste.length) halter.append(el("p", "po-leer", "Keine Nachrichten"));
-    for (const o of alle.liste.slice().sort((a, b) => Date.parse(b.erstelltAm) - Date.parse(a.erstelltAm))) halter.append(zeile(o, "alle"));
+    suchliste(halter, alle.liste.slice().sort((a, b) => Date.parse(b.erstelltAm) - Date.parse(a.erstelltAm)), "alle");
     if (alle.weiter !== null) halter.append(taste("Mehr laden", () => holeAlle(alle.weiter)));
   }
 
   function zeichne() {
     if (!feld) return;
     const tippte = feld.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA";
+    const suchte = feld.contains(document.activeElement) && document.activeElement.classList.contains("po-suche");
     feld.replaceChildren();
     const karten = [["eingang", "Eingang"], ...(ich() ? [["gesendet", "Gesendet"]] : []), ["schreiben", "Schreiben"], ...(V.darf("team") ? [["alle", "Alle"]] : [])];
     if (!karten.some(([id]) => id === karte)) karte = "eingang";
@@ -196,9 +224,7 @@
     if (karte === "schreiben") schreiben(feld);
     else if (karte === "alle") moderation(feld);
     else {
-      const liste = nachrichten().filter(karte === "gesendet" ? gesendet : eingang);
-      if (!liste.length) feld.append(el("p", "po-leer", "Keine Nachrichten"));
-      for (const o of liste) feld.append(zeile(o, karte));
+      suchliste(feld, nachrichten().filter(karte === "gesendet" ? gesendet : eingang), karte);
     }
     const daten = el("a", "po-daten", "Wer was sieht");
     daten.href = R.datenseite;
@@ -206,6 +232,7 @@
     daten.rel = "noopener";
     feld.append(daten);
     if (tippte) feld.querySelector("textarea")?.focus();
+    if (suchte) feld.querySelector(".po-suche")?.focus();
   }
 
   const bereich = {

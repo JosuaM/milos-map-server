@@ -168,3 +168,5 @@ Sichere `schluessel.json`: Ohne sie müsstest du allen eine neue Verbindungszeil
 
 MIT, siehe [LICENSE](LICENSE). Leaflet und die Schriften (Inter Tight, Roboto, Monocraft) haben ihre eigenen Lizenzen,
 sie liegen bei den Dateien.
+
+Angemeldete sehen neben ihrem Kopf den Briefkasten (`s26map/briefkasten.html`): dieselben Nachrichten wie im Spiel, mit Suche.

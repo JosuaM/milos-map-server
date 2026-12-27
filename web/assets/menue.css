@@ -1,0 +1,13 @@
+/* Seitenmenue (../assets/nav.html) auf schmalen Bildschirmen; Farben kommen aus site.css */
+.hamburger { position: fixed; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; place-items: center; }
+.hamburger .lines { width: 28px; display: grid; gap: 6px; }
+.hamburger span { display: block; width: 100%; background: #fff; }
+.menu-backdrop { position: fixed; inset: 0; opacity: 0; pointer-events: none; z-index: 3000; }
+.menu-backdrop.open { opacity: 1; pointer-events: auto; }
+.side-menu { position: fixed; top: 0; left: 0; height: 100vh; width: min(340px, 88vw); transform: translateX(-105%); visibility: hidden; transition: transform .3s, visibility .3s; z-index: 3100; padding: 18px 16px; display: flex; flex-direction: column; gap: 8px; }
+.side-menu.open { transform: none; visibility: visible; }
+.menu-header { display: flex; justify-content: space-between; align-items: center; }
+.menu-item, .menu-toggle { display: flex; justify-content: space-between; padding: 12px 10px; text-decoration: none; }
+.submenu { display: none; flex-direction: column; margin-left: 10px; padding-left: 8px; }
+.submenu.open { display: flex; }
+.submenu a { padding: 9px 10px; text-decoration: none; }

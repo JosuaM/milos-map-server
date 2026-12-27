@@ -27,3 +27,4 @@
 .po-hinweis { margin: 4px 4px 8px; font-size: 13px; color: #ffd27a; }
 .po-meldung, .po-leer { margin: 8px 4px; font-size: 13px; color: rgba(255,255,255,.75); }
 .po-daten { display: block; margin: 14px 4px 0; font-size: 12px; color: rgba(255,255,255,.55); }
+.po-suche { width: 100%; box-sizing: border-box; margin: 4px 0; padding: 8px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.3); color: #fff; font: 400 16px "Roboto", system-ui, Arial, sans-serif; }

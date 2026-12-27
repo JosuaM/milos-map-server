@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Briefkasten</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="../assets/fonts/roboto.css">
+  <link rel="stylesheet" href="../assets/site.css?v=7">
+  <link rel="stylesheet" href="karte/rahmen.css?v=3">
+  <link rel="stylesheet" href="../assets/menue.css">
+  <style>
+    html { background: #1b1f27; }
+    body { margin: 0; min-height: 100vh; color: #fff; font-family: "Roboto", system-ui, Arial, sans-serif; }
+    #wallpaper { position: fixed; inset: 0; z-index: -1; }
+    #wallpaper .wp-bild { position: absolute; inset: 0; background: center/cover no-repeat; opacity: 0; transition: opacity 1.2s ease; }
+    #wallpaper .wp-bild.sichtbar { opacity: 1; }
+    #wallpaper::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+    main { box-sizing: border-box; width: min(720px, 100%); margin: 0 auto; padding: 18px 12px 40px; }
+    #kasten { padding: 16px; border-radius: 16px; background: rgba(46,54,70,.84); border: 1px solid rgba(255,255,255,.16); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+    #kasten h1 { margin: 0 0 12px; font-size: 24px; }
+    #stand { margin: 8px 4px; }
+  </style>
+</head>
+<body>
+  <div id="wallpaper" aria-hidden="true"></div>
+  <div id="navMount" data-menue></div>
+  <main>
+    <section id="kasten">
+      <h1>Briefkasten</h1>
+      <p id="stand" role="status">Lädt …</p>
+      <div id="inhalt"></div>
+    </section>
+  </main>
+  <script src="../assets/wallpaper.js"></script>
+  <script src="../assets/diashow.js"></script>
+  <script src="config.js"></script>
+  <script src="account.js?v=3"></script>
+  <script>
+    window.S26_GEMEINSCHAFT = window.S26_INSTALLATION
+      ? location.origin.replace(/^http/, "ws") + "/" + window.S26_INSTALLATION.karte + "/"
+      : "";
+  </script>
+  <script src="karte/verbindung.js"></script>
+  <script>
+    // Der Briefkasten als eigene Seite: derselbe Reiter wie in der Karte (karte/postfach.js), nur ohne Karte darum.
+    (function () {
+      const V = window.S26Verbindung, stand = document.getElementById("stand"), inhalt = document.getElementById("inhalt");
+      let bereich = null, ansicht = null;
+      window.S26Rahmen = {
+        bereich(b) { bereich = b; },
+        stil(datei) {
+          const l = document.createElement("link");
+          l.rel = "stylesheet";
+          l.href = "karte/" + datei;
+          document.head.append(l);
+        },
+        datenseite: new URL("../seiten/daten.html", location.href).href,
+        leisteNeu() {},
+      };
+      function zeigen() {
+        const da = V.zustand.angemeldet && V.darf("mitglied");
+        const me = window.S26Account?.enabled && window.S26Account.me;
+        stand.hidden = da;
+        stand.textContent = V.hinweis || (!me ? "Melde dich oben rechts mit Discord an, dann siehst du deinen Briefkasten."
+          : V.zustand.angemeldet ? "Den Briefkasten gibt es für Mitglieder, deren Minecraft-Name verknüpft ist." : "Lädt …");
+        if (!da) { ansicht?.weg(); ansicht = null; inhalt.replaceChildren(); return; }
+        if (ansicht) ansicht.neu();
+        else ansicht = bereich.zeige(inhalt);
+      }
+      window.briefkastenStart = () => {
+        V.beiAenderung(zeigen);
+        window.addEventListener("s26konto", () => { V.konto(); zeigen(); });
+        V.konto();
+        zeigen();
+      };
+    })();
+  </script>
+  <script src="karte/postfach.js"></script>
+  <script>window.briefkastenStart();</script>
+  <script src="../assets/site.js?v=7" defer></script>
+</body>
+</html>
