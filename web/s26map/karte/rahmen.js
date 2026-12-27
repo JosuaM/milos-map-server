@@ -280,7 +280,7 @@
   };
 
   // Die Verwaltung ist eine eigene Seite (verwalten.html); hier nur der Weg dorthin fuers Team.
-  if (!document.documentElement.classList.contains("verwaltung")) bereiche.push({
+  if (!/[?&]verwaltung\b/.test(location.search)) bereiche.push({
     id: "verwaltung", name: "Verwaltung", platz: 90, ab: "team",
     link: () => {
       const id = (/\/([a-z0-9-]+)\/$/.exec(window.S26_GEMEINSCHAFT || "") || [])[1] || "s26";

@@ -9,7 +9,7 @@
     // bleiben aus, die kompakte Leiste des Rahmens steuert die Karte ueber window.S26Fern (unten).
     if (new URLSearchParams(location.search).has("eingebettet")) document.documentElement.classList.add("eingebettet");
     // In der Verwaltung (verwalten.html, Reiter Karte): die volle Karte, nur ohne Menue der Webseite.
-    if (new URLSearchParams(location.search).has("verwaltung")) document.documentElement.classList.add("verwaltung");
+    if (new URLSearchParams(location.search).has("verwaltung") && !new URLSearchParams(location.search).has("eingebettet")) document.documentElement.classList.add("verwaltung");
   </script>
   <link rel="stylesheet" href="../assets/fonts/roboto.css" />
   <link rel="stylesheet" href="../assets/site.css?v=8" />

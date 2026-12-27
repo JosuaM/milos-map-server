@@ -142,6 +142,7 @@
     offen = true;
     el("tor").hidden = true;
     el("alles").hidden = false;
+    el("abmelden").hidden = perDiscord;   // mit Discord meldet man sich oben rechts beim Kopf ab
     el("probeMarke").hidden = karte === (installation ? installation.karte : "s26");
     el("probeMarke").textContent = karte === "probe" ? "Probekarte" : karte;
     zeichnen();
@@ -159,8 +160,10 @@
   // Der Reiter Karte zeigt die volle Webkarte (map.html) mit ihren Modulen, Orte, Mitglieder und Galerie die Seite admin.html.
   function webkarteLaden() {
     const andere = karte !== (installation ? installation.karte : "s26");
-    el("webkarte").src = "map.html?verwaltung" + (andere ? "&karte=" + encodeURIComponent(karte) : "");
-    el("zurKarte").href = "map.html" + (andere ? "?karte=" + encodeURIComponent(karte) : "");
+    const zusatz = andere ? "&karte=" + encodeURIComponent(karte) : "";
+    // Im Rahmen laeuft genau die oeffentliche Karte (map/index.html); eigene Installationen haben nur map.html.
+    el("webkarte").src = (installation ? "map.html?verwaltung" : "../map/?verwaltung") + zusatz;
+    el("zurKarte").href = installation ? "map.html" + zusatz.replace("&", "?") : "https://karte.example.org/" + encodeURIComponent(karte);
   }
   let bereich = "karte";
   function adminAnsicht() {
@@ -170,7 +173,8 @@
   function bereichOeffnen(name) {
     bereich = name;
     zeichnenEnde();   // ein begonnenes Aufziehen bleibt nicht hinter dem anderen Reiter stehen
-    for (const b of el("bereiche").children) b.classList.toggle("an", b.dataset.bereich === name);
+    // "Orte bearbeiten" gehoert zur Karte, oben bleibt deshalb Karte hervorgehoben
+    for (const b of el("bereiche").children) b.classList.toggle("an", b.dataset.bereich === (name === "orte" ? "karte" : name));
     const admin = name !== "karte";
     // Nach der Discord-Anmeldung oder dem Neuladen wieder im selben Reiter
     try { sessionStorage.setItem("s26verwaltenBereich", name); } catch (e) {}
@@ -186,7 +190,9 @@
 
   // ---------- Die Webkarte: die Verwaltung zeichnet direkt auf ihr ----------
   // Zugriff ueber den Rahmen (gleiche Herkunft): S26Rahmen.app ist die Schnittstelle, die auch die Module in karte/ benutzen.
-  const fenster = () => el("webkarte").contentWindow;
+  // Die eigentliche Karte liegt noch eine Ebene tiefer (im Rahmen der oeffentlichen Seite).
+  const rahmen = () => el("webkarte").contentWindow;
+  const fenster = () => (installation ? rahmen() : rahmen()?.document.getElementById("kartenbild")?.contentWindow);
   const karteApp = () => { try { return fenster()?.S26Rahmen?.app || null; } catch (e) { return null; } };
   let flaechen = null, zeiger = null;
   const neuMalen = () => flaechen?.neu();
@@ -235,8 +241,16 @@
     "#icon-markers": '<path d="M12 21s-6.5-5.4-6.5-10a6.5 6.5 0 0 1 13 0c0 4.6-6.5 10-6.5 10z"/><circle cx="12" cy="10.5" r="2.3"/>',
     "#icon-areas": '<path d="M12 3l7 3.5v5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5v-5z"/>',
   };
+  // Ist rechts eine Tafel offen, ruecken Uhr und Fenster der Karte daneben.
+  const PLATZ = `@media (min-width: 761px) { html.seite-offen :is(.tz-uhr, #members-box, #kr-feld, .leaflet-right) { margin-right: 378px; } }
+    @media (max-width: 760px) { .tz-uhr { top: 64px !important; } }`;
   function karteKleiden(w) {
     const stil = w.document.createElement("style");
+    if (!installation) {
+      stil.textContent = PLATZ;
+      w.document.head.append(stil);
+      return;
+    }
     stil.textContent = GLAS;
     w.document.head.append(stil);
     for (const [wo, innen] of Object.entries(SYMBOLE)) {
@@ -248,7 +262,7 @@
     try { fenster().document.documentElement.classList.toggle("seite-offen", !!aktiverReiter); } catch (e) {}
   }
 
-  el("webkarte").addEventListener("load", () => {
+  function anbinden() {
     zeichnenEnde();
     flaechen = null;
     const w = fenster();
@@ -261,6 +275,10 @@
     new w.MutationObserver(() => { if (w.document.body.classList.contains("kr-offen")) reiterOeffnen(""); })
       .observe(w.document.body, { attributes: true, attributeFilter: ["class"] });
     w.document.addEventListener("keydown", (e) => { if (e.key === "Escape") zeichnenEnde(); });
+  }
+  el("webkarte").addEventListener("load", () => {
+    if (!installation) rahmen().document.getElementById("kartenbild")?.addEventListener("load", anbinden);
+    anbinden();
   });
 
   el("torDiscord").addEventListener("click", () => {
@@ -768,7 +786,7 @@
     aktiverReiter = name;
     el("seite").hidden = !name;
     seiteMelden();
-    for (const c of el("leiste").children) {
+    for (const c of el("leiste").querySelectorAll("[data-tab]")) {
       c.classList.toggle("an", c.dataset.tab === name);
       c.setAttribute("aria-pressed", String(c.dataset.tab === name));
       el("t-" + c.dataset.tab).hidden = c.dataset.tab !== name;
@@ -785,12 +803,16 @@
     if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();
     if (name === "protokoll") protokollZeigen(protokollArt);
   }
-  for (const b of el("leiste").children) b.addEventListener("click", () => reiterOeffnen(b.dataset.tab === aktiverReiter ? "" : b.dataset.tab));
+  el("orteKnopf").hidden = !!installation;
+  el("orteKnopf").addEventListener("click", () => bereichOeffnen("orte"));
+  if (installation) el("logo").src = "../assets/favicon.svg";
+  window.S26Konto?.knopf(el("topKonto"));
+  for (const b of el("leiste").querySelectorAll("[data-tab]")) b.addEventListener("click", () => reiterOeffnen(b.dataset.tab === aktiverReiter ? "" : b.dataset.tab));
   el("seiteZu").addEventListener("click", () => reiterOeffnen(""));
   // Direktlink auf einen Reiter: verwalten.html?tab=welten (usw.), alte Namen gelten weiter
   const tabWunsch = new URLSearchParams(location.search).get("tab");
   const tabName = { schluessel: "zugang", karten: "welten" }[tabWunsch] || tabWunsch;
-  if (tabName && [...el("leiste").children].some((b) => b.dataset.tab === tabName)) aktiverReiter = tabName;
+  if (tabName && [...el("leiste").querySelectorAll("[data-tab]")].some((b) => b.dataset.tab === tabName)) aktiverReiter = tabName;
 
   // Wer mit Discord liest und noch nicht verknuepft ist
   async function webleserLaden() {

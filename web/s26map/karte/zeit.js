@@ -3,7 +3,7 @@
 // "Tag" oder "Nacht" und die Uhrzeit der Oberwelt im Spiel. Die Karte folgt der Spielzeit (nachts wird sie dunkler). Ein Klick
 // auf Tag/Nacht schaltet die Ansicht um und haelt sie fest; weicht sie von der echten Tageszeit ab, ist das Wort
 // durchgestrichen. Ein Klick auf die Uhrzeit haelt die Ansicht, wie sie ist (Uhrzeit durchgestrichen), noch einer folgt wieder.
-// Ohne frische Meldung eines Spielers stehen nur die Koordinaten da, die Seite raet keine Uhrzeit.
+// Ohne frische Meldung eines Spielers wird von der letzten weitergerechnet ("≈"), Tag oder Nacht steht immer da.
 (function () {
   const V = window.S26Verbindung, R = window.S26Rahmen;
   if (!V || !R) return;
@@ -53,7 +53,8 @@
     const app = R.app, lage = app.lage();
     const welt = window.S26Wegpunkte ? window.S26Wegpunkte.weltId() : null;
     if (lage.basis !== "overworld" || welt === undefined) return null;
-    return V.objekte("time").find((t) => t.daten.dimension === "overworld" && (welt === null || t.daten.welt === welt) && Date.now() - t.daten.gemeldetAm < FRISCH);
+    // Die neueste Meldung, auch eine alte: dann wird geschaetzt.
+    return V.objekte("time").filter((t) => t.daten.dimension === "overworld" && (welt === null || t.daten.welt === welt)).sort((a, b) => b.daten.gemeldetAm - a.daten.gemeldetAm)[0] || null;
   }
 
   // Die Uhr laeuft gleichmaessig mit 20 Ticks je Sekunde. Neue Meldungen weichen um ein paar Ticks ab: das wird
@@ -113,26 +114,28 @@
     if (!uhr) bauen();
     zeigeOrt();
     const oberwelt = R.app.lage().basis === "overworld";
-    const o = meldung();
-    if (!o) gezeigt = null;
-    const t = o ? ticks(o) : null;
-    const nacht = t !== null && t >= 12542 && t < 23460;   // wie in der Mod: solange man schlafen kann
+    const o = meldung(), alt = !!o && Date.now() - o.daten.gemeldetAm >= FRISCH;
+    if (!o || alt) gezeigt = null;
+    // t: die gemeldete Spielzeit. Ist die Meldung alt, wird nur weitergerechnet (ungefaehr) und die Karte nicht abgedunkelt.
+    const t = o && !alt ? ticks(o) : null;
+    const etwa = alt ? (((o.daten.ticks + (Date.now() - o.daten.gemeldetAm) / 50) % TAG) + TAG) % TAG : t;
+    const nacht = etwa !== null && etwa >= 12542 && etwa < 23460;   // wie in der Mod: solange man schlafen kann
     abdunkeln(!oberwelt ? 0 : fest !== null ? fest : t !== null ? nachtAnteil(t) : 0);
     const gewaehlt = fest !== null ? fest >= 0.5 : nacht;
-    wort.hidden = !oberwelt || (t === null && fest === null);
-    zeit.hidden = !oberwelt || t === null;
+    wort.hidden = !oberwelt;
+    zeit.hidden = !oberwelt || etwa === null;
     uhr.hidden = !ort.isConnected && wort.hidden && zeit.hidden;
     wort.textContent = gewaehlt ? "Nacht" : "Tag";
     wort.classList.toggle("tz-ab", t !== null && gewaehlt !== nacht);
     wort.title = "Ansicht der Karte: " + wort.textContent + ". Klick schaltet um und hält die Ansicht fest.";
-    if (t !== null) {
-      const minuten = Math.floor((t * 0.06 + 360) % 1440);   // Tick 0 ist 06:00
-      const text = String(Math.floor(minuten / 60)).padStart(2, "0") + ":" + String(minuten % 60).padStart(2, "0");
+    if (etwa !== null) {
+      const minuten = Math.floor((etwa * 0.06 + 360) % 1440);   // Tick 0 ist 06:00
+      const text = (alt ? "≈ " : "") + String(Math.floor(minuten / 60)).padStart(2, "0") + ":" + String(minuten % 60).padStart(2, "0");
       if (zeit.textContent !== text) zeit.textContent = text;
     }
     zeit.classList.toggle("tz-ab", fest !== null);
     zeit.setAttribute("aria-pressed", String(fest === null));
-    zeit.title = fest === null ? "Die Karte folgt der Spielzeit. Klick hält die Ansicht fest." : "Die Ansicht ist festgehalten. Klick folgt wieder der Spielzeit.";
+    zeit.title = fest === null && alt ? "Geschätzt: gerade meldet niemand mit der Mod die Spielzeit." : fest === null ? "Die Karte folgt der Spielzeit. Klick hält die Ansicht fest." : "Die Ansicht ist festgehalten. Klick folgt wieder der Spielzeit.";
   }
 
   R.ebene({
