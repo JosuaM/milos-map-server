@@ -809,6 +809,8 @@
       const z = meta.z0 + (meta.height - latlng.lat);
       return inNether ? [Math.floor(x / 8), Math.floor(z / 8)] : [Math.floor(x), Math.floor(z)];
     }
+    // Nah herangezoomt kippt Hohes nach aussen (raum.js): der Block, der unter der Maus zu sehen ist
+    const worauf = (latlng) => window.S26Bloecke?.treffer(latlng) || latlng;
     function showCoords(latlng) {
       const [x, z] = worldCoords(latlng);
       document.getElementById('coords-text').innerHTML = pixText(`X: ${x}   Z: ${z}`, 3);
@@ -1549,7 +1551,7 @@
       if (coordsFrame) return;
       coordsFrame = requestAnimationFrame(() => {
         coordsFrame = 0;
-        if (coordsLatLng) showCoords(coordsLatLng);
+        if (coordsLatLng) showCoords(worauf(coordsLatLng));
       });
     });
     // Ohne Maus (Handy) gibt es kein mousemove: beim Verschieben der Karte die Mitte nehmen
@@ -1561,7 +1563,7 @@
     let ctxText = '';
     function closeCtx() { ctxMenu.style.display = 'none'; }
     map.on('contextmenu', (e) => {
-      const [x, z] = worldCoords(e.latlng);
+      const [x, z] = worldCoords(worauf(e.latlng));
       ctxText = `${x} ${z}`;
       ctxMenu.querySelector('.ctx-coords').textContent = `X: ${x}  Z: ${z}`;
       ctxBtn.textContent = 'Kopieren';

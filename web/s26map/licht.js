@@ -7,7 +7,7 @@
 // 2. Umgebung: was tiefer liegt als ringsum, wird etwas dunkler, was herausragt, etwas heller.
 // 3. Schlagschatten der Sonne.
 // Weit herausgezoomt ist das eine Landkarte mit Relief. Nah herangezoomt (nah()) sind wie im Spiel alle Oberseiten gleich hell;
-// die Tiefe kommt dort aus den Ecken neben hoeheren Bloecken und den sichtbaren Blockseiten (core/Sides.java).
+// die Tiefe kommt dort aus den Ecken neben hoeheren Bloecken und den sichtbaren Blockseiten (netz(), in der Mod core/Relief3d.java).
 (function (welt) {
   const FELD = 11;                       // so weit schaut das Gelaende um einen Block
   const OEFFNEN = 3;                     // Baeume und Schmaleres (bis 2·3+1 Bloecke) zaehlen nicht zum Gelaende
@@ -21,8 +21,6 @@
   const NAH_RELIEF = 0.85, NAH_SCHATTEN = 0.35, NAH_ECKE = 0.8;   // ganz nah: so viel entfaellt, so stark zaehlen die Ecken
   const VERDECKT = 0.2;                  // so viel Licht laesst ein Block neben einer Ecke durch, wie im Spiel
   const nah = (s) => (s >= 16 ? 1 : s >= 8 ? 0.7 : s >= 4 ? 0.3 : 0);
-  // Die Blockseiten: so breit erscheint ein Block Hoehe nach Sueden und Osten, hoechstens so viele, so hell, ab so vielen Bildpunkten.
-  const SEITE_SUED = 0.15, SEITE_OST = 0.10, SEITE_MAX = 3, SEITE_HELL_SUED = 0.80, SEITE_HELL_OST = 0.62, SEITE_TIEFER = 0.07, SEITEN_AB = 8;
   const klemme = (v, a, b) => (v < a ? a : v > b ? b : v);
   const reichweite = (laenge) => klemme(Math.round((20 * laenge) / 100), 3, 48);
   const rand = (laenge) => Math.max(FELD, reichweite(laenge)) + 1;
@@ -123,7 +121,7 @@
     }));
     let h0 = 0, x0 = 0, z0 = 0, west = 0, ost = 0, nord = 0, sued = 0, basis = 1, wasser = false, eben = true;
     let s00 = 0, s10 = 0, s01 = 0, s11 = 0, c00 = 1, c10 = 1, c01 = 1, c11 = 1;
-    let ecke = false, a00 = 1, a10 = 1, a01 = 1, a11 = 1, seiteNord = 0, seiteWest = 0;
+    let ecke = false, a00 = 1, a10 = 1, a01 = 1, a11 = 1;
     const b9 = new Float32Array(9);
     const hoehe = (x, z) => (x < 0 || z < 0 || x >= w || z >= hoch ? NaN : h[z * w + x]);
     const bekannt = (x, z) => { const v = hoehe(x, z); return v !== v ? h0 : v; };
@@ -149,8 +147,6 @@
       ecke = n || s || w || o || nw || no || sw || so;
       if (!ecke) return;
       a00 = offen(n, w, nw); a10 = offen(n, o, no); a01 = offen(s, w, sw); a11 = offen(s, o, so);
-      seiteNord = nahe >= 0.7 && n ? Math.min(SEITE_MAX, nord - h0) * SEITE_SUED : 0;
-      seiteWest = nahe >= 0.7 && w ? Math.min(SEITE_MAX, west - h0) * SEITE_OST : 0;
     }
     const q2 = (v) => (v <= 0 ? 0 : v * v);
     return {
@@ -206,10 +202,8 @@
           if ((h0 > ost + 1 && u > 1 - kante) || (h0 > sued + 1 && v > 1 - kante)) f *= 1 + fern * (KANTE_AB - 1);
         }
         if (ecke) {
-          // Der Boden beginnt erst hinter den Blockseiten, die in den Block ragen.
-          const a = Math.max(0, (u - seiteWest) / (1 - seiteWest)), b = Math.max(0, (v - seiteNord) / (1 - seiteNord));
-          const oben = a00 + (a10 - a00) * a, unten = a01 + (a11 - a01) * a;
-          f *= 1 - nahe * NAH_ECKE * (1 - (oben + (unten - oben) * b));
+          const oben = a00 + (a10 - a00) * u, unten = a01 + (a11 - a01) * u;
+          f *= 1 - nahe * NAH_ECKE * (1 - (oben + (unten - oben) * v));
         }
         return f;
       },
@@ -234,27 +228,181 @@
   // Ein Farbwert (0 bis 255) mit seinem Anteil: Abdunkeln multipliziert, Aufhellen naehert sich Weiss nur an (Schnee brennt nicht aus).
   const beleuchtet = (wert, anteil) => (anteil <= 1 ? wert * anteil : wert + (255 - wert) * (1 - 1 / anteil));
 
-  // ---------- Blockseiten (core/Sides.java) ----------
-  // Die Karte blickt nah herangezoomt ganz leicht von Suedosten: Hoehere Bloecke zeigen ihre Sued- und Ostseite ueber dem Rand des
-  // tieferen Blocks daneben. Welche Seite am Punkt u, v zu sehen ist: false oder aus = [dx, dz, Ostseite, Tiefe, Stelle laengs].
-  // nord, west, ecke: um wie viel die Nachbarn im Norden, Westen und Nordwesten hoeher sind (0: nicht).
-  function seite(u, v, nord, west, ecke, aus) {
-    const tiefeSued = v / SEITE_SUED, tiefeOst = u / SEITE_OST;
-    for (let mal = 0; mal < 2; mal++) {
-      const ost = (mal === 0) === (tiefeOst < tiefeSued), tiefe = ost ? tiefeOst : tiefeSued;
-      if (tiefe >= SEITE_MAX) return false;
-      const laengs = ost ? v - SEITE_SUED * tiefe : u - SEITE_OST * tiefe;
-      if ((laengs < 0 ? ecke : ost ? west : nord) <= tiefe) continue;
-      aus[0] = ost || laengs < 0 ? -1 : 0;
-      aus[1] = !ost || laengs < 0 ? -1 : 0;
-      aus[2] = ost ? 1 : 0;
-      aus[3] = tiefe;
-      aus[4] = laengs < 0 ? laengs + 1 : laengs;
-      return true;
+  // ---------- Raum: das Netz fuers nahe Heranzoomen (core/Relief3d.java) ----------
+  // Nah herangezoomt steht die Kamera ueber der Bildmitte: Was hoch ist, kippt von dort nach aussen, zu sehen ist die Seite, die zur Mitte
+  // zeigt. Aus den Hoehen eines Stuecks (n x n Bloecke) entstehen Vierecke; gekippt wird erst beim Zeichnen (raum.js, in der Mod MapScreen):
+  // Ort = Ort + (Ort - Mitte) * Hoehe * Kippung. Die Hoehe zaehlt ab dem Gelaende ringsum (grundhoehe): Boden und Haenge bleiben so
+  // fast auf ihren Koordinaten, Haeuser, Baeume und Waende ragen heraus.
+  // Das Gelaende je Feld aus RAUM_FELD x RAUM_FELD Bloecken; bis 2 * RAUM_OEFFNEN + 1 Felder breite Gebaeude zaehlen nicht dazu. Es muss
+  // sehr weich sein: Wo es sich unter einem Dach aendert, werden dessen Kanten krumm.
+  const RAUM_FELD = 4, RAUM_OEFFNEN = 5, RAUM_GLATT = 4, RAUM_RAND = RAUM_FELD * (2 * RAUM_OEFFNEN + 2 * RAUM_GLATT + 1);
+  const RAUM_BODEN = 6;                  // so weit wird der Boden unter einer Baumkrone gesucht
+  const RAUM_KRONE = 2;                  // Umkreis, dessen niedrigstes Laub die Unterseite der Krone vorgibt
+  const RAUM_TIEFSTES = 40;              // mehr Bloecke tief wird eine Wand nicht einzeln belegt
+  const RAUM_HELL_SUED = 0.80, RAUM_HELL_OST = 0.62, RAUM_TIEFER = 0.03, RAUM_SCHATTEN = 0.55;
+  const FEST = 0, LAUB = 1, NASS = 2;
+  // Das Gelaende ohne Gebaeude und Baeume, weich, an den Blockecken (n + 1 je Achse) eines Stuecks. h: Hoehen der Breite n + 2 * RAUM_RAND.
+  function grundhoehe(h, n) {
+    const w = n + 2 * RAUM_RAND, f = w / RAUM_FELD;
+    const a = new Float32Array(f * f), b = new Float32Array(f * f);
+    for (let z = 0; z < f; z++) {
+      for (let x = 0; x < f; x++) {
+        let tief = Infinity;
+        for (let dz = 0; dz < RAUM_FELD; dz++) for (let dx = 0; dx < RAUM_FELD; dx++) { const v = h[(z * RAUM_FELD + dz) * w + x * RAUM_FELD + dx]; if (v < tief) tief = v; }
+        a[z * f + x] = tief === Infinity ? NaN : tief;
+      }
     }
-    return false;
+    aeusserster(a, b, f, f, RAUM_OEFFNEN, true, true);
+    aeusserster(b, a, f, f, RAUM_OEFFNEN, true, false);
+    aeusserster(a, b, f, f, RAUM_OEFFNEN, false, true);
+    aeusserster(b, a, f, f, RAUM_OEFFNEN, false, false);
+    for (let i = 0; i < 2; i++) {
+      glaetten(a, b, f, f, RAUM_GLATT, true);
+      glaetten(b, a, f, f, RAUM_GLATT, false);
+    }
+    // Dazwischen verlaufend; Unbekanntes zaehlt nicht mit.
+    const aus = new Float32Array((n + 1) * (n + 1));
+    for (let z = 0; z <= n; z++) {
+      for (let x = 0; x <= n; x++) {
+        const fx = (x + RAUM_RAND) / RAUM_FELD - 0.5, fz = (z + RAUM_RAND) / RAUM_FELD - 0.5, x0 = Math.floor(fx), z0 = Math.floor(fz), u = fx - x0, v = fz - z0;
+        let summe = 0, gewichte = 0;
+        for (let d = 0; d < 4; d++) {
+          const g = a[(z0 + (d >> 1)) * f + x0 + (d & 1)], gewicht = (d & 1 ? u : 1 - u) * (d >> 1 ? v : 1 - v);
+          if (g === g) { summe += g * gewicht; gewichte += gewicht; }
+        }
+        aus[z * (n + 1) + x] = gewichte > 0 ? summe / gewichte : 0;
+      }
+    }
+    return aus;
   }
-  const seitenlicht = (ost, tiefe) => (ost ? SEITE_HELL_OST : SEITE_HELL_SUED) * (1 - SEITE_TIEFER * tiefe);
+  // h: Hoehe der Oberflaeche, art: FEST, LAUB oder NASS, je Feld der Breite n + 2 * RAUM_RAND.
+  // Vierecke zu je 13 Zahlen: x0, z0, x1, z1 (Kante bzw. Ecken), Hoehe oben und unten (Oberseiten: gleich), Kachel, Hoehe des Grunds an
+  // den vier Ecken, Helligkeit, Blockzahl (nur Oberseiten: so viele Bloecke nach Osten). Kachel: -1 = das Bild des Stuecks selbst, sonst
+  // kachel(x, z, welche, tiefe) fuer den Block x, z: "seite" (je Block tiefer), "boden" (unter der Krone), "stamm"; null laesst das Viereck weg.
+  function netz(h, art, n, kachel) {
+    const m = RAUM_RAND, w = n + 2 * m, ecken = grundhoehe(h, n), aus = [];
+    const an = (x, z) => (z + m) * w + x + m;
+    const ecke = (x, z) => ecken[z * (n + 1) + x];
+    // Unter einer Krone: Unterkante des Laubs, der Boden darunter und wo dessen Block liegt. Reicht das Laub bis auf den Boden, ist es ein Busch.
+    const b = n + 2, unten = new Float32Array(b * b).fill(NaN), fest = new Float32Array(b * b), woher = new Int32Array(b * b);
+    const bei = (x, z) => (z + 1) * b + x + 1;
+    for (let z = -1; z <= n; z++) {
+      for (let x = -1; x <= n; x++) {
+        const i = an(x, z), q = bei(x, z);
+        fest[q] = h[i];
+        woher[q] = i;
+        if (art[i] !== LAUB || h[i] !== h[i]) continue;
+        let tief = h[i];
+        for (let dz = -RAUM_KRONE; dz <= RAUM_KRONE; dz++) {
+          for (let dx = -RAUM_KRONE; dx <= RAUM_KRONE; dx++) {
+            const j = i + dz * w + dx;
+            if (art[j] === LAUB && h[j] < tief && h[j] > h[i] - 5) tief = h[j];
+          }
+        }
+        const kante = tief - 1;
+        let beste = Infinity, wo = -1;
+        for (let dz = -RAUM_BODEN; dz <= RAUM_BODEN; dz++) {
+          for (let dx = -RAUM_BODEN; dx <= RAUM_BODEN; dx++) {
+            const j = i + dz * w + dx, weit = dx * dx + dz * dz;
+            if (weit < beste && art[j] !== LAUB && h[j] < kante) { beste = weit; wo = j; }
+          }
+        }
+        if (wo < 0 || kante - h[wo] < 1) continue;
+        unten[q] = kante;
+        fest[q] = h[wo];
+        woher[q] = wo;
+      }
+    }
+    const legen = (x0, z0, x1, z1, oben, unterkante, k, g00, g10, g01, g11, hell, bloecke) => {
+      aus.push(x0, z0, x1, z1, oben, unterkante, k, g00, g10, g01, g11, hell, bloecke);
+    };
+    // Eine Wand an der Kante in Richtung dx, dz des Blocks x, z, von oben bis unten; tiefe zaehlt ab spitze.
+    const wand = (x, z, dx, dz, oben, bis, spitze, wo, welche, dunkler) => {
+      // Von aussen gesehen von links nach rechts.
+      const ax = dx > 0 || dz < 0 ? x + 1 : x, az = dz > 0 || dx > 0 ? z + 1 : z;
+      const bx = dz > 0 || dx > 0 ? x + 1 : x, bz = dz > 0 || dx < 0 ? z + 1 : z;
+      const g0 = ecke(ax, az), g1 = ecke(bx, bz), licht = (dx !== 0 ? RAUM_HELL_OST : RAUM_HELL_SUED) * dunkler;
+      for (let o = oben; o > bis;) {
+        const tiefe = spitze - o, u = tiefe >= RAUM_TIEFSTES ? bis : Math.max(bis, o - 1);
+        const k = kachel((wo % w) - m, Math.floor(wo / w) - m, welche, tiefe);
+        if (k !== null) legen(ax, az, bx, bz, o, u, k, g0, g1, g0, g1, licht * (1 - RAUM_TIEFER * Math.min(10, tiefe)), 0);
+        o = u;
+      }
+    };
+    const SEITEN = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+    // Alles unter dem Laub: Boden im Schatten, Stamm, Seiten der Krone.
+    function baum(x, z, i, q, hier, sockel) {
+      // Der Boden ist nur nahe am Rand der Krone zu sehen.
+      let rand = false;
+      for (let d = 1; d <= 4 && !rand; d++) {
+        for (const [dx, dz] of SEITEN) {
+          const j = an(x + dx * d, z + dz * d);
+          if (art[j] !== LAUB || h[j] < unten[q]) { rand = true; break; }
+        }
+      }
+      if (rand) {
+        const k = kachel((woher[q] % w) - m, Math.floor(woher[q] / w) - m, "boden", 0);
+        if (k !== null) legen(x, z, x + 1, z + 1, sockel, sockel, k, ecke(x, z), ecke(x + 1, z), ecke(x, z + 1), ecke(x + 1, z + 1), RAUM_SCHATTEN, 1);
+        // Ein Stamm unter dem hoechsten Laub.
+        let hoechstes = true;
+        for (let dz = -RAUM_KRONE; dz <= RAUM_KRONE && hoechstes; dz++) {
+          for (let dx = -RAUM_KRONE; dx <= RAUM_KRONE; dx++) {
+            const j = i + dz * w + dx;
+            if (art[j] === LAUB && (h[j] > hier || (h[j] === hier && j < i))) { hoechstes = false; break; }
+          }
+        }
+        if (hoechstes) for (const [dx, dz] of SEITEN) wand(x, z, dx, dz, unten[q], sockel, unten[q], i, "stamm", 0.8);
+      }
+      for (const [dx, dz] of SEITEN) {
+        const nq = bei(x + dx, z + dz), nh = h[an(x + dx, z + dz)];
+        if (nh !== nh) continue;
+        if (nh < hier) wand(x, z, dx, dz, hier, Math.max(unten[q], nh), hier, i, "seite", 1);
+        if (unten[nq] > unten[q]) wand(x, z, dx, dz, Math.min(hier, unten[nq]), unten[q], hier, i, "seite", 1);
+      }
+    }
+    for (let z = 0; z < n; z++) {
+      for (let x = 0; x < n;) {
+        const hier = h[an(x, z)], krone = unten[bei(x, z)] === unten[bei(x, z)];
+        if (hier !== hier) { x++; continue; }
+        // Gleich hohe Nachbarn nach Osten teilen sich eine Oberseite, wenn der Grund darunter eben ist.
+        let bis = x + 1;
+        const eben = (a) => Math.abs(ecke(a, z) - ecke(x, z)) < 0.02 && Math.abs(ecke(a, z + 1) - ecke(x, z + 1)) < 0.02;
+        if (!krone && eben(bis)) while (bis < n && h[an(bis, z)] === hier && unten[bei(bis, z)] !== unten[bei(bis, z)] && eben(bis + 1)) bis++;
+        for (let a = x; a < bis; a++) {
+          const i = an(a, z), q = bei(a, z), sockel = fest[q];
+          for (const [dx, dz] of SEITEN) {
+            const nq = bei(a + dx, z + dz);
+            if (fest[nq] < sockel) wand(a, z, dx, dz, sockel, fest[nq], sockel, woher[q], krone ? "boden" : "seite", krone ? RAUM_SCHATTEN : 1);
+          }
+          if (krone) baum(a, z, i, q, hier, sockel);
+        }
+        legen(x, z, bis, z + 1, hier, hier, -1, ecke(x, z), ecke(bis, z), ecke(x, z + 1), ecke(bis, z + 1), 1, bis - x);
+        x = bis;
+      }
+    }
+    return { vierecke: aus, ecken };
+  }
+  // Woraus eine Wand unter dem obersten Block besteht. In den Daten steht je Saeule nur der oberste: Unter Gras liegt Erde, dann Stein; unter
+  // Treppen, Stufen und Teppichen der volle Block dazu. Namen zum Durchprobieren, der erste vorhandene gilt; leer: derselbe Block weiter.
+  const OHNE_FORM = /_(stairs|slab|wall|fence_gate|fence|pressure_plate|trapdoor|door|button)$/;
+  function darunter(name, tiefe) {
+    if (!name || tiefe < 1) return [];
+    const kurz = kurzname(name), raum = name.slice(0, name.indexOf(":") + 1);
+    if (kurz.endsWith("_nylium")) return ["minecraft:netherrack"];
+    if (ERDE.has(kurz) || kurz === "dirt" || kurz === "coarse_dirt" || kurz === "snow_block" || kurz === "snow") return tiefe < 4 ? ["minecraft:dirt"] : ["minecraft:stone"];
+    if (kurz === "sand") return tiefe < 4 ? [] : ["minecraft:sandstone"];
+    if (kurz === "red_sand") return tiefe < 4 ? [] : ["minecraft:red_sandstone"];
+    if (kurz.endsWith("_carpet")) return [raum + kurz.slice(0, -7) + "_wool", raum + kurz.slice(0, -7) + "_block"];
+    const stamm = kurz.replace(OHNE_FORM, "");
+    return stamm === kurz ? [] : [raum + stamm + "_planks", raum + stamm + "s", raum + stamm + "_block", raum + stamm];
+  }
+  // Der Stamm unter dem Laub.
+  const stamm = (name) => {
+    const kurz = name ? kurzname(name) : "";
+    if (kurz.endsWith("azalea_leaves")) return "minecraft:oak_log";
+    if (kurz.endsWith("poplar_leaves")) return "minecraft:poplar_log";
+    return kurz.endsWith("_leaves") ? "minecraft:" + kurz.slice(0, -7) + "_log" : "minecraft:oak_log";
+  };
   // Bewuchs nur auf der Oberseite: Darunter liegt Erde, nicht noch einmal derselbe Block.
   const ERDE = new Set(["grass_block", "podzol", "mycelium", "dirt_path", "farmland", "crimson_nylium", "warped_nylium"]);
   const kurzname = (name) => { const s = name.indexOf("/"); return name.slice(name.indexOf(":") + 1, s < 0 ? name.length : s); };
@@ -312,5 +460,5 @@
   // Die Farbe (0 bis 255), mit der die Karte nachts an einer Stelle mit dieser Helligkeit (0 bis 1) malgenommen wird.
   const nachtfarbe = (hell) => NACHT.map((n, i) => 255 - Math.round((1 - n - (HELL[i] - n) * hell) * 255));
 
-  welt.S26Licht = { FELD, HELLSTES, SEITEN_AB, nah, rand, reichweite, gelaende, beleuchtung, anteile, beleuchtet, seite, seitenlicht, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
+  welt.S26Licht = { FELD, HELLSTES, RAUM_RAND, FEST, LAUB, NASS, nah, rand, reichweite, gelaende, beleuchtung, anteile, beleuchtet, grundhoehe, netz, darunter, stamm, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
 })(typeof self !== "undefined" ? self : globalThis);

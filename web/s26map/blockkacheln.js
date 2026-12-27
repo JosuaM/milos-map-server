@@ -6,7 +6,7 @@
   const SELBST = !ARBEITER && document.currentScript ? document.currentScript.src : "";
   // Beleuchtung, Blockseiten und Nachtlicht (licht.js) rechnen dasselbe wie die Mod. Der Helfer holt die Datei selbst; die Seite nur,
   // wenn sie ohne Helfer zeichnet (lichtHolen).
-  const LICHT = new URL("licht.js?v=1", (ARBEITER ? self.location.href : SELBST) || location.href).href;
+  const LICHT = new URL("licht.js?v=2", (ARBEITER ? self.location.href : SELBST) || location.href).href;
   if (ARBEITER) importScripts(LICHT);
   let lichtLaeuft = null;
   const lichtHolen = () => (globalThis.S26Licht ? null : lichtLaeuft || (lichtLaeuft = new Promise((ok, fehler) => {
@@ -16,9 +16,18 @@
     s.onerror = () => { lichtLaeuft = null; fehler(new Error("licht.js nicht zu laden")); };
     document.head.append(s);
   })));
+  // Nah herangezoomt zeichnet raum.js die Karte raeumlich (Netze und Bilder kommen aus den Helfern hier). Auch sie holt die Seite selbst.
+  const raumHolen = () => {
+    if (ARBEITER || !SELBST || window.S26Raum !== undefined) return;
+    window.S26Raum = null;
+    const s = document.createElement("script");
+    s.src = new URL("raum.js?v=1", SELBST).href;
+    s.onload = () => { for (const e of [...ebenen]) if (!e.nacht && !e.raum) raumPflegen(e); };
+    document.head.append(s);
+  };
   let daten = null, pfad = "", vorab = null;   // im Arbeiter: was die Seite in window.S26_BLOCKS und S26_VOR hat
   const staende = {};            // Wochenstaende der Zeitleiste: Datum -> { dims }
-  const KANTE = 256, RAND = 24, WASSER = 2, NETHER_DECKE = 120;   // Decke und Dach des Nethers liegen bei Y 123 bis 127
+  const KANTE = 256, RAND = 24, RAUMRAND = 76, WASSER = 2, NETHER_DECKE = 120;   // Decke und Dach des Nethers liegen bei Y 123 bis 127
   const dateien = new Map(), bilder = new Map(), toene = new Map();
   let bildPunkte = 0, helferZahl = 1;   // belegte Bildpunkte in bilder; so viele Helfer teilen sich den Speicher
 
@@ -140,7 +149,7 @@
   const leuchten = new Uint8Array(65536).fill(255);
   const leuchtet = (nummer) => (leuchten[nummer] !== 255 ? leuchten[nummer] : (leuchten[nummer] = S26Licht.leuchtet(blockname(nummer))));
   // Die Seite eines Blocks mit k x k Bildpunkten: Farben, je Bildpunkt der Anteil der Biomfarbe und ob darunter Erde kommt.
-  // Ohne eigenes Bild sieht sie aus wie die Oberseite (Stein, Laub, Bretter).
+  // Ohne eigenes Bild sieht sie aus wie die Oberseite (Stein, Bretter).
   const seitentexturen = new Map();
   let seitenPunkte = 0;
   function seitentextur(nummer, k) {
@@ -884,17 +893,9 @@
     const k = Math.max(1, Math.round(s * schritt)), breite = nx * k, zielbild = new ImageData(breite, nz * k), ziel = zielbild.data;
     const ziel32 = new Uint32Array(ziel.buffer, ziel.byteOffset, ziel.length / 4);
     const licht = S26Licht.beleuchtung(hoehen, hw, d.shadow, d.shadowLength, schritt, k), kante = k > 1 ? Math.max(1 / k, 0.09) : 0;
-    const anteile = [1, 1, 1], treffer = [0, 0, 0, 0, 0], mitSeiten = k >= S26Licht.SEITEN_AB;
+    const anteile = [1, 1, 1];
     const nah = k > 2;   // bis 2 Bildpunkte sehen die fertigen Uebersichtsbilder daneben genauso aus
     const lochen = new Map(), fuellen = new Map();
-    // Um wie viel die feste Oberflaeche dort hoeher liegt; 0: nicht, unbekannt oder unter Wasser (Wasser hat keine Seite).
-    const hoeher = (x, z, h0) => {
-      const h = hoehen[(z - z1 + umlauf) * hw + x - x1 + umlauf];
-      if (!(h > h0)) return 0;
-      const id = teil(x, z).id[stelle(x, z)];
-      return id && fl(id) & WASSER ? 0 : h - h0;
-    };
-
     let naechstePause = 0;
     for (let j = 0; j < nz; j++) {
       const z = z1 + j * schritt, py = j * k;
@@ -966,40 +967,118 @@
             }
           }
         }
-        if (!mitSeiten) continue;
-        // Nah: die Sued- und Ostseiten hoeherer Nachbarn ueber dem Rand des Blocks. Gezeigt wird der unterste (feste) Block ihrer Saeule.
-        const nord = hoeher(x, z - 1, h0), west = hoeher(x - 1, z, h0), ecke = hoeher(x - 1, z - 1, h0);
-        if (!nord && !west && !ecke) continue;
-        let von = 9, seite = null, tr = 1, tg = 1, tb = 1;
-        for (let b = 0; b < k; b++) {
-          for (let a = 0; a < k; a++) {
-            if (!S26Licht.seite((a + 0.5) / k, (b + 0.5) / k, nord, west, ecke, treffer)) continue;
-            const [dx, dz, ost, tiefe, laengs] = treffer;
-            if (dx * 2 + dz !== von) {
-              von = dx * 2 + dz;
-              const nt = teil(x + dx, z + dz), ni = stelle(x + dx, z + dz);
-              let e = 2;
-              while (!nt.id[e * EBENE + ni]) e--;
-              const nummer = nt.id[e * EBENE + ni], farbe = gemischt(teil, x + dx, z + dz, e, nummer, laubfarbe(nummer, nt.c[e * EBENE + ni]));
-              seite = seitentextur(nummer, k);
-              tr = ((farbe >> 16) & 255) / 255; tg = ((farbe >> 8) & 255) / 255; tb = (farbe & 255) / 255;
-            }
-            const block = Math.floor(tiefe);
-            let zeile = tiefe - block;
-            if (seite.erde && block > 0) zeile = 0.5 + zeile / 2;   // unter dem Grasrand nur noch Erde
-            // Die Ostseite laeuft von Sueden nach Norden, wie im Spiel.
-            const w = Math.min(k - 1, Math.floor(zeile * k)) * k + Math.min(k - 1, Math.floor((ost ? 1 - laengs : laengs) * k));
-            const hell = S26Licht.seitenlicht(ost, tiefe), an = seite.anteil[w], o = ((py + b) * breite + px + a) * 4;
-            ziel[o] = seite.farben[w * 4] * hell * (1 - an + an * tr);
-            ziel[o + 1] = seite.farben[w * 4 + 1] * hell * (1 - an + an * tg);
-            ziel[o + 2] = seite.farben[w * 4 + 2] * hell * (1 - an + an * tb);
-            ziel[o + 3] = 255;
-          }
-        }
       }
     }
     g.putImageData(zielbild, Math.round((x1 - bx0) * s), Math.round((z1 - bz0) * s));
     return luecke() ? "luecke" : true;
+  }
+
+  // ---------- Raum: ein Stueck der Karte als Netz mit Bild, fuers nahe Heranzoomen (licht.js netz(), gezeichnet in raum.js) ----------
+  // Das Bild traegt oben die flache Karte (n x n Bloecke mit k Bildpunkten), darunter die Kacheln fuer Waende, Boeden und Staemme.
+  // Zurueck: false (nicht mehr gebraucht) oder { bild, ecken, zahl, luecke }; bild null: Hier gibt es nichts.
+  const RAUMZAHL = 6;   // Zahlen je Ecke: x, z, Hoehe ueber dem Grund, u, v (Bildpunkte), Helligkeit
+  async function raumstueck(a, pause, mess) {
+    const { dim, bx0, bz0, anzahl: n, k, stand } = a, m = S26Licht.RAUM_RAND, w = n + 2 * m;
+    const da = await blockdaten(dim, bx0 - m, bz0 - m, w, 1, stand, pause, mess);
+    if (da === false) return false;
+    if (!da || da === "luecke") return { bild: null, luecke: da === "luecke" };
+    const { teil } = da, hoehen = new Float32Array(w * w), art = new Uint8Array(w * w);
+    const decke = istNether(dim) && !stand;
+    for (let j = 0; j < w; j++) {
+      for (let i = 0; i < w; i++) {
+        const x = bx0 - m + i, z = bz0 - m + j, h = oberflaeche(teil, x, z), q = j * w + i;
+        hoehen[q] = decke && h < NETHER_DECKE ? NaN : h;
+        if (h !== h) continue;
+        const t = teil(x, z), s = platzIn(x, z), oben = t.id[s], unten = t.id[2 * EBENE + s];
+        art[q] = oben && flagge(oben) & WASSER ? S26Licht.NASS : unten && flagge(unten) & 4 ? S26Licht.LAUB : S26Licht.FEST;
+      }
+    }
+    // Die Kacheln unter dem Bild, jede nur einmal: "Nummer/Farbe/Art" -> Stelle.
+    const stellen = new Map(), kacheln = [];
+    const nach = new Map();   // Block und Tiefe -> Nummer dessen, was darunter liegt
+    const darunter = (nummer, tiefe) => {
+      if (tiefe < 1 || !bloecke) return nummer;
+      const schluessel = nummer * 8 + Math.min(tiefe, 4);
+      let da = nach.get(schluessel);
+      if (da === undefined) {
+        da = nummer;
+        for (const name of S26Licht.darunter(blockname(nummer), tiefe)) {
+          const i = bloecke.namen.get(name);
+          if (i !== undefined) { da = BLOCK_AB + i; break; }
+        }
+        nach.set(schluessel, da);
+      }
+      return da;
+    };
+    const kachel = (dx, dz, welche, tiefe) => {
+      const x = bx0 + dx, z = bz0 + dz, t = teil(x, z), s = platzIn(x, z);
+      let e = 2;
+      if (art[(dz + m) * w + dx + m] === S26Licht.NASS) e = 0;
+      else while (e > 0 && !t.id[e * EBENE + s]) e--;
+      const eigen = t.id[e * EBENE + s];
+      if (!eigen) return null;
+      let nummer = eigen, farbe = 0xffffff, seite = 1;
+      if (welche === "stamm") {
+        const i = bloecke ? bloecke.namen.get(S26Licht.stamm(blockname(eigen))) : undefined;
+        if (i === undefined) return null;
+        nummer = BLOCK_AB + i;
+      } else {
+        nummer = darunter(eigen, tiefe);
+        if (nummer === eigen) farbe = gemischt(teil, x, z, e, nummer, laubfarbe(nummer, t.c[e * EBENE + s]));
+        if (welche === "boden" && tiefe === 0) seite = 0;
+      }
+      return stelleFuer(nummer, farbe, seite);
+    };
+    const stelleFuer = (nummer, farbe, seite) => {
+      const schluessel = (nummer * 0x1000000 + farbe) * 2 + seite;
+      let i = stellen.get(schluessel);
+      if (i === undefined) { stellen.set(schluessel, (i = kacheln.length)); kacheln.push([nummer, farbe, seite]); }
+      return i;
+    };
+    const { vierecke, ecken: grund } = S26Licht.netz(hoehen, art, n, kachel);
+    if (!vierecke.length) return { bild: null, luecke: da.luecke() };
+    if (!(await pause())) return false;
+    const breite = n * k, ab = breite + k, c = flaeche(breite, ab + Math.ceil(kacheln.length / n) * k), g = c.getContext("2d");
+    const flach = await ausBloecken(g, dim, bx0, bz0, n, k, stand, pause, null);
+    if (flach === false) return false;
+    g.drawImage(c, 0, breite - 1, breite, 1, 0, breite, breite, k);   // Abstand: Verkleinert mischte sich sonst die erste Kachel in den Rand
+    kacheln.forEach(([nummer, farbe, seite], i) => {
+      const bild = new ImageData(k, k), z = bild.data, tr = (farbe >> 16) & 255, tg = (farbe >> 8) & 255, tb = farbe & 255;
+      const eigen = seite && bloecke && bloecke.seiten && bloecke.seiten.seiten[blockname(nummer)] !== undefined;
+      if (eigen) {
+        const { farben, anteil } = seitentextur(nummer, k);
+        for (let q = 0; q < k * k; q++) {
+          const an = anteil[q] / 255;
+          z[q * 4] = farben[q * 4] * (1 - an * (255 - tr)); z[q * 4 + 1] = farben[q * 4 + 1] * (1 - an * (255 - tg)); z[q * 4 + 2] = farben[q * 4 + 2] * (1 - an * (255 - tb));
+          z[q * 4 + 3] = 255;
+        }
+      } else {
+        const { daten } = pixelTextur(nummer, farbe, k), loch = hatLoecher(nummer) && lochfarbe(nummer, farbe), [lr, lg, lb] = loch ? rgbZerlegen(loch) : [0, 0, 0];
+        for (let q = 0; q < k * k * 4; q += 4) {
+          const d = daten[q + 3] / 255;
+          z[q] = daten[q] * d + lr * (1 - d); z[q + 1] = daten[q + 1] * d + lg * (1 - d); z[q + 2] = daten[q + 2] * d + lb * (1 - d);
+          z[q + 3] = 255;
+        }
+      }
+      g.putImageData(bild, (i % n) * k, ab + Math.floor(i / n) * k);
+    });
+    const zahl = vierecke.length / 13, ecken = new Float32Array(zahl * 4 * RAUMZAHL);
+    let o = 0;
+    const ecke = (x, z, h, u, v, hell) => { ecken[o++] = x; ecken[o++] = z; ecken[o++] = h; ecken[o++] = u; ecken[o++] = v; ecken[o++] = hell; };
+    for (let q = 0; q < vierecke.length; q += 13) {
+      const [x0, z0, x1, z1, oben, unten, i, g00, g10, g01, g11, hell, bloeckeBreit] = vierecke.slice(q, q + 13);
+      if (bloeckeBreit) {   // Oberseite
+        const u0 = i < 0 ? x0 * k : (i % n) * k, v0 = i < 0 ? z0 * k : ab + Math.floor(i / n) * k, u1 = u0 + bloeckeBreit * k, v1 = v0 + k;
+        ecke(x0, z0, oben - g00, u0, v0, hell); ecke(x1, z0, oben - g10, u1, v0, hell); ecke(x0, z1, oben - g01, u0, v1, hell); ecke(x1, z1, oben - g11, u1, v1, hell);
+      } else {
+        const u0 = (i % n) * k + 0.2, v0 = ab + Math.floor(i / n) * k + 0.2, u1 = u0 + k - 0.4, v1 = v0 + k - 0.4;
+        ecke(x0, z0, oben - g00, u0, v0, hell); ecke(x1, z1, oben - g10, u1, v0, hell); ecke(x0, z0, unten - g01, u0, v1, hell); ecke(x1, z1, unten - g11, u1, v1, hell);
+      }
+    }
+    // Wie weit jeder Block ueber dem Grund liegt: damit die Seite weiss, worauf die Maus zeigt.
+    const ueberGrund = new Float32Array(n * n);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) ueberGrund[z * n + x] = (hoehen[(z + m) * w + x + m] || 0) - grund[z * (n + 1) + x];
+    return { bild: c, ecken, zahl, ueberGrund, luecke: flach === "luecke" || da.luecke() };
   }
 
   // Vorgerenderte Bilder mit dem Eingebauten (tools/vorrendern, Verzeichnis unter hd/vor/). Hat der Betreiber seither etwas
@@ -1246,6 +1325,7 @@
       if (mitUebersicht(a)) return uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand).map((p) => p.bilder);
       atlasHolen();   // einmal je Helfer, zaehlt nicht mit
       bloeckeHolen();
+      if (a.raum) return dateienHolen(a.dim, a.bx0 - RAUMRAND, a.bz0 - RAUMRAND, a.anzahl + 2 * RAUMRAND, a.stand, 1).laden;
       return dateienHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.stand, a.nacht ? 1 : a.s).laden;
     }
     function vorbereiten() {
@@ -1290,6 +1370,17 @@
         angefangen
       };
       try {
+        if (a.raum) {
+          const da = await raumstueck(a, async () => { await atmen(); return !abgesagt.has(nr); }, dauern);
+          if (!da || abgesagt.has(nr)) return;
+          const bild = await createImageBitmap(da.bild || leinwand(1));
+          if (da.bild) da.bild.width = da.bild.height = 0;
+          dauern.helfer = Date.now() - angefangen;
+          dauern.gesendet = Date.now();
+          self.postMessage({ nr, bild, dauern, luecke: da.luecke, ecken: da.ecken, ueberGrund: da.ueberGrund, zahl: da.zahl || 0 }, da.ecken ? [bild, da.ecken.buffer] : [bild]);
+          ende = true;
+          return;
+        }
         const c = leinwand(a.breite), g = c.getContext("2d");
         // Waehrend langer Zeichnungen wirken Absagen spaetestens an der naechsten Unterbrechung.
         const pause = async () => {
@@ -1471,12 +1562,15 @@
   // waere die Karte zwischen zwei Stufen unscharf. Ganz nah genuegt einer (dort sind die Texturen selbst nur 32 Punkte gross).
   const aufloesung = (punkte) => (punkte >= 32 ? 1 : 2);
   // Welche Kachelstufe zu einem Zoom gehoert: lieber eine feinere verkleinern als eine grobe vergroessern (hoechstens um ein Fuenftel).
+  // Zeichnet raum.js nah herangezoomt darueber, genuegt darunter die Stufe davor: Sie steht nur, bis die Netze da sind.
   const kachelstufe = (zoom, hoechste) => Math.min(Math.round(zoom + 0.25), hoechste);
+  const flachste = (ebene) => ebene.options.maxNativeZoom;
+  const RAUM_AB = 3;   // ab dieser Stufe (8 Bildschirmpunkte je Block) ist die Karte raeumlich
 
   function vorausPlan(ebene) {
     const map = ebene._map, d = window.S26_BLOCKS, { dim, einheit, meta } = ebene;
-    if (!map || ebene.stand || ebene.nacht || !d || d.gemeinsam || !d.dims[dim]) return [];
-    const punkte = 2 ** kachelstufe(map.getZoom(), ebene.options.maxZoom) * einheit, s = punkte * aufloesung(punkte);
+    if (!map || ebene.stand || ebene.nacht || ebene.raum || !d || d.gemeinsam || !d.dims[dim]) return [];
+    const punkte = 2 ** kachelstufe(map.getZoom(), flachste(ebene)) * einheit, s = punkte * aufloesung(punkte);
     const g = map.getBounds(), vor = vorFuer(dim), adressen = [];
     const links = (g.getWest() + meta.x0) / einheit, rechts = (g.getEast() + meta.x0) / einheit;
     const oben = (meta.height + meta.z0 - g.getNorth()) / einheit, unten = (meta.height + meta.z0 - g.getSouth()) / einheit;
@@ -1549,7 +1643,8 @@
         // Ein lueckenhaftes Neuzeichnen ersetzt kein vollstaendiges Bild.
         const zeigen = !weg && !(neu && antwort.luecke && feld.vollstaendig);
         if (zeigen) {
-          zeige(feld, antwort.bild);
+          if (feld.raum) feld.raum(antwort);
+          else zeige(feld, antwort.bild);
           feld.gezeigt = true;
           if (!antwort.noch) feld.vollstaendig = !antwort.luecke;
         }
@@ -1559,7 +1654,7 @@
           if (mess) {
             // neu = Neuzeichnung nach einer Aenderung: dort zaehlt der Weg von der Leitung bis hierher.
             if (neu) { if (marke && !marke.gemessen) { marke.gemessen = true; mess.live(performance.now() - marke.t); } }
-            else if (!a.nacht) mess.kachel(a.z, performance.now() - t0, !!a.fern);
+            else if (!a.nacht && !a.raum) mess.kachel(a.z, performance.now() - t0, !!a.fern);
           }
         }
       }
@@ -2066,6 +2161,26 @@
       ebene.nachtWeg = setTimeout(() => { ebene.nachtWeg = 0; if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } }, 1000);
     }
   }
+  // Die raeumliche Ebene zu einer Blockkarte: sobald raum.js da ist und der Browser WebGL 2 kann.
+  function raumPflegen(ebene) {
+    if (ebene.raumebene || !ebene._map || !window.S26Raum || !S26Raum.moeglich() || !helfer().length) return;
+    ebene.raumebene = S26Raum.ebene(ebene, { ab: RAUM_AB - Math.log2(ebene.einheit), auftragen, neuZeichnen, kachelWeg, helferFuer, zahlen: RAUMZAHL, klein: geraet() !== "rechner" });
+    ebene.raumebene.on("add", () => ebenen.add(ebene.raumebene));
+    ebene.raumebene.on("remove", () => ebenen.delete(ebene.raumebene));
+    ebene.raumebene.addTo(ebene._map);
+    ebene.options.maxNativeZoom = Math.min(ebene.options.maxZoom, RAUM_AB - 1 - Math.log2(ebene.einheit));
+    ebene._setView(ebene._map.getCenter(), ebene._map.getZoom());
+  }
+  // Welcher Helfer ein Stueck bekommt: gern der, der die Daten dort schon hat, sonst der mit der kuerzesten Schlange.
+  function helferFuer(bx0, bz0) {
+    const alle = helfer(), bevorzugt = Math.abs(Math.floor(bx0 / 512) + 7 * Math.floor(bz0 / 512)) % alle.length;
+    let beste = bevorzugt, wert = Infinity;
+    for (let i = 0; i < alle.length; i++) {
+      const hier = (auslastung.get(alle[i]) || 0) * 4 + (i === bevorzugt ? 0 : 1) + i / 100;
+      if (hier < wert) { wert = hier; beste = i; }
+    }
+    return alle[beste];
+  }
   function kachelWeg({ tile }) {
     clearTimeout(tile.wartet);
     clearTimeout(tile.nachlegen);
@@ -2142,11 +2257,16 @@
       c.getContext("2d").putImageData(bild, 0, 0);
       return c;
     },
+    // Worauf an dieser Stelle wirklich gezeigt wird: Nah herangezoomt kippt Hohes nach aussen (raum.js). Ohne das: dieselbe Stelle.
+    treffer(latlng) {
+      for (const e of ebenen) if (e.raum) return e.treffer(latlng);
+      return latlng;
+    },
     // Wie dunkel die Karten sind (0 Tag bis 1 Nacht). false: Hier liegt keine Blockkarte.
     nacht(anteil) {
       dunkelheit = anteil;
       let da = false;
-      for (const e of ebenen) if (!e.nacht) { nachtPflegen(e); da = true; }
+      for (const e of ebenen) if (!e.nacht && !e.raum) { nachtPflegen(e); da = true; }
       return da;
     },
     // Liegen fuer jede Stelle dieser Karte Blockdaten vor?
@@ -2169,7 +2289,7 @@
       const Ebene = L.GridLayer.extend({
         // Wie in Leaflet, nur die Kachelstufe waehlen wir selbst (kachelstufe).
         _setView(mitte, zoom, ohneRaeumen, ohneNeues) {
-          const gewaehlt = kachelstufe(zoom, this.options.maxZoom), stufe = gewaehlt < this.options.minZoom ? undefined : this._clampZoom(gewaehlt);
+          const gewaehlt = kachelstufe(zoom, flachste(this)), stufe = gewaehlt < this.options.minZoom ? undefined : this._clampZoom(gewaehlt);
           if (!ohneNeues || (this.options.updateWhenZooming && stufe !== this._tileZoom)) {
             this._tileZoom = stufe;
             if (this._abortLoading) this._abortLoading();
@@ -2204,13 +2324,7 @@
             malen(g, auftrag).then(() => fertig(null, feld), (e) => fertig(e, feld));
             return feld;
           }
-          const bevorzugt = Math.abs(Math.floor(auftrag.bx0 / 512) + 7 * Math.floor(auftrag.bz0 / 512)) % alle.length;
-          let beste = bevorzugt, wert = Infinity;
-          for (let i = 0; i < alle.length; i++) {
-            const hier = (auslastung.get(alle[i]) || 0) * 4 + (i === bevorzugt ? 0 : 1) + i / 100;
-            if (hier < wert) { wert = hier; beste = i; }
-          }
-          feld.helfer = alle[beste];
+          feld.helfer = helferFuer(auftrag.bx0, auftrag.bz0);
           feld.fertig = fertig;
           auftragen(feld, false);
           return feld;
@@ -2247,7 +2361,7 @@
       const nachfuehren = () => {
         const alt = ebene.options.bounds, neu = bereich();
         if (neu.equals(alt)) return;
-        for (const e of [ebene, ebene.nachts]) {
+        for (const e of [ebene, ebene.nachts, ebene.raumebene]) {
           if (!e) continue;
           e.options.bounds = neu;
           if (e._map) { if (neu.contains(alt)) e._update(); else e.redraw(); }
@@ -2259,7 +2373,7 @@
       const glaetten = () => {
         const map = ebene._map, feld = map && ebene.getContainer();
         if (!feld) return;
-        const zoom = map.getZoom(), stufe = kachelstufe(zoom, maxZoom);
+        const zoom = map.getZoom(), stufe = kachelstufe(zoom, flachste(ebene));
         feld.classList.toggle("glatt", (window.devicePixelRatio || 1) * 2 ** (zoom - stufe) < aufloesung(2 ** stufe * einheit) * 0.99);
       };
       if (!document.getElementById("block-glatt")) {
@@ -2282,8 +2396,8 @@
         n.on("tileunload", kachelWeg);
         return n;
       };
-      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); nachtPflegen(ebene); setTimeout(livePruefen); setTimeout(leitungPruefen); });
-      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } setTimeout(leitungPruefen); });
+      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); raumHolen(); raumPflegen(ebene); nachtPflegen(ebene); setTimeout(livePruefen); setTimeout(leitungPruefen); });
+      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } if (ebene.raumebene) { ebene.raumebene.remove(); ebene.raumebene = null; } setTimeout(leitungPruefen); });
       // Was nicht mehr gebraucht wird, muss der Helfer nicht mehr zeichnen.
       ebene.on("tileunload", kachelWeg);
       return ebene;
