@@ -147,10 +147,49 @@
     el("probeMarke").hidden = karte === (installation ? installation.karte : "s26");
     el("probeMarke").textContent = karte === "probe" ? "Probekarte" : karte;
     await karteInfo();
-    karteBauen();
     zeichnen();
     planen();
-    reiterOeffnen(aktiverReiter);
+    webkarteLaden();
+    // Orte, Mitglieder und Galerie pflegen die Insel-Webseite: eigene Installationen haben sie nicht.
+    for (const b of el("bereiche").children) if (b.dataset.bereich !== "karte") el("bereiche").hidden = !!installation;
+    if (aktiverReiter) reiterOeffnen(aktiverReiter);
+  }
+
+  // ---------- Bereiche oben: Karte, Orte, Mitglieder, Galerie ----------
+  // Der Reiter Karte zeigt die volle Webkarte (map.html) mit ihren Modulen, Orte und Mitglieder die Karten-Verwaltung (admin.html).
+  function webkarteLaden() {
+    const andere = karte !== (installation ? installation.karte : "s26");
+    el("webkarte").src = "map.html?verwaltung" + (andere ? "&karte=" + encodeURIComponent(karte) : "");
+    el("zurKarte").href = "map.html" + (andere ? "?karte=" + encodeURIComponent(karte) : "");
+  }
+  let bereich = "karte";
+  function adminAnsicht() {
+    try { el("adminSeite").contentWindow.S26Ansicht?.(bereich); } catch (e) {}
+  }
+  el("adminSeite").addEventListener("load", () => { if (bereich === "orte" || bereich === "mitglieder") adminAnsicht(); });
+  function bereichOeffnen(name) {
+    bereich = name;
+    for (const b of el("bereiche").children) b.classList.toggle("an", b.dataset.bereich === name);
+    const admin = name === "orte" || name === "mitglieder";
+    el("ansichtKarte").hidden = name !== "karte";
+    el("ansichtAdmin").hidden = !admin;
+    el("ansichtGalerie").hidden = name !== "galerie";
+    // Erst beim ersten Besuch laden, danach bleibt die Seite stehen (ungespeicherte Aenderungen gehen nicht verloren).
+    if (admin) {
+      if (!el("adminSeite").getAttribute("src")) el("adminSeite").src = "../admin/admin.html?ansicht=" + name;
+      else adminAnsicht();
+    }
+    if (name === "karte" && map && !el("kartenbereich").hidden) map.invalidateSize();
+  }
+  for (const b of el("bereiche").children) b.addEventListener("click", () => bereichOeffnen(b.dataset.bereich));
+
+  // Die Karte der Verwaltung (Rechtecke, Aufziehen, Alter) liegt ueber der Webkarte, solange sie gebraucht wird.
+  function verwaltungsKarte(an) {
+    el("kartenbereich").hidden = !an;
+    el("webkarte").style.visibility = an ? "hidden" : "";
+    if (!an) return zeichnenEnde();
+    if (!map) karteBauen();
+    else map.invalidateSize();
   }
 
   el("torDiscord").addEventListener("click", () => {
@@ -239,7 +278,6 @@
     else if (stand.offen) melde("Wird aufgeräumt …");
     else melde("");
 
-    el("webseite").hidden = !!installation || !betreiber();   // die lokale Karten-Verwaltung gibt es nur bei der Insel
     el("alterKnopf") && (el("alterKnopf").hidden = !betreiber());
 
     const neues = el("t-neues");
@@ -587,28 +625,33 @@
   });
   for (const b of document.querySelectorAll('dialog button[value="zu"]')) b.addEventListener("click", () => b.closest("dialog").close());
 
-  let aktiverReiter = "neues";
+  let aktiverReiter = "";   // "" = Seitenfeld zu, nur die Karte
   function reiterOeffnen(name) {
     aktiverReiter = name;
-    for (const c of el("tabs").children) {
+    el("seite").hidden = !name;
+    for (const c of el("leiste").children) {
       c.classList.toggle("an", c.dataset.tab === name);
+      c.setAttribute("aria-pressed", String(c.dataset.tab === name));
       el("t-" + c.dataset.tab).hidden = c.dataset.tab !== name;
+      if (c.dataset.tab === name) el("seitenTitel").textContent = c.textContent;
     }
     if (name !== "zugang") {
       el("schluesselKasten").hidden = true;
       el("schluesselZeile").value = "";
     }
     if (!offen) return;
+    verwaltungsKarte(name === "gebiete");
     if (name === "gebiete") zonenLaden();
     if (name === "zugang") webleserLaden();
     if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();
     if (name === "protokoll") protokollZeigen(protokollArt);
   }
-  for (const b of el("tabs").children) b.addEventListener("click", () => reiterOeffnen(b.dataset.tab));
+  for (const b of el("leiste").children) b.addEventListener("click", () => reiterOeffnen(b.dataset.tab === aktiverReiter ? "" : b.dataset.tab));
+  el("seiteZu").addEventListener("click", () => reiterOeffnen(""));
   // Direktlink auf einen Reiter: verwalten.html?tab=welten (usw.), alte Namen gelten weiter
   const tabWunsch = new URLSearchParams(location.search).get("tab");
   const tabName = { schluessel: "zugang", karten: "welten" }[tabWunsch] || tabWunsch;
-  if (tabName && [...el("tabs").children].some((b) => b.dataset.tab === tabName)) aktiverReiter = tabName;
+  if (tabName && [...el("leiste").children].some((b) => b.dataset.tab === tabName)) aktiverReiter = tabName;
 
   // Wer mit Discord liest und noch nicht verknuepft ist
   async function webleserLaden() {
@@ -938,6 +981,7 @@
       }
     }
     alterBauen();
+    el("alterKnopf").hidden = !betreiber();
     dimSetzen(dims.includes("overworld") ? "overworld" : dims[0]);
   }
 
@@ -952,6 +996,7 @@
   }
 
   function zeige(d, x1, z1, x2, z2) {
+    verwaltungsKarte(true);
     if (!map) return;
     if (d !== dim && window.S26_BLOCKS.dims[d]) dimSetzen(d);
     if (zeiger) zeiger.remove();

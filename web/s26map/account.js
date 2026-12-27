@@ -64,7 +64,13 @@
       let r = location.pathname.split("/").pop() || "map.html";
       // Die Adresse kommt ohne ".html" an (verwalten, bearbeiten): Der Anmelde-Server braucht den Dateinamen.
       if (!r.includes(".")) r += ".html";
-      try { if (window.top !== window) r = window.top.location.pathname; } catch (e) {}
+      // Ausnahme: in der Verwaltung (s26map/verwalten.html) ist es wieder die Seite neben map.html.
+      try {
+        if (window.top !== window) {
+          const oben = window.top.location.pathname;
+          r = oben.startsWith("/s26map/") ? oben.split("/").pop().replace(/(\.html)?$/, ".html") : oben;
+        }
+      } catch (e) {}
       const ziel = API + "/login?r=" + encodeURIComponent(r) + "&o=" + encodeURIComponent(location.origin);
       try { window.top.location.href = ziel; } catch (e) { location.href = ziel; }
     },
