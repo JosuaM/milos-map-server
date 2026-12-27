@@ -215,8 +215,8 @@ async function roleOf(env, id, session) {
 }
 
 // ---------- Dateien der Verwaltung auf GitHub ----------
-// Der Schluessel (GITHUB_TOKEN) bleibt hier. Geschrieben werden nur die Datendateien der Karte und Fotos, und in den Datendateien
-// steht nur "window.NAME = <JSON>;": So kommt ueber die Verwaltung kein Programmcode auf die Webseite.
+// Der Schluessel (GITHUB_TOKEN) bleibt hier. Geschrieben werden nur die Datendateien der Karte, Fotos und die Wallpaper-Liste, und in
+// den Datendateien steht nur "window.NAME = <JSON>;": So kommt ueber die Verwaltung kein Programmcode auf die Webseite.
 const DATEN = /^s26map\/((markers|areas)(_lule|_vyt3xx|_lotterkiwi)?|members_map|dorf|schloss)\.js$/;
 const FOTO = /^s26map\/fotos\/[A-Za-z0-9_-]{1,60}\.(webp|jpg)$/;
 
@@ -230,6 +230,17 @@ export function nurDaten(text) {
   });
 }
 
+const WALLPAPER = "assets/wallpaper.js";   // Hintergrundbilder der Startseite (Verwaltung, Reiter Galerie)
+
+export function nurWallpaper(text) {
+  const m = /^(?:\s*\/\/[^\n]*\n)*\s*window\.INSEL_WALLPAPER = (\[[\s\S]*?\]);\s*$/.exec(String(text));
+  if (!m) return false;
+  try {
+    const bilder = JSON.parse(m[1]);
+    return bilder.length > 0 && bilder.length <= 500 && bilder.every((p) => typeof p === "string" && /^[^/\\:"<>][^\\:"<>]{0,150}\.(webp|png|jpg)$/.test(p) && !p.includes(".."));
+  } catch { return false; }
+}
+
 async function github(env, pfad, methode, koerper) {
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}${pfad}`, {
     method: methode || "GET",
@@ -240,20 +251,24 @@ async function github(env, pfad, methode, koerper) {
   return r.json();
 }
 const kopf = async (env) => (await github(env, "/git/ref/heads/main")).object.sha;
-const kennungen = async (env, commit) => Object.fromEntries((await github(env, `/contents/s26map?ref=${commit}`))
-  .filter((d) => DATEN.test("s26map/" + d.name)).map((d) => [d.name, d.sha]));
+// Kennungen je Datei: die aus s26map/ unter ihrem Namen, die Wallpaper-Liste unter ihrem Pfad.
+async function kennungen(env, commit) {
+  const [karte, wp] = await Promise.all([github(env, `/contents/s26map?ref=${commit}`), github(env, `/contents/${WALLPAPER}?ref=${commit}`)]);
+  return { ...Object.fromEntries(karte.filter((d) => DATEN.test("s26map/" + d.name)).map((d) => [d.name, d.sha])), [WALLPAPER]: wp.sha };
+}
 
 async function speichern(env, b, wer) {
   const dateien = Object.entries(b.dateien || {});
   if (!dateien.length || dateien.length > 40) fail("Ungültige Daten.");
   for (const [pfad, d] of dateien) {
     const gut = DATEN.test(pfad) ? typeof d?.text === "string" && d.text.length < 2e6 && nurDaten(d.text)
+      : pfad === WALLPAPER ? typeof d?.text === "string" && d.text.length < 1e5 && nurWallpaper(d.text)
       : FOTO.test(pfad) && typeof d?.b64 === "string" && d.b64.length <= 8e6 && /^[A-Za-z0-9+/=]+$/.test(d.b64);
     if (!gut) fail("Diese Datei darf die Verwaltung nicht schreiben: " + line(pfad, 80));
   }
   const alt = await kopf(env), jetzt = await kennungen(env, alt), basis = b.basis || {};
   for (const [pfad] of dateien) {
-    const name = pfad.slice("s26map/".length);
+    const name = pfad.replace(/^s26map\//, "");
     if (basis[name] && jetzt[name] !== basis[name]) fail("Inzwischen hat jemand anderes dieselbe Karte geändert. Bitte die Seite neu laden und die Änderung noch einmal machen.", 409);
   }
   const baum = [];

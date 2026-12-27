@@ -821,6 +821,9 @@
       attributionControl: false,
       zoomControl: true
     }, S26Zoom.options, { maxZoom: MAX_ZOOM }));
+    // Verdeckt geladen (Verwaltung, anderer Reiter offen): Ohne Groesse gibt es noch keine Startansicht, getCenter wuerfe dann
+    // und der Rest der Seite liefe nie. Der ResizeObserver unten setzt die richtige Ansicht, sobald die Karte zu sehen ist.
+    if (!map.getSize().x) map.setView([0, 0], 0, { animate: false });
 
     // Startansicht: Die Karte fuellt den ganzen Bildschirm (kein Rand links/rechts), zentriert.
     // Herauszoomen geht bis eine Stufe ueber "ganze Karte sichtbar" hinaus.

@@ -150,10 +150,13 @@
     // Orte, Mitglieder und Galerie pflegen die Insel-Webseite: eigene Installationen haben sie nicht.
     for (const b of el("bereiche").children) if (b.dataset.bereich !== "karte") el("bereiche").hidden = !!installation;
     if (aktiverReiter) reiterOeffnen(aktiverReiter);
+    let gemerkt = "";
+    try { gemerkt = sessionStorage.getItem("s26verwaltenBereich") || ""; } catch (e) {}
+    if (!installation && [...el("bereiche").children].some((b) => b.dataset.bereich === gemerkt)) bereichOeffnen(gemerkt);
   }
 
   // ---------- Bereiche oben: Karte, Orte, Mitglieder, Galerie ----------
-  // Der Reiter Karte zeigt die volle Webkarte (map.html) mit ihren Modulen, Orte und Mitglieder die Karten-Verwaltung (admin.html).
+  // Der Reiter Karte zeigt die volle Webkarte (map.html) mit ihren Modulen, Orte, Mitglieder und Galerie die Seite admin.html.
   function webkarteLaden() {
     const andere = karte !== (installation ? installation.karte : "s26");
     el("webkarte").src = "map.html?verwaltung" + (andere ? "&karte=" + encodeURIComponent(karte) : "");
@@ -163,14 +166,16 @@
   function adminAnsicht() {
     try { el("adminSeite").contentWindow.S26Ansicht?.(bereich); } catch (e) {}
   }
-  el("adminSeite").addEventListener("load", () => { if (bereich === "orte" || bereich === "mitglieder") adminAnsicht(); });
+  el("adminSeite").addEventListener("load", () => { if (bereich !== "karte") adminAnsicht(); });
   function bereichOeffnen(name) {
     bereich = name;
+    zeichnenEnde();   // ein begonnenes Aufziehen bleibt nicht hinter dem anderen Reiter stehen
     for (const b of el("bereiche").children) b.classList.toggle("an", b.dataset.bereich === name);
-    const admin = name === "orte" || name === "mitglieder";
+    const admin = name !== "karte";
+    // Nach der Discord-Anmeldung oder dem Neuladen wieder im selben Reiter
+    try { sessionStorage.setItem("s26verwaltenBereich", name); } catch (e) {}
     el("ansichtKarte").hidden = name !== "karte";
     el("ansichtAdmin").hidden = !admin;
-    el("ansichtGalerie").hidden = name !== "galerie";
     // Erst beim ersten Besuch laden, danach bleibt die Seite stehen (ungespeicherte Aenderungen gehen nicht verloren).
     if (admin) {
       if (!el("adminSeite").getAttribute("src")) el("adminSeite").src = "../admin/admin.html?ansicht=" + name;
@@ -820,7 +825,8 @@
         });
       }
     } catch (e) {
-      if (lauf === protokollLauf && e.status !== 401) liste.replaceChildren(neu("div", "nichts", e.status === 401 || e.status === 403 ? "Dazu fehlt dir das Recht." : "Nicht erreichbar."));
+      // Auch bei 401 etwas sagen: Fehlerberichte bekommt nur, wer im Team der Karte ist, sonst bliebe „Lade …“ stehen.
+      if (lauf === protokollLauf) liste.replaceChildren(neu("div", "nichts", e.status === 401 || e.status === 403 ? (art === "berichte" ? "Die Fehlerberichte sieht nur das Team der Karte." : "Dazu fehlt dir das Recht.") : "Nicht erreichbar."));
       return;
     }
     if (lauf !== protokollLauf) return;
