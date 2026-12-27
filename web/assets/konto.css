@@ -58,3 +58,13 @@
 .u-knopf .sk-kopfbild { width: 24px; height: 24px; border-radius: 5px; }
 .top-konto .sk-kopfbild { width: 28px; height: 28px; margin: 0; }
 .top-konto[hidden] { display: none; }
+
+/* Handy: Das Profil ist eine eigene Seite. */
+.sk-fenster .sk-zu { display: none; }
+@media (max-width: 700px) {
+  .sk-fenster {
+    inset: 0 !important; width: 100% !important; max-height: none !important; z-index: 6000; border: 0; border-radius: 0; background: #262d3b;
+    padding: max(16px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+  }
+  .sk-fenster .sk-zu { display: flex; align-items: center; justify-content: center; position: absolute; right: 12px; top: max(12px, env(safe-area-inset-top)); width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,0.12); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; }
+}

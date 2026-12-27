@@ -235,7 +235,9 @@
     if (!installation) fuss.append(link("Deine Daten", wurzel + "seiten/daten.html", "sk-link"));
     fuss.append(knopf("Abmelden", "", () => { zeileMod = ""; konto().logout(); }));
     inhalt.push(fuss);
-    fenster.replaceChildren(...inhalt);
+    const zu = knopf("×", "sk-zu", schliesse);
+    zu.setAttribute("aria-label", "Schließen");
+    fenster.replaceChildren(zu, ...inhalt);
   }
 
   // Unter dem Knopf, oder darueber, wenn er unten sitzt.
