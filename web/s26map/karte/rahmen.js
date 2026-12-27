@@ -205,7 +205,7 @@
     haken = h;
     const { andereSchliessen, ...karte } = h;
     app = { ...karte, verbindung: V };
-    stil("rahmen.css");
+    stil("rahmen.css?v=3");
     leiste = neu("nav");
     leiste.id = "kr-eck";
     leiste.setAttribute("aria-label", "Bereiche der Karte");
