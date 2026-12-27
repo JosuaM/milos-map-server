@@ -78,7 +78,7 @@ async function rights(env, id) {
   const markers = await allMarkers(env);
   const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => u.trim().toLowerCase() === mc.toLowerCase()));
   const uuid = mem?.uuid && String(mem.mc || "").toLowerCase() === mc.toLowerCase() ? mem.uuid : "";
-  return { member: !!mem, mc, uuid, all: !!mem && (mem.group === "admin" || mem.group === "mod"), markers, own: own.map((m) => m.id), eigene: own };
+  return { member: !!mem, mc, uuid, all: !!mem && ["admin", "mod", "support"].includes(mem.group), markers, own: own.map((m) => m.id), eigene: own };
 }
 
 // derselbe Anzeigename wie auf der Karte (mapstyle.js): Titel, sonst "<Name>'s Insel"
@@ -98,7 +98,7 @@ function seiten(env) {
   return [haupt.origin, ...String(weitere).split(",").map((s) => s.trim()).filter(Boolean).map((s) => new URL(s).origin), ...(insel ? LOKAL : [])];
 }
 // Wohin zurueck auf dieser Adresse: eine Seite neben map.html ("dorf.html") oder der Rahmen ("/s26", "/map/").
-const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:(?:seiten|stats|mod)\/(?:[\w-][\w.-]{0,40})?|[a-z0-9][a-z0-9-]{0,30}\/?|index\.html)?)$/;
+const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:(?:seiten|stats|mod|s26map)\/(?:[\w-][\w.-]{0,40})?|[a-z0-9][a-z0-9-]{0,30}\/?|index\.html)?)$/;
 function rueckweg(env, seite, back) {
   const basis = new URL(env.SITE_URL);
   const ziel = new URL(seiten(env).includes(seite) ? seite + basis.pathname : basis);
@@ -203,8 +203,15 @@ async function imageType(buf) {
   return "";
 }
 
-// Die Verwaltungsrolle aus Discord ("admin", "mod", "support" oder ""), solange der Blick beim Anmelden frisch genug ist.
-const stabVon = (session) => (session.stab && session.stabAt > Date.now() - STAB_MS ? session.stab : "");
+// Die Verwaltungsrolle aus Discord ("admin", "mod", "support" oder ""). Zuerst zaehlt die Mitgliederliste, die der
+// Discord-Bot pflegt (gilt sofort, auch bei alter Anmeldung), sonst der Blick beim Anmelden, solange er frisch genug ist.
+async function stabVon(env, session) {
+  try {
+    const m = (JSON.parse(await siteFile(env, "members.json")).members || []).find((x) => x.id === String(session.id));
+    if (m && ["admin", "mod", "support"].includes(m.group)) return m.group;
+  } catch {}
+  return session.stab && session.stabAt > Date.now() - STAB_MS ? session.stab : "";
+}
 function stabAus(env, rollen) {
   const meine = new Set(rollen || []);
   for (const teil of String(env.STAB_ROLLEN || STAB_INSEL).split(",")) {
@@ -320,10 +327,9 @@ async function castcrafter(uuid) {
   return aus;
 }
 
-// Rolle: owner (OWNER_IDS, Discord-Admin), editor (vom Besitzer freigeschaltet, Mod, Supporter) oder "" (nur ansehen)
+// Rolle: owner (OWNER_IDS und das Team: Discord-Rolle Admin, Mod, Supporter), editor (freigeschaltet) oder "" (nur ansehen)
 async function roleOf(env, id, session) {
-  if (String(env.OWNER_IDS || "").split(/[\s,]+/).filter(Boolean).includes(id) || stabVon(session) === "admin") return "owner";
-  if (stabVon(session)) return "editor";
+  if (String(env.OWNER_IDS || "").split(/[\s,]+/).filter(Boolean).includes(id) || await stabVon(env, session)) return "owner";
   const ed = (await env.NAMES.get("editors", "json")) || {};
   return ed[id] ? "editor" : "";
 }
@@ -493,7 +499,7 @@ export default {
         const r = await rights(env, session.id);
         const all = await names();
         return json({
-          id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: stabVon(session), member: r.member, mc: r.mc, all: r.all, markers: r.own,
+          id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: await stabVon(env, session), member: r.member, mc: r.mc, all: r.all, markers: r.own,
           uuid: r.uuid,
           discord: { name: session.nick || session.name, benutzer: session.u || "", bild: session.av ? `https://cdn.discordapp.com/avatars/${session.id}/${session.av}.png?size=64` : "", seit: session.seit || null, dabei: !!session.gilde },
           rollen: (await alleRollen(env, session.id)) || rollenNamen(env, session.rollen, r.member).map((name) => ({ name, text: rollenText(env, name) })),
@@ -520,7 +526,7 @@ export default {
 
       // Verwaltung (admin/): Stand der Datendateien und Speichern, nur mit Discord-Rolle Admin, Mod oder Supporter.
       if (url.pathname.startsWith("/admin/")) {
-        if (!stabVon(session)) return json({ error: "Dafür braucht dein Discord-Konto die Rolle Mod, Supporter oder Admin. Sonst bitte neu anmelden." }, 403);
+        if (!(await stabVon(env, session))) return json({ error: "Dafür braucht dein Discord-Konto die Rolle Mod, Supporter oder Admin. Sonst bitte neu anmelden." }, 403);
         if (url.pathname === "/admin/stand" && request.method === "GET") {
           if (!env.GITHUB_TOKEN) return json({ bereit: false, kennungen: {} });
           return json({ bereit: true, kennungen: await kennungen(env, await kopf(env)) });
@@ -537,7 +543,7 @@ export default {
         const karte = url.searchParams.get("karte") || "s26";
         if (!env.TICKET_SECRET || env.TICKET_SECRET.length < 32) return json({ error: "Nicht eingerichtet." }, 503);
         // Die Verwaltung (stab) darf jede Karte des Kartenservers, alle anderen nur die eingetragenen.
-        const stab = stabVon(session);
+        const stab = await stabVon(env, session);
         if (!/^[a-z0-9]{1,24}$/.test(karte) || (!stab && !String(env.TICKET_KARTEN || "s26").split(/[\s,]+/).includes(karte))) return json({ error: "Unbekannte Karte." }, 404);
         if (!/^\d{5,20}$/.test(String(session.id))) return json({ error: "Dafür bitte mit Discord anmelden." }, 403);
         const aufDemServer = !!env.DISCORD_GUILD_ID && session.gilde > Date.now() - GILDE_MS;

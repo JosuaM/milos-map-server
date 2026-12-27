@@ -274,10 +274,10 @@ export class Verwaltung {
     return null;
   }
 
-  // Die Rolle zu einem Ausweis: Besitzer und Team der Karte; die Discord-Rollen Mod und Supporter zaehlen wie Team.
+  // Die Rolle zu einem Ausweis: Besitzer und Team der Karte; die Discord-Rollen Admin, Mod und Supporter duerfen alles.
   rolleVon(wer) {
-    if (wer.stab === "admin") return "betreiber";
-    return (wer.uuid && this.rolle(wer.uuid)) || (wer.stab ? "team" : null);
+    if (wer.stab) return "betreiber";
+    return (wer.uuid && this.rolle(wer.uuid)) || null;
   }
 
   // Ein persoenlicher Schluessel aus dem automatischen Beitritt. Gespeichert wird nur sein Abdruck, zusammen mit der UUID,
@@ -652,8 +652,8 @@ export class Verwaltung {
     if (text.length <= (wer ? 65536 : 24 * 1024 * 1024)) try { m = JSON.parse(text); } catch {}
     if (!m || typeof m !== "object" || (text.length > 65536 && m.was !== "migration")) return antwort({ fehler: "ungueltig" }, 400);
     const nein = () => antwort({ fehler: "kein Recht" }, 403);
-    // Discord-Rolle Admin: wie der Betreiber. Mod und Supporter: wie das Team (auch ohne Minecraft-Verknuepfung).
-    if (wer?.stab === "admin") {
+    // Discord-Rolle Admin, Mod oder Supporter: wie der Betreiber (auch ohne Minecraft-Verknuepfung).
+    if (wer?.stab) {
       if (m.was === "objekt") return this.objekt(m, wer, nein);
       const r = await this.befehl(m, karte, new URL(request.url).host, false, { art: "discord", id: wer.discord, name: wer.name, rolle: "betreiber" });
       return antwort(r.status ? r.daten : { ...r.daten, rolle: "betreiber" }, r.status || 200);
@@ -679,7 +679,7 @@ export class Verwaltung {
       // Die Rolle gilt, wie sie jetzt ist, nicht wie beim Eintreffen.
       if (wer && !this.rolleVon(wer)) return nein();
       const a = !wer ? { rolle: "besitzer", betreiber: true, name: "Betreiber" }
-        : wer.stab ? { rolle: wer.stab === "admin" ? "besitzer" : this.rolle(wer.uuid) || "team", betreiber: true, discord: wer.discord, name: wer.name }
+        : wer.stab ? { rolle: "besitzer", betreiber: true, discord: wer.discord, name: wer.name }
           : k.kanal.akteur(wer);
       const r = await k.kanal.ausfuehren(a, m);
       k.kanal.verteilen(r.ereignisse);

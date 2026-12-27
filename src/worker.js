@@ -65,7 +65,7 @@
 import { DurableObject } from "cloudflare:workers";
 import MOJANG from "./mojang.json";
 import { Einbau, FEGEN, ausZwischenspeicher, kachelAntwort, zweiteSchicht } from "./einbau.js";
-import { Kanal, zufallHex } from "./kanal.js";
+import { Kanal, zufallHex, STAB } from "./kanal.js";
 import { gesperrt, kartenSperre, chunkOeffentlich, abgleichErlaubt } from "./zonen.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { Abgleich } from "./abgleich.js";
@@ -156,11 +156,11 @@ async function betreiberStimmt(request, env) {
   return !!soll && soll.length >= 32 && (await gleich(hat, soll));
 }
 
-// Webticket eines Admins (Discord-Rolle) der Hauptkarte: darf die Kartenliste verwalten wie der Betreiber.
+// Webticket aus dem Team (Discord-Rolle Admin, Mod, Supporter) der Hauptkarte: darf die Kartenliste verwalten wie der Betreiber.
 async function adminTicket(request, env) {
   const token = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");
   const t = await pruefen(token, [env.TICKET_SECRET, env.TICKET_SECRET_ALT], "karte", "s26");
-  return t?.stab === "admin";
+  return STAB.includes(t?.stab);
 }
 
 // Das oeffentliche Verzeichnis, das die Mod aus dem eigenen Projektverzeichnis findet. Es nennt nur Serveradressen und IPs,
