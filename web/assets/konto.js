@@ -14,7 +14,7 @@
 
   const stil = document.createElement("link");
   stil.rel = "stylesheet";
-  stil.href = wurzel + "assets/konto.css?v=7";
+  stil.href = wurzel + "assets/konto.css?v=8";
   document.head.append(stil);
 
   const neu = (art, klasse, text) => {

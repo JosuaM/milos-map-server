@@ -127,6 +127,6 @@ html input[type="checkbox"]:not([role="switch"]):focus-visible { outline: 2px so
 .sk-neben + .top-konto { margin-left: 0; }
 .sk-neben > a { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: #fff; }
 .sk-neben > a:hover { background: rgba(255,255,255,0.14); }
-.sk-neben > .sk-team { color: var(--team, #ffaa00); }
-.sk-neben > .sk-team:hover { background: rgba(255,170,0,0.16); }
+.sk-neben > .sk-team { color: var(--team, #e0a030); }
+.sk-neben > .sk-team:hover { background: rgba(224,160,48,0.18); }
 .sk-neben > [hidden] { display: none; }
