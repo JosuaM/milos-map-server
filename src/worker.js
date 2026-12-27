@@ -297,6 +297,14 @@ export default {
       if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
       return env.RAUM.get(env.RAUM.idFromName(biome[1]), { locationHint: "weur" }).fetch(request);
     }
+    // Eigener Stand fuer das Konto der Webseite: nur mit Ausweis, das prueft das Durable Object.
+    const ich = /^\/([a-z0-9]{1,24})\/ich$/.exec(url.pathname);
+    if (ich && Object.hasOwn(kmap, ich[1])) {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: PRIVATKOPF });
+      if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
+      if (!ausweisAus(request)) return berichtAntwort({ ok: false, fehler: "kein_recht" }, 401);
+      return env.RAUM.get(env.RAUM.idFromName(ich[1]), { locationHint: "weur" }).fetch(request);
+    }
     // Spielersuche und Clans (spielersuche.js): nur oeffentliche Angaben, braucht kein Durable Object.
     const suche = /^\/([a-z0-9]{1,24})\/(spielersuche|clans)$/.exec(url.pathname);
     if (suche && Object.hasOwn(kmap, suche[1])) {
@@ -709,6 +717,11 @@ export class Karte extends DurableObject {
     }
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
+    if (was === "ich" && request.method === "GET") {
+      const wer = await this.kanal.ausweisZu(ausweisAus(request));
+      if (!wer) return berichtAntwort({ ok: false, fehler: "kein_recht" }, 401);
+      return berichtAntwort({ ok: true, mod: wer.uuid ? this.verw.modZuletzt(wer.uuid) : 0 });
+    }
     if (request.method === "GET" && url.pathname === `/${karte}/geschichte`) {
       const liste = this.sql.exec("SELECT stempel, datum, dims FROM karten_historie ORDER BY stempel").toArray()
         .map((z) => ({ stempel: z.stempel, datum: z.datum, dims: JSON.parse(z.dims) }));
@@ -1089,6 +1102,7 @@ export class Karte extends DurableObject {
         if (a.p >= 4 && !this.eimerFrei(this.verbindenEimer, uuid, GRENZEN.verbindenStoss, GRENZEN.verbindenAlleMs)) return raus(4003, "zu viele Verbindungen");
         const angemeldet = { schritt: 2, seit: a.seit, karte: a.karte, host: a.host, uuid, name, welt: welt ? welt.id : 0,
           ...(a.p >= 4 ? { p: a.p, verb: zufallHex(8), positionen: m.positionen === true } : {}) };
+        this.verw.modGesehen(uuid);
         ws.serializeAttachment(angemeldet);
         // Eine aeltere Verbindung desselben Spielers hat ausgedient (der Client hat neu verbunden, die alte ist eine Leiche):
         // sie wird geschlossen, sonst koennte ihr aelterer Ort den neuen verdecken.

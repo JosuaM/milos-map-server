@@ -38,13 +38,13 @@
       #hoehle, #hoehle-knopf { position: fixed; left: 12px; z-index: 2500; color: #fff; font: 600 12px "Roboto", system-ui, Arial, sans-serif;
         background: rgba(46, 54, 70, .56); border: 1px solid rgba(255, 255, 255, .16); box-shadow: 0 12px 40px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .22);
         -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18); }
-      #hoehle-knopf { bottom: 12px; width: 52px; height: 52px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+      #hoehle-knopf { bottom: 12px; width: 54px; height: 54px; box-sizing: border-box; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; }
       #hoehle-knopf.an { background: rgba(120, 132, 158, .75); }
-      #hoehle { bottom: 74px; width: 52px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 0 10px; border-radius: 26px; }
+      #hoehle { bottom: 74px; width: 54px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 0 10px; border-radius: 26px; }
       #hoehle[hidden], #hoehle-knopf[hidden] { display: none; }
       #hoehle input { writing-mode: vertical-lr; direction: rtl; width: 16px; height: min(260px, 40vh); accent-color: #fff; cursor: pointer; margin: 0; }
       #hoehle span { white-space: nowrap; min-height: 14px; }
-      @media (max-width: 1350px) { html.eingebettet #hoehle-knopf { bottom: 76px; } html.eingebettet #hoehle { bottom: 138px; } }
+      @media (max-width: 900px) { html.eingebettet #hoehle-knopf { bottom: 76px; } html.eingebettet #hoehle { bottom: 138px; } }
       @media (max-width: 700px) { html.eingebettet #hoehle-knopf { bottom: 118px; } html.eingebettet #hoehle { bottom: 180px; } }
       @media (pointer: coarse) { #hoehle, #hoehle-knopf { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(46, 54, 70, .94); } }`;
     knopf = document.createElement("button");
@@ -53,7 +53,7 @@
     knopf.hidden = true;
     knopf.title = "Höhlenkarte: Höhenregler ein- oder ausschalten";
     knopf.setAttribute("aria-label", knopf.title);
-    knopf.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg>';
+    knopf.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg>';
     knopf.addEventListener("click", () => {
       an = !an;
       try { localStorage.setItem(SCHLUESSEL, an ? "an" : "aus"); } catch (e) {}

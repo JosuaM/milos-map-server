@@ -440,6 +440,7 @@ export class Kanal {
     const wer = await this.ausweis(d);
     if (!wer) return this.raus(ws, a, 4007, "Ticket ungueltig");
     const erneuern = a.schritt === 2;
+    if (wer.spiel && wer.uuid) this.k.verw.modGesehen(wer.uuid);
     // Eine laufende Verbindung bleibt derselben Person.
     if (erneuern && (a.uuid !== wer.uuid || a.discord !== wer.discord)) return this.raus(ws, a, 4007, "Ticket ungueltig");
     const neu = { schritt: 2, seit: a.seit, karte: a.karte, host: a.host, uuid: wer.uuid, discord: wer.discord, name: wer.name, spiel: wer.spiel, verb: wer.verb, bis: wer.bis, orte: erneuern ? a.orte : d.orte !== false, schichten: erneuern ? a.schichten : d.schichten !== false };

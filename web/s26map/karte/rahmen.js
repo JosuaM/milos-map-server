@@ -173,25 +173,32 @@
     leiste.hidden = !window.S26Account?.enabled;
     leiste.replaceChildren();
     if (leiste.hidden) return;
-    // Konto: das Fenster aus assets/konto.js, ohne das das eigene Seitenfeld
-    leiste.append(taste("konto", me ? "Konto (" + me.name + ")" : "Anmelden", offen === "konto", (b) => {
+    window.dispatchEvent(new Event("s26-eck"));
+    // Konto (ganz rechts): das Fenster aus assets/konto.js, ohne das das eigene Seitenfeld
+    const kontoTaste = (taste("konto", me ? "Konto (" + me.name + ")" : "Anmelden", offen === "konto", (b) => {
       if (window.S26Konto?.oeffne) { schliesse(); window.S26Konto.oeffne(b); } else if (me) umschalten("konto"); else window.S26Account.login();
     }));
-    if (!me) return;
-    const eintraege = nachPlatz(bereiche).filter((b) => !b.versteckt).map((b) => ({
-      platz: b.platz || 50,
-      el: () => {
-        const t = taste(b.id, b.id === "biome" ? "Biome suchen" : b.name, offen === b.id, () => umschalten(b.id));
-        const zahl = /\((\d+)\)$/.exec(b.name);   // z. B. ungelesene Nachrichten
-        if (zahl) t.append(neu("span", "kr-zahl", zahl[1]));
-        return t;
-      },
-    }));
-    if (app) {
-      eintraege.push({ platz: 17, el: () => taste("alles", "Ganze Karte anzeigen", false, () => app.allesZeigen()) });
-      for (const w of nachPlatz(werkzeuge)) eintraege.push({ platz: (w.platz || 50) + 40, el: () => taste(w.name, w.name, false, () => w.tun(app)) });
+    for (const e of eintraege()) {
+      const t = taste(e.id, e.titel, e.an, () => eckTun(e.id));
+      if (e.zahl) t.append(neu("span", "kr-zahl", e.zahl));
+      leiste.append(t);
     }
-    for (const e of eintraege.sort((a, b) => a.platz - b.platz)) leiste.append(e.el());
+    leiste.append(kontoTaste);
+  }
+  // Von links: alles Weitere, dann Wegpunkte, Aufgaben, Biome (das Konto steht rechts daneben).
+  const HAUPT = ["wegpunkte", "aufgaben", "biome"];
+  function eintraege() {
+    if (!window.S26Account?.me) return [];
+    const aus = nachPlatz(bereiche).filter((b) => !b.versteckt).map((b) => {
+      const zahl = /\s*\((\d+)\)$/.exec(b.name);   // z. B. ungelesene Nachrichten
+      return { id: b.id, titel: b.id === "biome" ? "Biome suchen" : zahl ? b.name.slice(0, zahl.index) : b.name, zahl: zahl?.[1] || "", an: offen === b.id };
+    });
+    if (app) for (const w of nachPlatz(werkzeuge)) aus.push({ id: w.name, titel: w.name, zahl: "", an: false });
+    return aus.sort((a, b) => HAUPT.indexOf(a.id) - HAUPT.indexOf(b.id));
+  }
+  function eckTun(id) {
+    const w = werkzeuge.find((x) => x.name === id);
+    if (w) { if (app) w.tun(app); } else umschalten(id);
   }
 
   function einrichten(h) {
@@ -240,6 +247,17 @@
     werkzeug(w) { werkzeuge.push(w); leisteBauen(); },
     kontext(fn) { kontexte.push(fn); },
     oeffne, schliesse, stil, datenseite,
+    // ---- fuer die untere Leiste von karte.example.org ----
+    eck: () => (window.S26Account?.enabled ? eintraege() : null),
+    eckTun,
+    schalter: (reiter) => ebenen.filter((e) => e.name && e.reiter === reiter && darf(e)).map((e) => ({ id: e.id, name: e.name, an: e.an })),
+    schalten(id, an) {
+      const e = ebenen.find((x) => x.id === id);
+      if (!e) return;
+      e.an = an;
+      try { localStorage.setItem("s26_ebene_" + e.id, an ? "an" : "aus"); } catch (x) {}
+      planen();
+    },
     get app() { return app; },
     leisteNeu: leisteBauen,
     // ---- von map.html ----

@@ -1,4 +1,5 @@
-// Tag/Nacht (server-karte/OBJEKTE.md, Typ "time"): oben rechts wie in der Mod die Koordinaten (unter der Maus, sonst Mitte),
+// Tag/Nacht (server-karte/OBJEKTE.md, Typ "time"): oben rechts wie in der Mod die Koordinaten (unter der Maus, sonst Mitte;
+// nicht im Rahmen von karte.example.org, dort stehen sie ueber der unteren Leiste),
 // "Tag" oder "Nacht" und die Uhrzeit der Oberwelt im Spiel. Die Karte folgt der Spielzeit (nachts wird sie dunkler). Ein Klick
 // auf Tag/Nacht schaltet die Ansicht um und haelt sie fest; weicht sie von der echten Tageszeit ab, ist das Wort
 // durchgestrichen. Ein Klick auf die Uhrzeit haelt die Ansicht, wie sie ist (Uhrzeit durchgestrichen), noch einer folgt wieder.
@@ -100,7 +101,7 @@
     zeit.className = "tz-zeit";
     wort.addEventListener("click", () => festhalten(wort.textContent === "Nacht" ? 0 : 1));
     zeit.addEventListener("click", () => festhalten(fest === null ? dunkel : null));
-    if (!VERWALTUNG) uhr.append(ort);
+    if (!VERWALTUNG && !document.documentElement.classList.contains("eingebettet")) uhr.append(ort);
     uhr.append(wort, zeit);
     document.body.append(uhr);
     R.app.map.on("mousemove", bewegt);
@@ -120,7 +121,7 @@
     const gewaehlt = fest !== null ? fest >= 0.5 : nacht;
     wort.hidden = !oberwelt || (t === null && fest === null);
     zeit.hidden = !oberwelt || t === null;
-    uhr.hidden = VERWALTUNG && wort.hidden && zeit.hidden;
+    uhr.hidden = !ort.isConnected && wort.hidden && zeit.hidden;
     wort.textContent = gewaehlt ? "Nacht" : "Tag";
     wort.classList.toggle("tz-ab", t !== null && gewaehlt !== nacht);
     wort.title = "Ansicht der Karte: " + wort.textContent + ". Klick schaltet um und hält die Ansicht fest.";

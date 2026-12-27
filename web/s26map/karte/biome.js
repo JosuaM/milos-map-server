@@ -219,7 +219,7 @@
 
   let wort = "";
   R.bereich({
-    id: "biome", name: "Biome", platz: 15, sichtbar: () => !!R.app && passt(R.app) && !!index && Object.keys(index.r).length > 0,
+    id: "biome", name: "Biome", platz: 25, sichtbar: () => !!R.app && passt(R.app) && !!index && Object.keys(index.r).length > 0,
     zeige(el, app) {
       anhaengen(app);
       const feld = document.createElement("input"), liste = document.createElement("div");
@@ -252,6 +252,12 @@
       los();
     },
   });
+
+  // Das Suchfeld der unteren Leiste von karte.example.org.
+  window.S26Biome = {
+    suchen: (q) => (R.app ? suchen(R.app, q) : Promise.resolve([])),
+    zeige: (t) => R.app?.map.setView(R.app.latlng(t.x, t.z), Math.max(R.app.map.getZoom(), 0)),
+  };
 
   // Nach dem Anmelden gibt es vielleicht mehr zu sehen als vorher.
   V.beiAenderung((was) => { if (was === "zustand" && R.app && passt(R.app)) indexHolen().then(() => R.leisteNeu()); });

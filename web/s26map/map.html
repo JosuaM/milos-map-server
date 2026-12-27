@@ -1333,7 +1333,7 @@
       const dimOption = KARTE_ID && cfg.dimensionen ? cfg.dimensionen.find((d) => d.key === currentDimension()) : null;
       dimBtn.title = KARTE_ID ? 'Dimension wechseln (' + ((dimOption && dimOption.label) || currentDimension()) + ')' : (inNether ? 'Zur Oberwelt wechseln' : 'Zum Nether wechseln');
       dimBtn.setAttribute('aria-label', dimBtn.title);
-      document.title = cfg.name + (KARTE_ID ? ' (' + ((dimOption && dimOption.label) || currentDimension()) + ')' : inNether ? ' (Nether)' : '') + (KARTE_ID ? '' : ' – S26 Karte');
+      document.title = cfg.name + (KARTE_ID ? ' (' + ((dimOption && dimOption.label) || currentDimension()) + ')' : inNether ? ' (Nether)' : '') + (KARTE_ID ? '' : ' – Survival Server 2026');
       mapBtn.title = 'Karte wechseln (' + cfg.name + ')';
       mapMenu.hidden = true;
       document.getElementById('ctx-menu').style.display = 'none';
@@ -1924,6 +1924,14 @@
         return r;
       };
       window.S26Fern = {
+        // Wegpunkte, Aufgaben, Biome ... (karte/rahmen.js): der Rahmen zeigt sie neben seiner Leiste
+        eck: () => window.S26Rahmen?.eck() ?? null,
+        eckTun: (id) => window.S26Rahmen?.eckTun(id),
+        eckZu: () => window.S26Rahmen?.schliesse(),
+        schalter: (reiter) => window.S26Rahmen?.schalter(reiter) || [],
+        schalten: (id, an) => window.S26Rahmen?.schalten(id, an),
+        biomSuchen: (q) => window.S26Biome?.suchen(q) || Promise.resolve([]),
+        biomZeigen: (t) => window.S26Biome?.zeige(t),
         // Karten aus kartenmodul.js (SERVER > karten). Bei ?karte=<id> ist nur die Gemeinschaftskarte drin.
         welten: () => (window.S26Karte ? window.S26Karte.SERVER : []).flatMap((s) => s.karten.filter((k) => MAPS[k.key]).map((k) => ({ key: k.key, name: k.name, server: s.kurz || s.name }))),
         waehlen: (key, nether) => { if (!MAPS[key] || (key === mapKey && !!nether === inNether)) return; mapKey = key; inNether = !!nether; version = null; applyMap(true); },
@@ -1996,6 +2004,14 @@
         // Ein Suchergebnis aus dem Rahmen oeffnen: zu einer Base fliegen. Bei einem Mitglied geht es
         // zu seinem Baubereich (bei mehreren eine zufaellige Base); nur wer keinen hat, wird in der
         // Mitgliederliste rechts gezeigt.
+        // Zu einem Marker (Base) fliegen, ohne die Seite neu zu laden; false = hier gibt es ihn nicht.
+        basis: (id) => {
+          for (const key of Object.keys(MAPS)) {
+            const m = getMarkers(key).find((x) => x.id === id);
+            if (m) { goToMarker(m, key); return true; }
+          }
+          return false;
+        },
         treffer: (t) => {
           if (!t) return;
           if (t.art === "mitglied") {

@@ -100,3 +100,8 @@ body .menu-item:hover,
 body .menu-toggle:hover { background: rgba(255,255,255,0.15); }
 body .hamburger span { height: 3px; }
 
+/* Zeichen vor den Menuepunkten (site.js): wie auf der Karte, nur Linien */
+.tn-zeichen { flex: none; }
+body .menu-item .tn-zeichen { margin-right: 10px; }
+body .side-menu .menu-toggle .tn-zeichen { display: inline-block; vertical-align: -5px; margin-right: 10px; }
+body .side-menu .menu-item { justify-content: flex-start; }

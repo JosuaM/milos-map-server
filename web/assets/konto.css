@@ -17,6 +17,10 @@
 .sk-kopfbild.rund { border-radius: 50%; image-rendering: auto; }
 .sk-wer { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sk-wer b { font-size: 18px; overflow-wrap: anywhere; }
+.sk-fenster .sk-clan { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 4px; font-size: 13px; font-weight: 700; vertical-align: 2px; }
+.sk-fenster a.sk-knopf { width: 100%; }
+.sk-fenster .sk-fuss a.sk-knopf, .sk-zeile a.sk-knopf { width: auto; }
+.sk-fenster div:empty { display: none; }
 .sk-rollen { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
 .sk-fenster .sk-rolle { padding: 2px 9px; border-radius: 999px; background: rgba(255,255,255,0.16); font-size: 12px; font-weight: 500; }
 .sk-fenster .sk-klein { font-size: 12.5px; color: rgba(255,255,255,0.72); overflow-wrap: anywhere; }
@@ -48,9 +52,9 @@
 /* Knopf in der Menueleiste (site.js) */
 .top-konto {
   margin-left: auto; flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; overflow: hidden; cursor: pointer;
-  border: 1px solid rgba(255,255,255,0.18); border-radius: 50%; background: rgba(255,255,255,0.1); color: #fff;
+  border: 0; border-radius: 6px; background: none; color: #fff;
 }
-.top-konto:hover, .top-konto[aria-expanded="true"] { background: rgba(255,255,255,0.22); }
-.top-konto svg { width: 22px; height: 22px; }
+.top-konto:hover, .top-konto[aria-expanded="true"] { background: rgba(255,255,255,0.13); }
+.u-knopf .sk-kopfbild { width: 24px; height: 24px; border-radius: 5px; }
 .top-konto .sk-kopfbild { width: 28px; height: 28px; margin: 0; }
 .top-konto[hidden] { display: none; }

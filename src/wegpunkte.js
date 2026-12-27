@@ -1,9 +1,9 @@
-// Die Wegpunkte der Webseite als oeffentliches Set "S26" auf dem Kartenserver. WEGPUNKTE in wrangler.jsonc nennt je Karte
+// Die Wegpunkte der Webseite als oeffentliches Set (Name: "name" der Vorgabe) auf dem Kartenserver. WEGPUNKTE in wrangler.jsonc nennt je Karte
 // die Adresse der Marker-Dateien, ihre Namen, die Welt und einen Stand. Der Server holt sie einmal je Stand selbst (kein
 // Schluessel noetig) und geht dabei denselben Weg wie die Migration: feste Kennungen aus Datei und Nummer, deshalb entsteht
 // auch bei Wiederholung nichts doppelt, und Geloeschtes kommt nicht wieder. Wer neue Marker-Dateien uebernehmen will,
 // zaehlt "stand" hoch. "gebiete" benennt Gebiete um, die auf dem Server gespeichert sind (alter Name -> neuer Name).
-import { migrieren } from "./migration.js";
+import { migrieren, setUmbenennen } from "./migration.js";
 
 const PAUSE_MS = 60000;
 
@@ -47,6 +47,7 @@ export async function wegpunkteAbgleichen(k, karte) {
     const daten = { welt: vorgabe.welt ?? null, sets: [{ kennung: karte, name: vorgabe.name || karte.toUpperCase(), sichtbarkeit: "oeffentlich", marker }] };
     const r = await migrieren(k, { teil: "wegpunkte", trocken: false, daten }, karte);
     if (r.status) throw new Error("Wegpunkte: " + r.daten.hinweis);
+    setUmbenennen(k.kanal, karte, vorgabe.name);
     verw.v.wegpunkteStand = vorgabe.stand;
     verw.speichern();
     console.log("Wegpunkte uebernommen:", JSON.stringify(r.daten.migration));

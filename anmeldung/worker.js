@@ -242,11 +242,12 @@ async function ccFrage(weg, eingabe) {
   return (await r.json())?.result?.data?.json ?? null;
 }
 
+const htmlFarbe = (n) => (Number.isInteger(n) && n >= 0 && n <= 0xffffff ? "#" + n.toString(16).padStart(6, "0") : "");
 const groesste = (o) => Object.entries(o || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => [id.replace(/^minecraft:/, ""), n]);
 
 // Die Spielerstatistik von CastCrafter, grob zusammengefasst und eine halbe Stunde gemerkt.
 async function castcrafter(uuid) {
-  const merk = globalThis.caches?.default, schluessel = new Request("https://cc.merker.invalid/" + uuid);
+  const merk = globalThis.caches?.default, schluessel = new Request("https://cc.merker.invalid/2/" + uuid);
   const alt = merk && (await merk.match(schluessel));
   if (alt) return alt.json();
   const [info, gesehen, hoch] = await Promise.all(["players.info", "players.lastSeen", "players.highlights"].map((w) => ccFrage(w, { uuid })));
@@ -258,7 +259,7 @@ async function castcrafter(uuid) {
       bekannt: true, link,
       name: info?.name || "",
       server: server?.label || "",
-      clan: info?.clan ? { name: info.clan.name, tag: info.clan.tag } : null,
+      clan: info?.clan ? { name: info.clan.name, tag: info.clan.tag, farbe: htmlFarbe(info.clan.clanTagForegroundColor), grund: htmlFarbe(info.clan.clanTagBackgroundColor) } : null,
       seit: hoch?.firstSeen || null,
       zuletzt: gesehen?.lastSeen || null,
       online: !!gesehen?.online,

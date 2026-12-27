@@ -445,6 +445,19 @@ export class Verwaltung {
     return r.dims.length ? { tex: benutzteTexturen(tex, r.dims, r.koerper), ...r } : null;
   }
 
+  // Wann die Mod dieses Spielers zuletzt verbunden war (fuer den Hinweis "Mod verbinden" am Konto der Webseite).
+  modGesehen(uuid) {
+    const jetzt = Date.now();
+    if (jetzt - (this.p.mod?.[uuid] || 0) < 3_600_000) return;   // hoechstens eine Zeile je Stunde
+    (this.p.mod ||= {})[uuid] = jetzt;
+    this.protokollNeu = true;
+    this.protokollSpeichern();
+  }
+
+  modZuletzt(uuid) {
+    return Math.max(this.p.mod?.[uuid] || 0, this.p.spieler[uuid]?.zuletzt || 0);
+  }
+
   merken(uuid, name, zeit, dims, koerper) {
     const p = this.p, sicht = new DataView(koerper.buffer, koerper.byteOffset);
     let o = 0;

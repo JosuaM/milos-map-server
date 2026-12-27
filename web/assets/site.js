@@ -59,18 +59,33 @@
 
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
+  // Zeichen vor den Menuepunkten, nach ihrer Aufschrift.
+  const ZEICHEN = {
+    'Startseite': '<path d="M4 11.5L12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/>',
+    'Karte': '<path d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+    'Stats': '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
+    'Galerie': '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3.5 3.5 2.5-2.5 4 4"/>',
+    'Regeln': '<path d="M6 3.5h9l3.5 3.5v13.500H6z"/><path d="M9 10h6M9 13.500h6M9 17h4"/>',
+    'CastCrafter Server': '<rect x="4" y="4.500" width="16" height="6.500" rx="1.500"/><rect x="4" y="13" width="16" height="6.500" rx="1.500"/><path d="M7.500 7.800h.01M7.500 16.300h.01"/>',
+  };
+  const zeichen = (name) => ZEICHEN[name]
+    ? '<svg class="tn-zeichen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ZEICHEN[name] + '</svg>'
+    : '';
+
   function buildTopbar(sideMenu) {
     const topnav = document.getElementById('topnav');
     if (!topnav || !sideMenu) return;
-    const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
-    const file = (a) => a.getAttribute('href').split(/[?#]/)[0].split('/').pop().toLowerCase();
+    // Dieselbe Seite, mit oder ohne "index.html" und ".html" in der Adresse.
+    const seite = (adresse) => { const u = new URL(adresse, location.href); return u.host + u.pathname.toLowerCase().replace(/(index)?\.html$/, ''); };
+    const here = seite(location.href);
+    const file = (a) => seite(abs(a.getAttribute('href')));
     const linkAttrs = (a) => `href="${esc(abs(a.getAttribute('href')))}"` + (a.target ? ` target="${esc(a.target)}" rel="noopener"` : '');
     let html = '';
 
     [...sideMenu.children].forEach((el) => {
       if (el.classList.contains('menu-item')) {
         const active = file(el) === here ? ' active' : '';
-        html += `<div class="tn-item"><a class="tn-link${active}" ${linkAttrs(el)}>${esc(el.textContent.trim())}</a></div>`;
+        html += `<div class="tn-item"><a class="tn-link${active}" ${linkAttrs(el)}>${zeichen(el.textContent.trim())}${esc(el.textContent.trim())}</a></div>`;
       } else if (el.classList.contains('menu-toggle')) {
         const sub = document.getElementById(el.dataset.target);
         if (!sub) return;
@@ -88,7 +103,7 @@
         const isHere = groups.some(g => g.links.some(a => file(a) === here));
         const cols = groups.map(g => `<div class="dd-col">${g.label ? `<div class="dd-label">${esc(g.label)}</div>` : ''}${g.links.map(a => `<a ${linkAttrs(a)}>${esc(a.textContent.trim())}</a>`).join('')}</div>`).join('');
         const label = el.querySelector('span')?.textContent.trim() || '';
-        html += `<div class="tn-item"><button type="button" class="tn-link${isHere ? ' active' : ''}" aria-haspopup="true" aria-expanded="false">${esc(label)}<span class="tn-caret" aria-hidden="true"></span></button><div class="tn-dd glass">${cols}</div></div>`;
+        html += `<div class="tn-item"><button type="button" class="tn-link${isHere ? ' active' : ''}" aria-haspopup="true" aria-expanded="false">${zeichen(label)}${esc(label)}<span class="tn-caret" aria-hidden="true"></span></button><div class="tn-dd glass">${cols}</div></div>`;
       }
     });
     topnav.innerHTML = html;
@@ -152,6 +167,8 @@
     // Links des Seitenmenues (Hamburger) auf echte Adressen umstellen, egal in welchem Ordner die Seite liegt
     sideMenu.querySelectorAll('a[href]').forEach((a) => a.setAttribute('href', abs(a.getAttribute('href'))));
     buildTopbar(sideMenu);
+    sideMenu.querySelectorAll(':scope > .menu-item').forEach((a) => { if (!a.querySelector('svg')) a.insertAdjacentHTML('afterbegin', zeichen(a.textContent.trim())); });
+    sideMenu.querySelectorAll(':scope > .menu-toggle > span:first-child').forEach((s) => { if (!s.querySelector('svg')) s.insertAdjacentHTML('afterbegin', zeichen(s.textContent.trim())); });
     return true;
   }
   if (!tryBuild()) {

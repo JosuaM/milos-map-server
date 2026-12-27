@@ -17,6 +17,16 @@ const ungueltig = (hinweis) => ({ status: 400, daten: { fehler: "ungueltig", hin
 const pruefsumme = async (liste) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(liste)))).slice(0, 16);
 const teilId = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 40);
 
+// Das uebernommene Set der Webseite heisst anfangs wie die Karte ("S26"): Diesen Namen ersetzt der aus der Vorgabe. Wer
+// das Set selbst umbenannt hat, behaelt seinen Namen.
+export function setUmbenennen(kanal, karte, name) {
+  const set = kanal.ablage.holen("waypoint_set", `waypoint_set_alt_${teilId(karte)}`);
+  if (!set || !name || set.daten.name === name || set.daten.name !== karte.toUpperCase()) return;
+  const ereignisse = [];
+  kanal.objekte.speichern({ ...set, rev: set.rev + 1, geaendertVon: wer, geaendertAm: new Date().toISOString(), daten: { ...set.daten, name } }, "aendern", wer, ereignisse, set);
+  kanal.verteilen(ereignisse);
+}
+
 // Ein uebernommenes Objekt anlegen, wenn es seine ID noch nie gab.
 function anlegen(kanal, o, zeit, ereignisse) {
   if (kanal.ablage.holen(o.typ, o.id)) return false;

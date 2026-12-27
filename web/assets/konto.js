@@ -8,7 +8,7 @@
   const wurzel = new URL("../", document.currentScript.src).href;
   const installation = window.S26_INSTALLATION || null;   // eigene Installation (Server-Baukasten)
   const lokal = ["localhost", "127.0.0.1"].includes(location.hostname);
-  const STATS = installation ? "" : "";
+  const KARTENSERVER = "";
   const KARTE = installation || lokal ? wurzel + "s26map/map.html" : "";
   const konto = () => window.S26Account || { enabled: false, me: null };
 
@@ -51,7 +51,7 @@
     i.alt = "";
     return i;
   };
-  const MENSCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>';
+  const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
   // Inhalt eines Konto-Knopfes: Minecraft-Kopf, wenn angemeldet, sonst das Mensch-Zeichen.
   function zeichen(el) {
     const me = konto().me, bild = me && kopfbild(me, 64);
@@ -66,10 +66,6 @@
     const d = new Date(iso || "");
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("de-DE", { day: "numeric", month: "long", year: "numeric" });
   };
-  const zahl = (n) => Math.floor(n || 0).toLocaleString("de-DE");
-  const dauer = (s) => { const h = Math.floor((s || 0) / 3600), m = Math.floor(((s || 0) % 3600) / 60); return h ? zahl(h) + " h " + m + " min" : m + " min"; };
-  const strecke = (cm) => (cm >= 100000 ? (cm / 100000).toLocaleString("de-DE", { maximumFractionDigits: 1 }) + " km" : zahl((cm || 0) / 100) + " m");
-  const schoen = (s) => String(s).split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
   function abschnitt(titel, quelle) {
     const s = neu("div", "sk-teil"), kopf = neu("div", "sk-teilkopf");
@@ -101,7 +97,13 @@
     speichern.type = "submit";
     lage.append(neu("span", "", "X"), x, neu("span", "", "Z"), zz);
     const unten = neu("div", "sk-zeile");
-    unten.append(link("Auf der Karte zeigen", KARTE + "?base=" + encodeURIComponent(m.id)), speichern);
+    const zeigen = link("Auf der Karte zeigen", KARTE + "?base=" + encodeURIComponent(m.id));
+    // Ist die Karte schon offen, fliegt sie nur hin, statt neu zu laden.
+    zeigen.addEventListener("click", (e) => {
+      const hin = window.S26Konto.zeigeMarker || window.S26Fern?.basis;
+      if (hin?.(m.id)) { e.preventDefault(); schliesse(); }
+    });
+    unten.append(zeigen, speichern);
     meldung.hidden = true;
     z.append(name, lage, unten, meldung);
     z.addEventListener("submit", async (e) => {
@@ -117,46 +119,39 @@
     return z;
   }
 
-  // ---------- Statistiken ----------
+  // ---------- CastCrafter und Mod ----------
   // Je Anmeldung einmal geholt, damit das Fenster beim Neuzeichnen nicht jedes Mal fragt.
   let cc = null, mod = null, fuer = "";
+  const MOD_PAUSE = 14 * 86400000;
   function holen(me) {
     if (fuer !== me.id) { fuer = me.id; cc = mod = null; }
-    if (!cc) cc = konto().api("/castcrafter").catch((e) => { cc = null; return { fehler: e.message }; });
+    if (!cc) cc = konto().api("/castcrafter").catch(() => { cc = null; return null; });
+    // Wann war die Mod zuletzt am Kartenserver? Laesst sich das nicht sagen, bleibt der Hinweis weg.
     if (!mod) {
-      const token = () => (/(?:^|; )s26_login=([^;]*)/.exec(document.cookie) || [])[1] || localStorage.getItem("s26_login") || "";
-      mod = !STATS || !me.uuid ? Promise.resolve(null) : fetch(STATS + "/spieler/" + me.uuid.replace(/-/g, ""), { headers: { Authorization: "Konto " + token() } })
+      mod = !KARTENSERVER || !me.member ? Promise.resolve(null) : konto().api("/karten-ticket?karte=s26")
+        .then((t) => fetch(KARTENSERVER + "/s26/ich", { headers: { Authorization: "Bearer " + t.ticket } }))
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => { mod = null; return null; });
     }
   }
-
-  function ccAbschnitt(d) {
-    const s = abschnitt("Statistik", d.link ? link("von CastCrafter ↗", d.link, "sk-quelle", true) : null);
-    if (d.fehler) { s.append(neu("p", "sk-klein", d.fehler)); return s; }
-    if (!d.bekannt) { s.append(neu("p", "sk-klein", "CastCrafter kennt dich noch nicht. Sobald du auf dem Server warst, steht hier deine Statistik.")); return s; }
-    const w = d.werte;
-    s.append(werte([
-      ["Spielt seit", datum(d.seit)],
-      ["Zuletzt online", d.online ? "gerade jetzt" : datum(d.zuletzt)],
-      ["Clan", d.clan ? d.clan.name + " [" + d.clan.tag + "]" : ""],
-      ...(w ? [["Spielzeit " + (d.server || "Survival"), dauer(w.spielzeit)], ["Blöcke abgebaut", zahl(w.abgebaut)], ["Kreaturen erlegt", zahl(w.erlegt)],
-        ["Zurückgelegt", strecke(w.weg)], ["Tode", zahl(w.tode)], ["Skill-Level", w.level ? zahl(w.level) : ""]] : []),
-    ]));
-    if (d.abgemeldet) s.append(neu("p", "sk-klein", "Du hast die Statistik bei CastCrafter abbestellt, deshalb werden auch hier keine Zahlen geholt."));
-    if (d.top?.abgebaut?.length) s.append(neu("p", "sk-klein", "Am meisten abgebaut: " + d.top.abgebaut.slice(0, 3).map(([id, n]) => schoen(id) + " (" + zahl(n) + ")").join(", ")));
+  // Das Clan-Kuerzel hinter dem Namen, in den Farben des CastCrafter-Servers.
+  function kuerzel(clan) {
+    const s = neu("span", "sk-clan", clan.tag);
+    s.title = "Clan " + clan.name;
+    if (clan.farbe) s.style.color = clan.farbe;
+    if (clan.grund) s.style.background = clan.grund;
     return s;
   }
-
-  function modAbschnitt(d) {
-    const s = abschnitt("Aus der Mod", link("Milo’s Map ↗", wurzel + "mod/", "sk-quelle"));
-    if (!d) {
-      s.append(neu("p", "sk-klein", "Noch keine Zahlen von dir (Beta). Mit der Mod Milo’s Map und /mapstats kommen Zeitverläufe und aktive Spielzeit dazu."));
-      s.append(link("Zur Mod", wurzel + "mod/", "sk-knopf"));
-      return s;
-    }
-    s.append(werte([["Aktive Spielzeit (30 Tage)", dauer(d.w?.aktiv30)], ["Aktiv gezählt", dauer(d.w?.aktiv)], ["Spielzeit aller Server", d.playtime ? dauer(d.playtime.sek) : ""]]));
-    s.append(neu("p", "sk-klein", "Die Zahlen der Mod sind noch eine Beta."));
+  function modHinweis() {
+    const s = abschnitt("Karten-Mod verbinden");
+    const k = knopf("Schlüssel kopieren", "", async () => {
+      try {
+        zeileMod = zeileMod || (await konto().api("/mod-zeile")).zeile;
+        await navigator.clipboard.writeText(zeileMod);
+        k.textContent = "Kopiert";
+      } catch (e) { k.textContent = e.message; }
+    });
+    s.append(neu("p", "sk-klein", "Deine Mod war seit über zwei Wochen nicht verbunden. Im Spiel /map connect, Schlüssel einfügen. Nicht weitergeben."), k, link("Mod herunterladen", wurzel + "mod/"));
     return s;
   }
 
@@ -186,9 +181,23 @@
     kopf.append(wer);
     inhalt.push(kopf);
 
-    const profil = werte([["Minecraft", me.mc || "noch nicht eingetragen"], ["Auf dem Discord seit", datum(me.discord?.seit)]]);
-    inhalt.push(profil);
     if (!me.member) inhalt.push(neu("p", "sk-klein", "Du bist nicht als Mitglied der Insel eingetragen: Du siehst, was alle sehen."));
+
+    // Kurz: seit wann dabei, wann zuletzt da. Alles Weitere steht auf der Stats-Seite.
+    const platzKurz = neu("div"), mehrStats = neu("div");
+    const kurz = (d) => platzKurz.replaceChildren(werte([
+      ["Beigetreten", datum(me.discord?.seit) || datum(d?.seit)],
+      ["Zuletzt online", d?.online ? "gerade jetzt" : datum(d?.zuletzt)],
+      ["Minecraft", me.mc ? "" : "noch nicht eingetragen"],
+    ]));
+    kurz(null);
+    inhalt.push(platzKurz);
+    const stats = (d) => {
+      const adresse = !installation && me.member && me.uuid ? wurzel + "stats/#/spieler/" + me.uuid.replace(/-/g, "") : d?.link;
+      mehrStats.replaceChildren(...(adresse ? [link("Alle Statistiken", adresse, "sk-knopf", !adresse.includes("/stats/"))] : []));
+    };
+    stats(null);
+    inhalt.push(mehrStats);
 
     if (me.eigene?.length) {
       const s = abschnitt(me.eigene.length === 1 ? "Deine Basis" : "Deine Marker");
@@ -200,26 +209,24 @@
       inhalt.push(s);
     }
 
-    const platzCc = neu("div"), platzMod = neu("div");
-    inhalt.push(platzCc, platzMod);
+    const platzMod = neu("div");
     if (!installation && me.uuid) {
       holen(me);
-      platzCc.append(neu("p", "sk-klein", "Statistik wird geladen …"));
-      cc.then((d) => { if (diesmal === lauf && d) platzCc.replaceChildren(ccAbschnitt(d)); });
-      mod.then((d) => { if (diesmal === lauf) platzMod.replaceChildren(modAbschnitt(d)); });
-    }
-
-    // Die Verbindungszeile der Mod: nur eingetragene Mitglieder bekommen sie vom Server.
-    if (me.member && !installation) {
-      const s = abschnitt("Karten-Mod verbinden");
-      const k = knopf("Schlüssel kopieren", "", async () => {
-        try {
-          zeileMod = zeileMod || (await konto().api("/mod-zeile")).zeile;
-          await navigator.clipboard.writeText(zeileMod);
-          k.textContent = "Kopiert";
-        } catch (e) { k.textContent = e.message; }
+      cc.then((d) => {
+        if (diesmal !== lauf || !d) return;
+        if (d.clan?.tag && wer.firstChild) wer.firstChild.append(kuerzel(d.clan));
+        kurz(d);
+        stats(d);
       });
-      s.append(neu("p", "sk-klein", "Im Spiel /map connect, Schlüssel einfügen. Nicht weitergeben."), k);
+      mod.then((d) => { if (diesmal === lauf && d && Date.now() - d.mod > MOD_PAUSE) platzMod.replaceChildren(modHinweis()); });
+    }
+    inhalt.push(platzMod);
+
+    // Auf karte.example.org: was neben Wegpunkten, Aufgaben und Biomen noch geht (Postfach, Verlauf ...).
+    const mehr = window.S26Konto.zusatz?.() || [];
+    if (mehr.length) {
+      const s = abschnitt("Auf der Karte");
+      for (const m of mehr) s.append(knopf(m.name, "", () => { schliesse(); m.tun(); }));
       inhalt.push(s);
     }
 
