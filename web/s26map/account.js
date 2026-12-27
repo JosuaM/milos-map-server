@@ -1,11 +1,32 @@
-// Discord-Anmeldung auf der Karte: angemeldete Mitglieder koennen ihre eigenen Marker umbenennen.
+// Discord-Anmeldung der Webseite und der Karte: Konto, eigene Marker (Name und Lage).
 // Wird nur aktiv, wenn in config.js eine Server-Adresse steht. Der Server prueft jede Aenderung selbst.
 (function () {
+  if (window.S26Account) return;   // site.js laedt die Datei auch: einmal genuegt
   const API = String(window.S26_API || "").replace(/\/+$/, "");
   const TOKEN = "s26_login";
   let names = {}, me = null, onChange = () => {}, nochmal = 0, nochmalMs = 5000;
-  const read = () => { try { return localStorage.getItem(TOKEN) || ""; } catch (e) { return ""; } };
-  const write = (v) => { try { v ? localStorage.setItem(TOKEN, v) : localStorage.removeItem(TOKEN); } catch (e) {} };
+  const DOMAIN = "";   // eine Adresse, die Anmeldung bleibt im Speicher des Browsers
+  const keks = () => (DOMAIN ? (new RegExp("(?:^|; )" + TOKEN + "=([^;]*)").exec(document.cookie) || [])[1] || "" : "");
+  const setzeKeks = (v) => { if (DOMAIN) document.cookie = TOKEN + "=" + v + "; Path=/; SameSite=Lax; Max-Age=" + (v ? 30 * 86400 : 0) + DOMAIN; };
+  const read = () => {
+    try {
+      if (!DOMAIN) return localStorage.getItem(TOKEN) || "";
+      const k = keks(), l = localStorage.getItem(TOKEN) || "";
+      // Der Keks gilt fuer beide Adressen. Fehlt er, wurde auf der anderen abgemeldet - ausser bei Anmeldungen von frueher.
+      if (k) { if (k !== l) localStorage.setItem(TOKEN, k); return k; }
+      if (l && !localStorage.getItem(TOKEN + "_keks")) { setzeKeks(l); localStorage.setItem(TOKEN + "_keks", "1"); return l; }
+      if (l) localStorage.removeItem(TOKEN);
+      return "";
+    } catch (e) { return keks(); }
+  };
+  const write = (v) => {
+    setzeKeks(v);
+    try {
+      v ? localStorage.setItem(TOKEN, v) : localStorage.removeItem(TOKEN);
+      if (v && DOMAIN) localStorage.setItem(TOKEN + "_keks", "1");
+    } catch (e) {}
+  };
+  const melden = () => { onChange(); window.dispatchEvent(new Event("s26konto")); };
 
   // Rueckkehr von der Anmeldung: der Schluessel steht hinter dem # und wird sofort aus der Adresse entfernt
   if (API && location.hash.startsWith("#login=")) {
@@ -36,41 +57,44 @@
         if (read()) { nochmal = setTimeout(refresh, nochmalMs); nochmalMs = Math.min(300000, nochmalMs * 2); }
       }
     }
-    onChange();
+    melden();
   }
 
   // Eigener Name gilt nur, solange der Marker in der Verwaltung nicht neu benannt wurde (orig = Titel beim Umbenennen)
   function title(id, original) {
     const n = names[id];
-    return n && n.orig === original ? n.name : original;
+    return n && n.name && n.orig === original ? n.name : original;
   }
+  // Selbst verschobene Lage eines Markers (Blockkoordinaten) oder null
+  const pos = (id) => (names[id] && Number.isFinite(names[id].x) ? { x: names[id].x, z: names[id].z } : null);
   const canRename = (id) => !!me && (me.all || me.markers.includes(id));
 
-  async function rename(id, name) {
-    await call("/names/" + encodeURIComponent(id), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+  // was: { name } und/oder { x, z }
+  async function marker(id, was) {
+    await call("/names/" + encodeURIComponent(id), { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(was) });
     await refresh();
   }
+  const rename = (id, name) => marker(id, { name });
 
   // In einem anderen Fenster oder Tab abgemeldet: hier sofort auch (sonst erst beim naechsten Abruf).
-  window.addEventListener("storage", (e) => { if ((e.key === TOKEN || e.key === null) && me && !read()) { me = null; onChange(); } });
+  window.addEventListener("storage", (e) => { if ((e.key === TOKEN || e.key === null) && me && !read()) { me = null; melden(); } });
 
   window.S26Account = {
     enabled: !!API,
     get me() { return me; },
-    title, canRename, rename, refresh,
+    title, pos, canRename, rename, marker, refresh,
     // Aus dem Rahmen von karte.example.org heraus: Discord laesst sich nicht einbetten, also das ganze Fenster.
     login: () => {
       // Zurueck geht es auf dieselbe Adresse (o), im Rahmen auf den Rahmen selbst (r = sein Pfad).
-      let r = location.pathname.split("/").pop() || "map.html";
-      // Die Adresse kommt ohne ".html" an (verwalten, bearbeiten): Der Anmelde-Server braucht den Dateinamen.
-      if (!r.includes(".")) r += ".html";
-      // Ausnahme: in der Verwaltung (s26map/verwalten.html) ist es wieder die Seite neben map.html.
-      try {
-        if (window.top !== window) {
-          const oben = window.top.location.pathname;
-          r = oben.startsWith("/s26map/") ? oben.split("/").pop().replace(/(\.html)?$/, ".html") : oben;
-        }
-      } catch (e) {}
+      // Neben map.html reicht der Dateiname, ueberall sonst der ganze Pfad.
+      const zurueck = (pfad) => {
+        if (!pfad.startsWith("/s26map/")) return pfad;
+        const datei = pfad.split("/").pop() || "map.html";
+        // Die Adresse kommt ohne ".html" an (verwalten, bearbeiten): Der Anmelde-Server braucht den Dateinamen.
+        return datei.includes(".") ? datei : datei + ".html";
+      };
+      let r = zurueck(location.pathname);
+      try { if (window.top !== window) r = zurueck(window.top.location.pathname); } catch (e) {}
       const ziel = API + "/login?r=" + encodeURIComponent(r) + "&o=" + encodeURIComponent(location.origin);
       try { window.top.location.href = ziel; } catch (e) { location.href = ziel; }
     },
@@ -79,7 +103,7 @@
     get loggedIn() { return !!read(); },
     get role() { return me && me.role || ""; },   // "owner" | "editor" | ""
     imgUrl: (id) => API + "/img/" + encodeURIComponent(id),
-    logout: () => { write(""); me = null; onChange(); window.dispatchEvent(new Event("s26abgemeldet")); },
+    logout: () => { write(""); me = null; melden(); window.dispatchEvent(new Event("s26abgemeldet")); },
     onChange: (fn) => { onChange = fn; }
   };
 })();

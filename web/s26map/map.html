@@ -584,6 +584,8 @@
   
   <script src="../assets/site.js" defer></script>
   <script src="../assets/leaflet-1.9.4/leaflet.js"></script>
+  <!-- Konto-Fenster der Webseite (window.S26Konto), vom Eckfeld der Karte aufgerufen (karte/rahmen.js) -->
+  <script src="../assets/konto.js" defer></script>
   <script>
     // Daten-Dateien (Kachel-Infos, Versionen, Marker, Bereiche, tilelayer.js, mapstyle.js) aendern sich bei jedem Update. Damit nach einem Update nie ein alter Stand aus dem
     // Browser-Zwischenspeicher gezeigt wird (falsch grosse oder leere Karte, bis man Strg+F5 drueckt), haengt hier jede Datei eine Minuten-Marke an.
@@ -841,7 +843,31 @@
       map.setMinZoom(-30);
       map.setView([imageHeight / 2, imageWidth / 2], Math.ceil(fillZoom * 10) / 10, { animate: false });
       map.setMinZoom(minZ);
+      startMin = minZ;
+      mindestZoom();
     }
+    // Alles, was gerade zu sehen sein kann: die Grundkarte und bei Mitgliedern auch, was ausserhalb davon liegt (blockkacheln.js)
+    function allesBereich() {
+      const b = L.latLngBounds([[0, 0], [imageHeight, imageWidth]]), bloecke = ansicht?.ebenen.bloecke;
+      if (bloecke) b.extend(bloecke.options.bounds);
+      return b;
+    }
+    // Herauszoomen geht so weit, dass auch ein groesserer Bereich ganz zu sehen ist
+    let startMin = null;
+    function mindestZoom() {
+      const groesse = map.getSize();
+      if (startMin === null || !groesse.x || !groesse.y) return;
+      const b = allesBereich();
+      const passt = Math.log2(Math.min(groesse.x / (b.getEast() - b.getWest()), groesse.y / (b.getNorth() - b.getSouth())));
+      const neu = Math.min(startMin, Math.floor((passt - 1) * 10) / 10);
+      if (neu !== map.getMinZoom()) map.setMinZoom(neu);
+    }
+    function allesZeigen() {
+      mindestZoom();
+      userMovedMap = true;
+      map.flyToBounds(allesBereich(), { padding: [24, 24], duration: 1.2 });
+    }
+    window.addEventListener('s26bereich', mindestZoom);
     // Aendert sich die Fenstergroesse (oder wird die Karte erst spaeter sichtbar), passt sich die Startansicht an, solange die Karte nicht bewegt wurde
     ["mousedown", "wheel", "touchstart", "keydown"].forEach(ev => map.getContainer().addEventListener(ev, () => { userMovedMap = true; }, { passive: true }));
     new ResizeObserver(() => { map.invalidateSize(); if (!userMovedMap) applyStartView(); }).observe(map.getContainer());
@@ -1055,9 +1081,16 @@
       return liste.map(m => {
         const name = S26Style.markerName(m);
         const o = Object.assign({}, m, { title: snap ? name : S26Account.title(m.id, name) });
-        return (!m.wp && typeof m.x === 'number' && typeof m.y === 'number')
-          ? Object.assign(o, { coordX: Math.floor(meta.x0 + m.x), coordZ: Math.floor(meta.z0 + (meta.height - m.y)), coordY: undefined })
-          : o;
+        if (!m.wp && typeof m.x === 'number' && typeof m.y === 'number') {
+          Object.assign(o, { coordX: Math.floor(meta.x0 + m.x), coordZ: Math.floor(meta.z0 + (meta.height - m.y)), coordY: undefined });
+        }
+        // Von Mitgliedern verschobene Marker (account.js): Blockkoordinaten der Oberwelt
+        const p = !snap && typeof S26Account.pos === 'function' ? S26Account.pos(m.id) : null;
+        if (p) {
+          const f = m.wp && inNether ? 8 : 1;
+          Object.assign(o, { x: p.x - meta.x0, y: meta.height - (p.z - meta.z0), coordX: Math.floor(p.x / f), coordZ: Math.floor(p.z / f), coordY: undefined });
+        }
+        return o;
       });
     }
 
@@ -1818,6 +1851,7 @@
         return true;
       },
       andereSchliessen: () => { setMembers(false); closeCtx(); },
+      allesZeigen,
       neuZeigen: () => applyMap(false),
       // Die Wegpunkte haben sich geaendert: Marker neu, ein offener bleibt offen
       markerNeu: () => {

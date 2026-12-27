@@ -24,8 +24,23 @@
     '<div class="topbar-inner">' +
       '<a class="brand" href="' + abs('index.html') + '"><img src="' + abs('assets/favicon.svg') + '" alt="" /> ' + String(window.S26_INSTALLATION?.name || 'Karte').replace(/[&<>"]/g, '') + '</a>' +
       '<nav id="topnav" class="topnav" aria-label="Hauptnavigation"></nav>' +
+      '<button type="button" id="topKonto" class="top-konto" aria-label="Konto" aria-haspopup="dialog" aria-expanded="false"></button>' +
     '</div>';
   document.body.insertBefore(header, document.body.firstChild);
+  // Konto oben rechts: Anmelden, Profil und Statistik (konto.js). Was die Seite noch nicht selbst laedt, kommt hier dazu.
+  const kontoDa = () => window.S26Konto.knopf(document.getElementById('topKonto'));
+  if (window.S26Konto) kontoDa();
+  else {
+    addEventListener('s26kontobereit', kontoDa, { once: true });
+    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js'];
+    for (const pfad of fehlt.filter(Boolean)) {
+      const s = document.createElement('script');
+      s.src = abs(pfad);
+      s.async = false;   // in dieser Reihenfolge ausfuehren
+      document.head.appendChild(s);
+    }
+  }
+
   // Beginnt die Seite mit einem (fast) bildschirmfuellenden Bild, liegt die Leiste darueber, sonst bekommt die Seite oben Platz.
   function startsWithHero() {
     const skip = new Set(['SCRIPT', 'STYLE', 'LINK', 'HEADER', 'NAV']);

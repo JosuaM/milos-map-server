@@ -196,11 +196,65 @@
     zusage().then((z) => fenster()?.S26Bloecke?.zusehenAusweis(z)).catch(() => {});
   }
 
+  // Die eingebettete Karte bringt in der Verwaltung noch den eckigen Stil mit (karte/verwaltung.css). Darueber liegt hier das
+  // helle Glas von karte.example.org, dazu dieselben Strich-Symbole auf den Knoepfen fuer Marker, Bereiche und Zoom.
+  const GLAS = `
+    html.verwaltung { --v-glas: rgba(46,54,70,.56); --v-rand: rgba(255,255,255,.16); }
+    html.verwaltung body, html.verwaltung button, html.verwaltung input, html.verwaltung select, html.verwaltung textarea { font-family: "Roboto", system-ui, sans-serif !important; }
+    html.verwaltung :is(#kr-leiste, #kr-feld, #members-box, #ctx-menu, .zn-leiste, .wp-menue, .wp-meldung, #hoehle, .tz-zeichen, .s26-tl, #rename-panel, .dock-menu, #coords) {
+      background: var(--v-glas) !important; border: 1px solid var(--v-rand) !important; border-radius: 16px !important;
+      box-shadow: 0 12px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18) !important; backdrop-filter: blur(20px) saturate(165%) brightness(1.18) !important;
+    }
+    html.verwaltung :is(#kr-leiste, #coords, .zn-leiste, .s26-tl) { border-radius: 999px !important; }
+    html.verwaltung :is(.kr-reiter, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button) {
+      background: transparent !important; border: 1px solid transparent !important; border-radius: 999px !important;
+    }
+    html.verwaltung :is(.kr-reiter, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button):hover { background: rgba(255,255,255,.1) !important; border-color: transparent !important; }
+    html.verwaltung :is(.kr-reiter.an, .zn-taste.an, .au-karte.an, .po-karte.an, .zn-fertig, .wp-haupt, .au-haupt, .po-haupt) { background: rgba(255,255,255,.18) !important; border-color: var(--v-rand) !important; }
+    html.verwaltung :is(.wp-set, .au-zeile, .po-nachricht, .vl-stueck, .su-spieler, .mem-item) { background: rgba(255,255,255,.07) !important; border: 0 !important; border-radius: 12px !important; }
+    html.verwaltung :is(input, select, textarea):not([type="range"]):not([type="checkbox"]):not([type="color"]) { background: rgba(255,255,255,.11) !important; border: 1px solid var(--v-rand) !important; border-radius: 999px !important; }
+    html.verwaltung textarea { border-radius: 12px !important; }
+    html.verwaltung :is(#dock, #layer-toggle) :is(.dock-btn, .layer-btn), html.verwaltung .leaflet-control-zoom a {
+      width: 40px !important; height: 40px !important; border-radius: 50% !important; border: 1px solid var(--v-rand) !important; background: var(--v-glas) !important;
+      -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18); color: #fff !important;
+    }
+    html.verwaltung .leaflet-bar { border: 0 !important; }
+    /* Eckfeld der Karte (Anmelden, Bereiche): in der Verwaltung ist man schon angemeldet */
+    html.verwaltung #kr-eck { display: none !important; }
+    /* Schilder der Bereiche wie auf der oeffentlichen Karte */
+    html.verwaltung :is(.area-card, .area-title, .area-description):not(#_#_) { font-family: "Monocraft", "Lucida Console", Consolas, monospace !important; }
+    html.verwaltung #coords .vw-text { font-family: "Roboto Mono", ui-monospace, Consolas, monospace; font-weight: 500; }
+    html.seite-offen :is(#coords, #layer-toggle, #kr-feld, .leaflet-right) { margin-right: 378px; }
+    html.verwaltung .s26-tl { margin-bottom: 80px; }
+    @media (max-width: 1100px) { html.verwaltung #dock { margin-bottom: 80px; } }
+    @media (max-width: 760px) { html.seite-offen :is(#coords, #layer-toggle, #kr-feld, .leaflet-right) { margin-right: 0; } }
+  `;
+  const strich = (innen) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${innen}</svg>`;
+  const SYMBOLE = {
+    "#icon-markers": '<path d="M12 21s-6.5-5.4-6.5-10a6.5 6.5 0 0 1 13 0c0 4.6-6.5 10-6.5 10z"/><circle cx="12" cy="10.5" r="2.3"/>',
+    "#icon-areas": '<path d="M12 3l7 3.5v5c0 4.4-3 7.6-7 9.5-4-1.9-7-5.1-7-9.5v-5z"/>',
+  };
+  function karteKleiden(w) {
+    const stil = w.document.createElement("style");
+    stil.textContent = GLAS;
+    w.document.head.append(stil);
+    for (const [wo, innen] of Object.entries(SYMBOLE)) {
+      const ziel = w.document.querySelector(wo);
+      if (ziel) ziel.innerHTML = strich(innen);
+    }
+  }
+  function seiteMelden() {
+    try { fenster().document.documentElement.classList.toggle("seite-offen", !!aktiverReiter); } catch (e) {}
+  }
+
   el("webkarte").addEventListener("load", () => {
     zeichnenEnde();
     flaechen = null;
     const w = fenster();
     if (!w?.S26Rahmen) return;
+    karteKleiden(w);
+    seiteMelden();
     if (installation?.nurAngemeldet) ausweisGeben();
     flaechen = w.S26Rahmen.ebene({ id: "verwaltung", zeichne: malen });
     // Oeffnet die Karte ihr eigenes Feld (Wegpunkte, Aufgaben ...), macht die Verwaltung Platz.
@@ -713,6 +767,7 @@
   function reiterOeffnen(name) {
     aktiverReiter = name;
     el("seite").hidden = !name;
+    seiteMelden();
     for (const c of el("leiste").children) {
       c.classList.toggle("an", c.dataset.tab === name);
       c.setAttribute("aria-pressed", String(c.dataset.tab === name));
@@ -724,13 +779,9 @@
     zeichnenEnde();
     if (name !== "neues") zeiger = null;
     neuMalen();
-    if (name !== "zugang") {
-      el("schluesselKasten").hidden = true;
-      el("schluesselZeile").value = "";
-    }
     if (!offen) return;
     if (name === "gebiete") zonenLaden();
-    if (name === "zugang") webleserLaden();
+    if (name === "zugang") { webleserLaden(); schluesselLaden(); }
     if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();
     if (name === "protokoll") protokollZeigen(protokollArt);
   }
@@ -750,14 +801,14 @@
     liste.replaceChildren();
     for (const w of offene) {
       const abgelehnt = w.status === "abgelehnt", name = w.name || w.discord;
-      liste.append(gebietZeile(name, wann(w.letzt), abgelehnt ? "Abgelehnt" : "Liest mit, noch keinem Spieler zugeordnet",
+      liste.append(gebietZeile(name, wann(w.letzt), abgelehnt ? "Abgelehnt" : "Noch keinem Mitglied zugeordnet",
         knopf("Zuordnen", "", () => mitgliedFragen({ discord: w.discord, discordName: w.name })),
         knopf(abgelehnt ? "Doch nicht ablehnen" : "Ablehnen", "", async () => {
           await tue({ was: "webleser_ablehnen", discord: w.discord, an: !abgelehnt });
           webleserLaden();
         })));
     }
-    if (!offene.length) liste.append(neu("div", "nichts", "Niemand wartet."));
+    if (!offene.length) liste.append(neu("div", "nichts", "Niemand wartet auf Zuordnung."));
   }
 
   // ---------- Protokoll: Rechte, Team-Einsichten, Fehlerberichte ----------
@@ -785,12 +836,20 @@
     return z;
   }
 
+  // Was in welchem Teil steht und wie er leer heisst
+  const PROTOKOLL = {
+    rechte: ["Änderungen an Rechten und Zugang: Team, Besitzer, Mitglieder, Helfer, Sperren, Zonen, Welten und Schlüssel. Marker, Orte und Galerie stehen nicht darin.", "Noch keine Änderung an Rechten protokolliert."],
+    einsichten: ["Wer aus dem Team den Verlauf oder die Nachrichten eines Spielers angesehen hat.", "Noch niemand hat bei anderen nachgesehen."],
+    berichte: ["Fehlerberichte, die Spieler selbst aus der Mod abschicken.", "Noch keine Fehlerberichte."],
+  };
+
   async function protokollZeigen(art) {
     if (!art) art = darfBesitzer() ? "rechte" : "berichte";
     if (art !== "berichte" && !darfBesitzer()) art = "berichte";
     protokollArt = art;
     const lauf = ++protokollLauf, liste = el("protokollListe");
     for (const b of el("protokollArten").children) b.classList.toggle("an", b.dataset.art === art);
+    el("protokollText").textContent = PROTOKOLL[art][0] + (darfBesitzer() ? "" : " Rechte und Einsichten sehen nur Besitzer und Admins.");
     liste.replaceChildren(neu("div", "nichts", "Lade …"));
     let zeilen = [];
     try {
@@ -831,17 +890,48 @@
     }
     if (lauf !== protokollLauf) return;
     liste.replaceChildren(...zeilen);
-    if (!zeilen.length) liste.append(neu("div", "nichts", "Noch nichts."));
+    if (!zeilen.length) liste.append(neu("div", "nichts", PROTOKOLL[art][1]));
   }
   for (const b of el("protokollArten").children) b.addEventListener("click", () => protokollZeigen(b.dataset.art));
 
+  // Der eine Zugangsschluessel. Der Kartenserver merkt sich nur seinen Abdruck und kann ihn nicht wieder nennen. Fuer die
+  // Hauptkarte hat ihn der Anmelde-Server (Secret MOD_ZEILE, dieselbe Quelle wie die Mod-Seite) und gibt ihn Mitgliedern.
+  let frischeZeile = "";   // gerade erzeugt: gilt sicher, der Anmelde-Server kennt ihn noch nicht
+  async function schluesselLaden() {
+    const feld = el("schluesselZeile"), text = el("schluesselText");
+    const zeigen = (zeile, hinweis, warnung) => {
+      feld.value = zeile;
+      el("schluesselKasten").hidden = !zeile;
+      text.textContent = hinweis;
+      text.classList.toggle("warnung", !!warnung);
+      el("schluesselKopieren").textContent = "Kopieren";
+    };
+    if (frischeZeile) return zeigen(frischeZeile, "Neu erzeugt. Jetzt kopieren und weitergeben: Später lässt er sich hier nicht mehr anzeigen. Damit die Mod-Seite ihn zeigt, muss er beim Anmelde-Server hinterlegt werden (MOD_ZEILE).", true);
+    if (installation || karte !== "s26") return zeigen("", "Den Schlüssel dieser Karte kann der Server nur beim Erzeugen nennen.");
+    zeigen("", "Lade …");
+    if (konto.loggedIn && !konto.me) await konto.refresh();
+    if (!konto.me) return zeigen("", "Zum Anzeigen und Kopieren mit Discord anmelden (oben abmelden, dann „Mit Discord anmelden“).");
+    let zeile = "";
+    try {
+      zeile = (await konto.api("/mod-zeile")).zeile || "";
+    } catch (e) {
+      return zeigen("", e.message || "Der Anmelde-Server ist gerade nicht erreichbar.");
+    }
+    // Wurde seither ein neuer erzeugt, kann der hinterlegte veraltet sein (das Protokoll sehen nur Besitzer und Admins).
+    let erneuert = 0;
+    if (darfBesitzer()) {
+      try { erneuert = ((await frage({ was: "audit" })).audit || []).find((e) => e.was === "verwaltung.schluessel")?.zeit || 0; } catch (e) {}
+    }
+    if (erneuert) return zeigen(zeile, `Achtung: Am ${genauZeit(erneuert)} wurde ein neuer Schlüssel erzeugt. Dieser gilt nur, wenn er danach beim Anmelde-Server hinterlegt wurde.`, true);
+    zeigen(zeile, "Derselbe wie auf der Mod-Seite.");
+  }
+
   el("schluesselNeu").addEventListener("click", async () => {
-    if (!(await ja("Neuen Verbindungsschlüssel erzeugen?", "Die alte Zeile geht sofort nicht mehr. Jeder Spieler braucht dann die neue.", "Erzeugen"))) return;
+    if (!(await ja("Neuen Zugangsschlüssel erzeugen?", "Der alte geht sofort nicht mehr. Wer ihn benutzt, braucht den neuen.", "Erzeugen"))) return;
     const a = await tue({ was: "schluessel" });
     if (!a || !a.zeile) return;
-    el("schluesselZeile").value = a.zeile;
-    el("schluesselKopieren").textContent = "Kopieren";
-    el("schluesselKasten").hidden = false;
+    frischeZeile = a.zeile;
+    schluesselLaden();
   });
   el("schluesselKopieren").addEventListener("click", async () => {
     const feld = el("schluesselZeile");
@@ -849,7 +939,6 @@
       await navigator.clipboard.writeText(feld.value);
       el("schluesselKopieren").textContent = "Kopiert";
     } catch (e) {
-      feld.type = "text";
       feld.select();
       el("schluesselKopieren").textContent = "Jetzt Strg+C drücken";
     }
@@ -942,7 +1031,7 @@
   });
 
   // ---------- Auf der Webkarte: Rechtecke, Zeiger, Kachelalter ----------
-  const FARBE = { loesch: "#ef6b6b", sperre: "#f0c14b", oeffentlich: "#5ad18a", bild: "#ffffff" };
+  const FARBE = { loesch: "#d96c75", sperre: "#f4c95d", oeffentlich: "#6fb1ff", bild: "#ffffff" };
   let alterAn = false, alterDaten = null;
   const ALTER = [[24, "#5ad18a", "heute"], [7 * 24, "#f0c14b", "diese Woche"], [30 * 24, "#f08a3c", "diesen Monat"], [Infinity, "#ef6b6b", "älter"]];
   for (const [, farbe, text] of ALTER) {
@@ -964,10 +1053,23 @@
       else for (const b of alterDaten.bilder) L.imageOverlay(b.url, ecken(app, b), { opacity: 0.6, className: "alter", interactive: false }).addTo(gruppe);
     }
     if (aktiverReiter === "gebiete") {
-      const male = (g, farbe, fuellung) => L.rectangle(ecken(app, g), { color: farbe, weight: 2, fillOpacity: fuellung, interactive: false }).addTo(gruppe);
-      for (const w of stand.welten || []) for (const g of w.gebiete) if (serverDim(w, g.dim) === dim) male(g, FARBE.oeffentlich, 0);
-      for (const z of zonen) if (z.daten.aktiv && zoneDim(z) === dim) male(z.daten, FARBE.sperre, 0.2);
-      for (const g of stand.gebiete) if (g.dim === dim) male(g, FARBE.loesch, 0.25);
+      // Gezeichnet wie die Bereiche der Karte: durchscheinender Saum, Strich-Punkt-Linie, Namensschild in der Mitte (mapstyle.js)
+      const S = fenster().S26Style;
+      // Öffentliche Gebiete beschriftet die Karte selbst: kein zweites Schild darüber
+      const schonDa = new Set([...fenster().document.querySelectorAll(".area-icon:not(.vw) .area-title")].map((e) => e.textContent));
+      const male = (g, farbe, name) => {
+        const [sw, no] = ecken(app, g).map((p) => L.latLng(p));
+        const punkte = [[sw.lat, sw.lng], [sw.lat, no.lng], [no.lat, no.lng], [no.lat, sw.lng]];
+        const rand = S.areaBorder(farbe);
+        for (const o of [rand.halo, rand.line]) L.polygon(punkte, o).addTo(gruppe);
+        if (farbe === FARBE.oeffentlich && schonDa.has(name)) return;
+        const schild = S.areaLabelIcon({ name, color: farbe });
+        schild.options.className += " vw";
+        L.marker(S.polygonCenter(punkte), { icon: schild, interactive: false, keyboard: false, zIndexOffset: -500 }).addTo(gruppe);
+      };
+      for (const w of stand.welten || []) w.gebiete.forEach((g, j) => { if (serverDim(w, g.dim) === dim) male(g, FARBE.oeffentlich, g.name || "Gebiet " + (j + 1)); });
+      for (const z of zonen) if (z.daten.aktiv && zoneDim(z) === dim) male(z.daten, FARBE.sperre, z.daten.name || "Sperrzone");
+      for (const g of stand.gebiete) if (g.dim === dim) male(g, FARBE.loesch, g.name || "Gebiet " + g.id);
     }
     if (zeiger && zeiger.dim === dim) L.circleMarker(app.latlng(zeiger.x + 0.5, zeiger.z + 0.5), { radius: 16, color: FARBE.sperre, weight: 2, fill: false, interactive: false }).addTo(gruppe);
   }

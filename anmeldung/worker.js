@@ -10,6 +10,8 @@
 //            TICKET_KARTEN (Vorgabe "s26"), AUFGABEN_UMGEZOGEN="1" (Aufgaben sind im Kartenserver: hier nur noch lesen)
 //            WEITERE_SEITEN (weitere Adressen der Webseite, mit Komma getrennt; sonst keine)
 // Speicher:  KV-Namensraum mit der Bindung NAMES (Namen, Plaene, Aufgaben, Bilder, Bearbeiter-Liste)
+import { summen } from "./werte.js";
+
 const MARKER_FILES = [["markers.js"]];
 const SESSION_DAYS = 30;
 const TICKET_MS = 15 * 60000;      // laenger nimmt der Kartenserver keines an
@@ -18,6 +20,11 @@ const GEHEIM_MIN = 32;             // kuerzer (oder nicht gesetzt) zaehlt SESSIO
 const STAB_MS = 12 * 36e5;         // so lange gilt die beim Anmelden gesehene Discord-Rolle, danach neu anmelden
 // Die Rollen der Insel (dieselben wie in s26map/members_sync.py), hoechste zuerst.
 const STAB_INSEL = "";
+const ROLLE_MITGLIED = "";
+const ROLLE_DEV = "";
+// Die CastCrafter-Statistik ist oeffentlich. Geholt wird nur fuer die Person, die ihr eigenes Konto ansieht, und selten.
+const CASTCRAFTER = "";
+const CC_MERKEN_S = 1800;
 // Die Verwaltung am eigenen Rechner (admin.bat) darf sich auch anmelden.
 const LOKAL = ["http://localhost:8124", "http://127.0.0.1:8124"];
 const enc = new TextEncoder();
@@ -70,7 +77,8 @@ async function rights(env, id) {
   const mc = !mem || nomc || mem.nomc ? "" : String((readVar(mapFile, "S26_MEMBER_MAP") || {})[id] || mem.mc || "").trim();
   const markers = await allMarkers(env);
   const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => u.trim().toLowerCase() === mc.toLowerCase()));
-  return { member: !!mem, mc, all: !!mem && (mem.group === "admin" || mem.group === "mod"), markers, own: own.map((m) => m.id) };
+  const uuid = mem?.uuid && String(mem.mc || "").toLowerCase() === mc.toLowerCase() ? mem.uuid : "";
+  return { member: !!mem, mc, uuid, all: !!mem && (mem.group === "admin" || mem.group === "mod"), markers, own: own.map((m) => m.id), eigene: own };
 }
 
 // derselbe Anzeigename wie auf der Karte (mapstyle.js): Titel, sonst "<Name>'s Insel"
@@ -90,7 +98,7 @@ function seiten(env) {
   return [haupt.origin, ...String(weitere).split(",").map((s) => s.trim()).filter(Boolean).map((s) => new URL(s).origin), ...(insel ? LOKAL : [])];
 }
 // Wohin zurueck auf dieser Adresse: eine Seite neben map.html ("dorf.html") oder der Rahmen ("/s26", "/map/").
-const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:[a-z0-9][a-z0-9-]{0,30}\/?)?)$/;
+const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:(?:seiten|stats|mod)\/(?:[\w-][\w.-]{0,40})?|[a-z0-9][a-z0-9-]{0,30}\/?|index\.html)?)$/;
 function rueckweg(env, seite, back) {
   const basis = new URL(env.SITE_URL);
   const ziel = new URL(seiten(env).includes(seite) ? seite + basis.pathname : basis);
@@ -204,6 +212,66 @@ function stabAus(env, rollen) {
     if (/^(admin|mod|support)$/.test(name) && meine.has(id)) return name;
   }
   return "";
+}
+
+// Die Rollen, die auf dem Konto angezeigt werden. Discord nennt beim Anmelden nur Nummern: weitere Namen kommen aus
+// INSEL_ROLLEN ("Neuling=<Rollen-ID>,Verbündeter=<ID>").
+function rollenNamen(env, rollen, member) {
+  const meine = new Set(rollen || []), namen = [];
+  const stab = stabAus(env, rollen);
+  if (stab) namen.push({ admin: "Admin", mod: "Mod", support: "Supporter" }[stab]);
+  if (meine.has(ROLLE_DEV)) namen.push("Dev");
+  if (member || meine.has(ROLLE_MITGLIED)) namen.push("Mitglied");
+  for (const teil of String(env.INSEL_ROLLEN || "").split(",")) {
+    const [name, id] = teil.split("=").map((x) => String(x || "").trim());
+    if (name && meine.has(id)) namen.push(name);
+  }
+  return namen;
+}
+// Nur diese Rollen merkt sich die Sitzung.
+const gemerkteRollen = (env, rollen) => {
+  const wichtig = new Set([ROLLE_MITGLIED, ROLLE_DEV, ...String(env.STAB_ROLLEN || STAB_INSEL).split(","), ...String(env.INSEL_ROLLEN || "").split(",")].map((t) => String(t).split("=").pop().trim()));
+  return (rollen || []).filter((r) => wichtig.has(r));
+};
+
+async function ccFrage(weg, eingabe) {
+  const url = `${CASTCRAFTER}/api/trpc/${weg}?input=${encodeURIComponent(JSON.stringify({ json: eingabe }))}`;
+  const r = await fetch(url, { headers: { Accept: "application/json", "User-Agent": "insel-konto (Cache, selten)" }, signal: AbortSignal.timeout(10000) });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Fail(502, "Die CastCrafter-Statistik antwortet gerade nicht.");
+  return (await r.json())?.result?.data?.json ?? null;
+}
+
+const groesste = (o) => Object.entries(o || {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => [id.replace(/^minecraft:/, ""), n]);
+
+// Die Spielerstatistik von CastCrafter, grob zusammengefasst und eine halbe Stunde gemerkt.
+async function castcrafter(uuid) {
+  const merk = globalThis.caches?.default, schluessel = new Request("https://cc.merker.invalid/" + uuid);
+  const alt = merk && (await merk.match(schluessel));
+  if (alt) return alt.json();
+  const [info, gesehen, hoch] = await Promise.all(["players.info", "players.lastSeen", "players.highlights"].map((w) => ccFrage(w, { uuid })));
+  const link = `${CASTCRAFTER}/statistics/player/${uuid}`;
+  let aus = { bekannt: false, link };
+  if (info || gesehen) {
+    const server = (info?.servers || []).find((s) => s?.name === "survival") || (info?.servers || [])[0];
+    aus = {
+      bekannt: true, link,
+      name: info?.name || "",
+      server: server?.label || "",
+      clan: info?.clan ? { name: info.clan.name, tag: info.clan.tag } : null,
+      seit: hoch?.firstSeen || null,
+      zuletzt: gesehen?.lastSeen || null,
+      online: !!gesehen?.online,
+      abgemeldet: !!gesehen?.optedOut,
+    };
+    // Wer dort seine Statistik abbestellt hat, dessen Zahlen holt auch diese Seite nicht.
+    if (!aus.abgemeldet) {
+      const stats = (await ccFrage("players.statistics", { uuid, serverName: "survival" }))?.statistics?.stats;
+      if (stats) Object.assign(aus, { werte: summen(stats), top: { abgebaut: groesste(stats["minecraft:mined"]), erlegt: groesste(stats["minecraft:killed"]) }, skills: stats["surf:skills"] || {} });
+    }
+  }
+  if (merk) await merk.put(schluessel, new Response(JSON.stringify(aus), { headers: { "Cache-Control": "max-age=" + CC_MERKEN_S } }));
+  return aus;
 }
 
 // Rolle: owner (OWNER_IDS, Discord-Admin), editor (vom Besitzer freigeschaltet, Mod, Supporter) oder "" (nur ansehen)
@@ -331,8 +399,14 @@ export default {
         // Ist er auf dem Discord-Server? Nur dann antwortet Discord mit 200. Gemerkt wird nur der Zeitpunkt, nicht der Zugang.
         const dort = env.DISCORD_GUILD_ID ? await fetch(`https://discord.com/api/users/@me/guilds/${encodeURIComponent(env.DISCORD_GUILD_ID)}/member`, zugang) : null;
         const aufDemServer = !!dort?.ok;
-        const stab = aufDemServer ? stabAus(env, (await dort.json().catch(() => ({}))).roles) : "";
-        const token = await sign({ id: user.id, name: user.global_name || user.username, exp: Date.now() + SESSION_DAYS * 864e5, ...(aufDemServer ? { gilde: Date.now() } : {}), ...(stab ? { stab, stabAt: Date.now() } : {}) }, env.SESSION_SECRET);
+        const person = aufDemServer ? await dort.json().catch(() => ({})) : {};
+        const stab = aufDemServer ? stabAus(env, person.roles) : "";
+        const profil = {
+          ...(user.username ? { u: String(user.username).slice(0, 40) } : {}),
+          ...(/^(a_)?[0-9a-f]{32}$/.test(user.avatar || "") ? { av: user.avatar } : {}),
+          ...(aufDemServer ? { nick: String(person.nick || "").slice(0, 40) || undefined, seit: person.joined_at || undefined, rollen: gemerkteRollen(env, person.roles) } : {}),
+        };
+        const token = await sign({ id: user.id, name: user.global_name || user.username, ...profil, exp: Date.now() + SESSION_DAYS * 864e5, ...(aufDemServer ? { gilde: Date.now() } : {}), ...(stab ? { stab, stabAt: Date.now() } : {}) }, env.SESSION_SECRET);
         const h = new Headers({ Location: rueckweg(env, cookie(request, "seite"), cookie(request, "back")) + "#login=" + token });
         h.append("Set-Cookie", "state=; Path=/; HttpOnly; Secure; Max-Age=0");
         h.append("Set-Cookie", "back=; Path=/; HttpOnly; Secure; Max-Age=0");
@@ -343,7 +417,13 @@ export default {
       const names = async () => (await env.NAMES.get("names", "json")) || {};
       if (url.pathname === "/names" && request.method === "GET") {
         const all = await names();
-        return json(Object.fromEntries(Object.entries(all).map(([id, n]) => [id, { name: n.name, orig: n.orig }])));
+        // Eine verschobene Lage gilt nur, solange der Marker in der Verwaltung noch an seiner alten Stelle steht.
+        const verschoben = Object.values(all).some((n) => n.pos) ? new Map((await allMarkers(env)).map((m) => [m.id, m])) : null;
+        return json(Object.fromEntries(Object.entries(all).map(([id, n]) => {
+          const m = verschoben?.get(id);
+          const pos = n.pos && m && m.coordX === n.pos.ox && m.coordZ === n.pos.oz ? { x: n.pos.x, z: n.pos.z } : null;
+          return [id, { ...(n.name ? { name: n.name, orig: n.orig } : {}), ...(pos || {}) }];
+        })));
       }
 
       // Plan + Aufgaben ansehen: fuer alle offen
@@ -365,7 +445,31 @@ export default {
 
       if (url.pathname === "/me") {
         const r = await rights(env, session.id);
-        return json({ id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: stabVon(session), member: r.member, mc: r.mc, all: r.all, markers: r.own });
+        const all = await names();
+        return json({
+          id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: stabVon(session), member: r.member, mc: r.mc, all: r.all, markers: r.own,
+          uuid: r.uuid,
+          discord: { name: session.nick || session.name, benutzer: session.u || "", bild: session.av ? `https://cdn.discordapp.com/avatars/${session.id}/${session.av}.png?size=64` : "", seit: session.seit || null, dabei: !!session.gilde },
+          rollen: rollenNamen(env, session.rollen, r.member),
+          eigene: r.eigene.map((m) => {
+            const n = all[m.id], pos = n?.pos && n.pos.ox === m.coordX && n.pos.oz === m.coordZ ? n.pos : null;
+            return { id: m.id, titel: n?.name && n.orig === shownName(m) ? n.name : shownName(m), x: pos ? pos.x : m.coordX, z: pos ? pos.z : m.coordZ };
+          }),
+        });
+      }
+
+      // Die eigene CastCrafter-Statistik: nur fuer den Minecraft-Namen, der zu diesem Discord-Konto eingetragen ist.
+      if (url.pathname === "/castcrafter" && request.method === "GET") {
+        const r = await rights(env, session.id);
+        if (!r.uuid) return json({ error: "Zu deinem Konto ist noch kein Minecraft-Name eingetragen." }, 404);
+        return json(await castcrafter(r.uuid));
+      }
+
+      // Die Verbindungszeile der Karten-Mod: nur fuer eingetragene Mitglieder, nie im Quelltext der Webseite.
+      if (url.pathname === "/mod-zeile" && request.method === "GET") {
+        if (!(await rights(env, session.id)).member) return json({ error: "Den Schlüssel sehen nur eingetragene Mitglieder der Insel." }, 403);
+        if (!env.MOD_ZEILE) return json({ error: "Der Schlüssel ist noch nicht hinterlegt." }, 503);
+        return json({ zeile: env.MOD_ZEILE });
       }
 
       // Verwaltung (admin/): Stand der Datendateien und Speichern, nur mit Discord-Rolle Admin, Mod oder Supporter.
@@ -406,11 +510,22 @@ export default {
         if (!marker) return json({ error: "Diesen Marker gibt es nicht." }, 404);
         if (!r.all && !r.own.includes(marker.id)) return json({ error: "Das ist nicht dein Marker." }, 403);
         const body = await request.json().catch(() => ({}));
-        const name = String(body.name ?? "").replace(/[\u0000-\u001f\u007f​-‏‪-‮]/g, "").replace(/\s+/g, " ").trim();
-        if (name.length > 40) return json({ error: "Höchstens 40 Zeichen." }, 400);
         const all = await names();
-        if (name) all[marker.id] = { name, orig: shownName(marker), by: session.id, at: new Date().toISOString() };
-        else delete all[marker.id];   // leer = wieder der urspruengliche Name
+        const eintrag = { ...all[marker.id] };
+        if ("name" in body) {
+          const name = String(body.name ?? "").replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, "").replace(/\s+/g, " ").trim();
+          if (name.length > 40) return json({ error: "Höchstens 40 Zeichen." }, 400);
+          if (name && name !== shownName(marker)) Object.assign(eintrag, { name, orig: shownName(marker) });
+          else { delete eintrag.name; delete eintrag.orig; }   // leer = wieder der urspruengliche Name
+        }
+        if ("x" in body || "z" in body) {
+          const x = Math.round(Number(body.x)), z = Math.round(Number(body.z));
+          if (!isNum(x, 30000000) || !isNum(z, 30000000) || body.x === "" || body.z === "") return json({ error: "Ungültige Position." }, 400);
+          if (x === marker.coordX && z === marker.coordZ) delete eintrag.pos;
+          else eintrag.pos = { x, z, ox: marker.coordX, oz: marker.coordZ };
+        }
+        if (eintrag.name || eintrag.pos) all[marker.id] = { ...eintrag, by: session.id, at: new Date().toISOString() };
+        else delete all[marker.id];
         await env.NAMES.put("names", JSON.stringify(all));
         return json({ ok: true });
       }

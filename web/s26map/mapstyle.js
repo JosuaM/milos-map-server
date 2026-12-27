@@ -107,10 +107,18 @@
     </svg>`;
   }
 
-  // Kopf-Marker: Minecraft-Kopf des (ersten) Spielers mit Pfeil darunter, ohne Rand und ohne Schatten
-  const HEAD = 39, ARROW = 9, ICON_SIZE = 40;
-  function headUrl(name) {
-    return "https://minotar.net/helm/" + encodeURIComponent(name) + "/64.png";
+  // Wegpunkt-Zeichen wie auf der grossen Karte der Mod Milo's Map (waypoints/Waypoints.java, draw): ein Quadrat von 6 x 6
+  // Spielpixeln mit 1 Pixel dunklem Rand, beim Ueberfahren weiss, Name darunter. Hier ist ein Spielpixel 3 Bildschirmpixel.
+  // Farbe wie dort (waypoints/Colors.java): die naechste der 16 Minecraft-Farben, ohne Angabe Gelb.
+  const ARROW = 9, ICON_SIZE = 40, MARKE = 24;
+  const MC_FARBEN = ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#ffaa00", "#aaaaaa",
+    "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"];
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  function wegpunktFarbe(m) {
+    if (!/^#[0-9a-f]{6}$/i.test(m.color || "")) return MC_FARBEN[14];
+    const gesucht = rgb(m.color);
+    const weit = (hex) => rgb(hex).reduce((summe, v, i) => summe + (gesucht[i] - v) ** 2, 0);
+    return MC_FARBEN.reduce((beste, hex) => (weit(hex) < weit(beste) ? hex : beste), MC_FARBEN[14]);
   }
   function arrowSvg(color) {
     return `<svg viewBox="0 0 13 6" width="15" height="${ARROW}" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
@@ -118,24 +126,12 @@
     </svg>`;
   }
 
-  // Kopf nicht ladbar (kein Netz, Name unbekannt): zurueck auf den Wimpel mit Buchstaben
-  function headFail(img) {
-    const lm = img.closest(".label-marker"), dot = img.closest(".label-marker-dot");
-    if (!lm || !dot) return;
-    const tip = lm.querySelector(".pin-tip");
-    lm.classList.remove("head");
-    lm.style.height = H + "px";
-    lm.style.setProperty("--tip", TIP_H + "px");
-    dot.innerHTML = img.dataset.fb;
-    if (tip) tip.innerHTML = lm.dataset.tip || "";
-  }
-
   function fmtDate(d) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
     return m ? `${m[3]}.${m[2]}.${m[1]}` : String(d || "");
   }
 
-  // ---------- Symbole. Ein Marker mit Feld "icon" zeigt das Symbol statt Kopf/Buchstabe. ----------
+  // ---------- Symbole. Ein Marker mit Feld "icon" zeigt das Symbol statt des Wegpunkt-Zeichens. ----------
   // "img": Bild aus s26map/icons/ (aus den Minecraft-Originaltexturen gebaut), "rows": eigenes 16x16 Pixelbild
   const ICON_PAL = {
     k: "#16161c", w: "#ffffff", g: "#cfd5dd", G: "#8a919c", d: "#585e68", b: "#8a5527", B: "#b97a3a", y: "#f2cf55", Y: "#b98a22",
@@ -244,7 +240,7 @@
 
   // Marker-Icon: Wimpel; bei Hover klappt oben ein schwarzes Namensfeld auf, bei Klick waechst es nach oben
   // (Beschreibung, Koordinaten, Kopieren-Knopf). Die Spitze sitzt immer genau auf der Position.
-  // Kopf bevorzugt ueber die UUID (aus members_map.js, vom Admin ermittelt): zuverlaessiger als der Name
+  // Kopf (im Namensfeld) bevorzugt ueber die UUID (aus members_map.js, vom Admin ermittelt): zuverlaessiger als der Name
   const headKey = (u) => (window.S26_MEMBER_UUIDS || {})[String(u).toLowerCase()] || u;
   const LINK_ICON = '<svg class="pin-link" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14L21 3M21 3h-6M21 3v6M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg>';
 
@@ -259,7 +255,7 @@
     const photos = Array.isArray(m.photos) ? m.photos.filter(p => p && p.src) : [];
     const isPhoto = photos.length > 0;
     const icon = !isPhoto && ICONS[m.icon] ? m.icon : "";
-    const head = !isPhoto && !icon && markerUsers(m).length ? markerUsers(m)[0] : "";
+    const zeichen = !isPhoto && !icon;   // alles ohne Foto und Symbol: Wegpunkt-Zeichen wie in der Mod
     // Y (Hoehe) ist optional: neue Marker aus dem Admin haben nur X und Z
     const hasCoords = m.coordX != null && m.coordZ != null;
     const coordText = hasCoords ? [m.coordX, m.coordY, m.coordZ].filter(v => v != null).join(" ") : "";
@@ -279,22 +275,21 @@
       const p = photos[Math.floor(Math.random() * photos.length)];
       photoHtml = `<img class="pin-photo" src="${esc(fileUrl(p.src))}" alt="" decoding="async"><div class="pin-photo-date">${esc(fmtDate(p.date))}${photos.length > 1 ? " · " + photos.length + " Fotos" : ""}</div>`;
     }
-    const flat = !!(head || icon);   // Kopf oder Symbol: ohne Wimpel, nur mit Pfeil darunter
+    const flat = !!icon;   // Symbol: ohne Wimpel, nur mit Pfeil darunter
     const iconSize = (icon && ICONS[icon].size) || ICON_SIZE;
-    const w = icon ? iconSize : W, h = head ? HEAD + ARROW : icon ? iconSize + ARROW : H;
-    const tipH = flat ? ARROW : TIP_H;
-    const full = head
-      ? `<img class="pin-skin" src="${esc(headUrl(headKey(head)))}" width="${HEAD}" height="${HEAD}" alt="" onerror="S26Style.headFail(this)" data-fb="${esc(pennantSvg(color, letterOf(m), W, H))}">${arrowSvg(color)}`
+    const w = zeichen ? MARKE : icon ? iconSize : W, h = zeichen ? MARKE : icon ? iconSize + ARROW : H;
+    const tipH = zeichen ? MARKE : flat ? ARROW : TIP_H;
+    const full = zeichen ? `<span class="wp-zeichen" style="background:${wegpunktFarbe(m)}"></span>`
       : icon ? iconSvg(icon, iconSize) + arrowSvg(color)
-      : isPhoto ? photoPennantSvg(color, W, H) : pennantSvg(color, letterOf(m), W, H);
+      : photoPennantSvg(color, W, H);
     // Beim Aufklappen steht bei genau einem Mitglied dessen Kopf direkt neben dem Namen
     const solo = !isPhoto && !opts.noDetails && users.length === 1;
-    const tip = flat ? arrowSvg(color) : tipSvg(color);
+    const tip = zeichen ? "" : flat ? arrowSvg(color) : tipSvg(color);
     return L.divIcon({
       className: "",
       iconSize: [w, h],
-      iconAnchor: [w / 2, h],
-      html: `<div data-tip="${esc(tipSvg(color))}" class="label-marker ${flat ? "head" : ""} ${isPhoto ? "photo" : ""} ${solo ? "solo" : ""} ${opts.extraClass || ""}" style="--mc:${color};--tip:${tipH}px;width:${w}px;height:${h}px">
+      iconAnchor: [w / 2, zeichen ? h / 2 : h],   // das Zeichen sitzt mit der Mitte auf der Stelle
+      html: `<div class="label-marker ${zeichen ? "wp" : flat ? "head" : ""} ${isPhoto ? "photo" : ""} ${solo ? "solo" : ""} ${opts.extraClass || ""}" style="--mc:${color};--tip:${tipH}px;width:${w}px;height:${h}px">
         <div class="label-marker-dot pin-full">${full}</div>
         <div class="pin-tip">${tip}</div>
         <div class="pin-box">
@@ -336,7 +331,6 @@
     .label-marker.head .pin-tip { left: 50%; transform: translateX(-50%); }
     .label-marker.head .label-marker-dot { width: 100%; }
     .label-marker.head .pin-full svg { margin: 0 auto; }
-    .pin-skin { display: block; image-rendering: pixelated; }
     .pin-icon { display: block; margin: 0 auto; }
     .pin-photo { display: block; margin: 8px auto 0; width: 240px; max-width: 100%; height: 160px; object-fit: cover; background: #222; }
     .pin-photo-date { margin-top: 6px; font-size: 15px; color: #ddd; text-shadow: 1px 1px 0 #333; }
@@ -390,6 +384,15 @@
     .area-label { position: absolute; transform: translate(-50%, -50%); cursor: default; transition: opacity .15s; }
     .area-label .area-card { opacity: .92; }
     .area-label:hover { opacity: .15; }
+    /* Wegpunkt-Zeichen (wie in der Mod): bleibt beim Ueberfahren stehen, Name darunter, nach Klick das Feld darueber */
+    .label-marker.wp { transform-origin: 50% 50%; }
+    .label-marker.wp .label-marker-dot { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; filter: none; }
+    .label-marker.wp.show .pin-full, .label-marker.wp.open .pin-full { display: flex; }
+    .label-marker.wp .pin-tip { display: none; }
+    .wp-zeichen { display: block; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid #101010; }
+    .label-marker.wp.show .wp-zeichen, .label-marker.wp.open .wp-zeichen { border-color: #fff; }
+    .label-marker.wp.show:not(.open) .pin-user { display: none; }
+    .label-marker.wp.show:not(.open) .pin-box { top: 22px; bottom: auto; min-width: 0; padding: 2px 6px 3px; border: 0; background: rgba(0,0,0,.69); animation: none; font-size: 15px; text-shadow: 2px 2px 0 #3a3a3a; }
     .pin-copy {
       margin: 8px 0 2px; padding: 4px 14px; cursor: pointer; color: #fff; font: inherit; font-size: 17px;
       text-shadow: 2px 2px 0 #3a3a3a; background: #6f6f6f; border: 2px solid #000;
@@ -402,5 +405,5 @@
   style.textContent = css;
   document.head.appendChild(style);
 
-  window.S26Style = { font: FONT, umlaut: UMLAUT, markerIcon, markerName, markerUsers, smoothArea, markerColor, legendMarkerSvg, legendAreaSvg, markerWidth: W, markerHeight: H, fmtDate, headFail, iconSvg, iconList, areaOutline, areaBorder, polygonCenter, areaCardHtml, areaLabelIcon };
+  window.S26Style = { font: FONT, umlaut: UMLAUT, markerIcon, markerName, markerUsers, smoothArea, markerColor, legendMarkerSvg, legendAreaSvg, markerWidth: W, markerHeight: H, fmtDate, iconSvg, iconList, areaOutline, areaBorder, polygonCenter, areaCardHtml, areaLabelIcon };
 })();

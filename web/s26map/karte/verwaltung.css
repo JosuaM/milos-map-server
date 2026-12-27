@@ -5,17 +5,17 @@ html.verwaltung body, html.verwaltung button, html.verwaltung input, html.verwal
 @font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("../../assets/fonts/InterTight.woff2") format("woff2"); }
 
 /* Kaesten */
-html.verwaltung :is(#kr-leiste, #kr-feld, #members-box, #ctx-menu, .zn-leiste, .wp-menue, .wp-meldung, #hoehle, .tz-zeichen, .s26-tl, #rename-panel, .dock-menu) {
+html.verwaltung :is(#kr-eck, #kr-feld, #members-box, #ctx-menu, .zn-leiste, .wp-menue, .wp-meldung, #hoehle, #hoehle-knopf, .tz-uhr, .s26-tl, #rename-panel, .dock-menu) {
   background: rgba(16,16,16,.96) !important; border: 1px solid #8a8a8a !important; border-radius: 0 !important;
   box-shadow: inset 0 0 0 1px #303030 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
 /* Knoepfe, Zeilen und Felder darin */
-html.verwaltung :is(.kr-reiter, .kr-knopf, .kr-zu, .kr-eintrag, .zn-taste, .wp-klein, .wp-ziel, .wp-set, .au-karte, .au-zeile, .au-klein, .po-karte, .po-klein, .po-nachricht, .vl-stueck, .vl-klein, .su-spieler, .mem-item, .mem-base, .mem-result, #account button, #ctx-menu button, .kr-schalter, .wp-marke, .su-clan) { border-radius: 0 !important; }
-html.verwaltung :is(.kr-reiter, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button) {
+html.verwaltung :is(.kr-taste, .kr-knopf, .kr-zu, .kr-eintrag, .zn-taste, .wp-klein, .wp-ziel, .wp-set, .au-karte, .au-zeile, .au-klein, .po-karte, .po-klein, .po-nachricht, .vl-stueck, .vl-klein, .su-spieler, .mem-item, .mem-base, .mem-result, #account button, #ctx-menu button, .kr-schalter, .wp-marke, .su-clan) { border-radius: 0 !important; }
+html.verwaltung :is(.kr-taste, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button) {
   background: #101010 !important; border: 1px solid #505050 !important; box-shadow: none !important;
 }
-html.verwaltung :is(.kr-reiter, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button):hover { background: #252525 !important; border-color: #a0a0a0 !important; }
-html.verwaltung :is(.kr-reiter.an, .zn-taste.an, .au-karte.an, .po-karte.an, .zn-fertig, .wp-haupt, .au-haupt, .po-haupt) { background: #203040 !important; border-color: #a0a0a0 !important; }
+html.verwaltung :is(.kr-taste, .kr-knopf, .kr-zu, .zn-taste, .au-karte, .po-karte, .wp-klein, .au-klein, .po-klein, .vl-klein, #ctx-menu button, #account button):hover { background: #252525 !important; border-color: #a0a0a0 !important; }
+html.verwaltung :is(.kr-taste.an, .zn-taste.an, .au-karte.an, .po-karte.an, .zn-fertig, .wp-haupt, .au-haupt, .po-haupt) { background: #203040 !important; border-color: #a0a0a0 !important; }
 html.verwaltung :is(.wp-rot, .au-rot, .po-rot, .vl-rot, .zn-rot)[data-sicher] { background: #7a2130 !important; }
 html.verwaltung :is(.wp-set, .au-zeile, .po-nachricht, .vl-stueck, .su-spieler, .mem-item) { background: #101010 !important; border: 1px solid #505050; }
 html.verwaltung :is(input, select, textarea):not([type="range"]):not([type="checkbox"]):not([type="color"]) { background: #000 !important; border: 1px solid #505050 !important; border-radius: 0 !important; }
@@ -28,9 +28,9 @@ html.verwaltung :is(#members-search, #account button) { border-radius: 0 !import
 html.verwaltung #coords { top: 8px; left: auto; right: 8px; transform: none; display: flex; align-items: center; gap: 8px; padding: 5px 8px; filter: none; pointer-events: auto; background: rgba(16,16,16,.96); border: 1px solid #8a8a8a; box-shadow: inset 0 0 0 1px #303030; }
 html.verwaltung #coords .vw-text { color: #fff; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; }
 html.verwaltung #members-btn { position: static; transform: none; order: 2; padding: 0; filter: none; }
-html.verwaltung #kr-leiste { top: 8px; left: 8px; transform: none; justify-content: flex-start; max-width: calc(100vw - 260px); }
-html.verwaltung #kr-feld { top: 52px; bottom: 8px; right: 8px; }
-html.verwaltung body.hat-reiter #ver-label, html.verwaltung #ver-label { top: 100px; }
+html.verwaltung #kr-eck { right: 8px; bottom: 8px; padding: 4px; }
+html.verwaltung #kr-feld { top: 92px; bottom: 60px; right: 8px; }
+html.verwaltung #ver-label { top: 100px; }
 html.verwaltung #ver-label .vw-text { color: #fff; font-size: 20px; font-weight: 700; }
 html.verwaltung :is(#dock, #layer-toggle) :is(.dock-btn, .layer-btn), html.verwaltung .leaflet-control-zoom a { width: 36px !important; height: 36px !important; padding: 0 !important; display: flex; align-items: center; justify-content: center; filter: none !important; background: rgba(16,16,16,.96) !important; border: 1px solid #505050 !important; }
 html.verwaltung :is(.dock-btn, .layer-btn, .leaflet-control-zoom a):hover { border-color: #a0a0a0 !important; opacity: 1 !important; }
@@ -39,12 +39,11 @@ html.verwaltung .map-item { font-size: 14px; font-weight: 600; color: #fff; }
 html.verwaltung .dock-menu { filter: none; padding: 4px; }
 @media (max-width: 700px) {
   html.verwaltung #coords { transform: none; top: 8px; }
-  html.verwaltung #kr-leiste { top: 52px; left: 8px; right: 8px; width: auto; max-width: none; justify-content: center; }
   html.verwaltung #kr-feld { top: 8px; }
 }
 /* Handy mit offenem Feld der Verwaltung: Vom Kartenausschnitt bleibt wenig, da nur Karte und Koordinaten. */
 @media (max-width: 700px) and (max-height: 420px) {
-  html.verwaltung :is(#dock, #layer-toggle, #kr-leiste, #hoehle, .tz-zeichen) { display: none !important; }
+  html.verwaltung :is(#dock, #layer-toggle, #kr-eck, #hoehle, #hoehle-knopf, .tz-uhr) { display: none !important; }
 }
 /* Schilder auf der Karte (Bereiche, Marker) ebenfalls glatt */
 html.verwaltung :is(.area-card, .area-title, .area-description, .pin-box, .pin-box *, #ctx-menu, #lb-cap) { font-family: "Inter Tight", "Segoe UI", system-ui, sans-serif !important; }

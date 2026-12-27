@@ -1,6 +1,8 @@
-// Tag/Nacht (server-karte/OBJEKTE.md, Typ "time"): oben links die Uhr der Oberwelt im Spiel. Ein Klick schaltet Tag/Nacht auf
-// der Karte an (nachts wird sie dunkler) oder aus (Uhr durchgestrichen). Ohne frische Meldung eines Spielers ist nichts zu
-// sehen, die Seite raet keine Uhrzeit.
+// Tag/Nacht (server-karte/OBJEKTE.md, Typ "time"): oben rechts wie in der Mod die Koordinaten (unter der Maus, sonst Mitte),
+// "Tag" oder "Nacht" und die Uhrzeit der Oberwelt im Spiel. Die Karte folgt der Spielzeit (nachts wird sie dunkler). Ein Klick
+// auf Tag/Nacht schaltet die Ansicht um und haelt sie fest; weicht sie von der echten Tageszeit ab, ist das Wort
+// durchgestrichen. Ein Klick auf die Uhrzeit haelt die Ansicht, wie sie ist (Uhrzeit durchgestrichen), noch einer folgt wieder.
+// Ohne frische Meldung eines Spielers stehen nur die Koordinaten da, die Seite raet keine Uhrzeit.
 (function () {
   const V = window.S26Verbindung, R = window.S26Rahmen;
   if (!V || !R) return;
@@ -8,14 +10,22 @@
 
   const TAG = 24000, FRISCH = 600000;   // wie der Server: aelter als zehn Minuten gilt nicht mehr
   const SPRUNG = 1000;                  // groessere Abweichung (Schlafen, Befehl) sofort uebernehmen statt nachziehen
-  const SCHLUESSEL = "s26_tagnacht";
-  const SONNE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffd54a" d="M8 8h8v8H8zM11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM3.5 5 5 3.5 7.8 6.3 6.3 7.8zM16.2 17.7l1.5-1.5 2.8 2.8-1.5 1.5zM17.7 7.8 16.2 6.3 19 3.5 20.5 5zM5 20.5 3.5 19l2.8-2.8 1.5 1.5z"/></svg>';
-  const MOND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#cfd8ff" d="M9 2h6v3h-3v3h-2v8h2v3h3v3H9v-3H6v-3H3V8h3V5h3z"/></svg>';
-  let knopf = null, takt = 0;
+  const SCHLUESSEL = "s26_uhr_ansicht";   // "" = der Spielzeit folgen, sonst die festgehaltene Dunkelheit 0 bis 1
+  const VERWALTUNG = document.documentElement.classList.contains("verwaltung");   // dort stehen die Koordinaten schon oben
+  let uhr = null, ort = null, wort = null, zeit = null, takt = 0, maus = null;
   let gezeigt = null, stand = 0;        // angezeigte Ticks und wann sie galten
-  let dunkel = 0, anzeige = "";
-  let an = true;
-  try { an = localStorage.getItem(SCHLUESSEL) !== "aus"; } catch (e) {}
+  let dunkel = 0;
+  let fest = null;
+  try {
+    const w = localStorage.getItem(SCHLUESSEL);
+    if (w) fest = Math.max(0, Math.min(1, Number(w) || 0));
+    else if (w === null && localStorage.getItem("s26_tagnacht") === "aus") fest = 0;   // der fruehere Schalter "Nacht aus"
+  } catch (e) {}
+  function festhalten(wert) {
+    fest = wert;
+    try { localStorage.setItem(SCHLUESSEL, wert === null ? "" : String(wert)); } catch (e) {}
+    zeige();
+  }
 
   // Abdunkeln: nur die Kartenbilder, Marker und Koepfe bleiben hell. Daemmerung wie im Spiel (12000 bis 13800, 22200 bis 24000).
   const nachtAnteil = (t) => (t < 12000 ? 0 : t < 13800 ? (t - 12000) / 1800 : t < 22200 ? 1 : (TAG - t) / 1800);
@@ -30,10 +40,11 @@
   function weg() {
     clearInterval(takt);
     takt = 0;
-    knopf?.remove();
-    knopf = null;
+    uhr?.remove();
+    uhr = null;
+    R.app?.map.off("mousemove", bewegt);
+    R.app?.map.off("move", zeigeOrt);
     gezeigt = null;
-    anzeige = "";
     abdunkeln(0);
   }
 
@@ -59,48 +70,68 @@
     return ((gezeigt % TAG) + TAG) % TAG;
   }
 
-  function bauen() {
-    R.stil("zeit.css");
-    knopf = document.createElement("button");
-    knopf.type = "button";
-    knopf.className = "tz-zeichen";
-    knopf.addEventListener("click", () => {
-      an = !an;
-      try { localStorage.setItem(SCHLUESSEL, an ? "an" : "aus"); } catch (e) {}
-      anzeige = "";
-      zeige();
-    });
-    document.body.append(knopf);
+  // ---------- Anzeige ----------
+  function zeigeOrt() {
+    if (!ort || !R.app) return;
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    const [x, z] = R.app.block(maus && !touch ? maus : R.app.map.getCenter());
+    const text = "X " + x + "  Z " + z;
+    if (ort.textContent !== text) ort.textContent = text;
+  }
+  function bewegt(e) {
+    maus = e.latlng;
+    zeigeOrt();
   }
 
-  // Oben links. Liegt dort die Reiterleiste (schmale Geraete), rutscht die Uhr darunter.
-  function platz() {
-    const leiste = document.getElementById("kr-leiste");
-    const r = leiste && !leiste.hidden ? leiste.getBoundingClientRect() : null;
-    const eingebettet = document.documentElement.classList.contains("eingebettet");
-    const oben = !r ? (eingebettet ? 12 : 104) : r.left > 130 ? Math.round(r.top) : Math.round(r.bottom + 8);
-    knopf.style.top = oben + "px";
+  const spanne = (klasse) => {
+    const e = document.createElement("span");
+    e.className = klasse;
+    return e;
+  };
+  function bauen() {
+    R.stil("zeit.css");
+    uhr = document.createElement("div");
+    uhr.className = "tz-uhr";
+    ort = spanne("tz-ort");
+    wort = document.createElement("button");
+    zeit = document.createElement("button");
+    wort.type = zeit.type = "button";
+    wort.className = "tz-wort";
+    zeit.className = "tz-zeit";
+    wort.addEventListener("click", () => festhalten(wort.textContent === "Nacht" ? 0 : 1));
+    zeit.addEventListener("click", () => festhalten(fest === null ? dunkel : null));
+    if (!VERWALTUNG) uhr.append(ort);
+    uhr.append(wort, zeit);
+    document.body.append(uhr);
+    R.app.map.on("mousemove", bewegt);
+    R.app.map.on("move", zeigeOrt);
   }
 
   function zeige() {
     if (!R.app) return;
+    if (!uhr) bauen();
+    zeigeOrt();
+    const oberwelt = R.app.lage().basis === "overworld";
     const o = meldung();
-    if (!o) { knopf?.remove(); knopf = null; gezeigt = null; anzeige = ""; abdunkeln(0); return; }
-    const t = ticks(o);
-    abdunkeln(an ? nachtAnteil(t) : 0);
-    const nacht = t >= 12542 && t < 23460;               // wie in der Mod: solange man schlafen kann
-    const minuten = Math.floor((t * 0.06 + 360) % 1440);   // Tick 0 ist 06:00
-    const text = String(Math.floor(minuten / 60)).padStart(2, "0") + ":" + String(minuten % 60).padStart(2, "0");
-    if (!knopf) bauen();
-    platz();
-    const neu = text + nacht + an;
-    if (neu === anzeige) return;
-    anzeige = neu;
-    knopf.innerHTML = nacht ? MOND : SONNE;   // feste Zeichen von oben, keine Eingaben
-    knopf.append(text);
-    knopf.classList.toggle("aus", !an);
-    knopf.setAttribute("aria-pressed", String(an));
-    knopf.title = (nacht ? "Nacht" : "Tag") + " im Spiel. Tag/Nacht auf der Karte: " + (an ? "an" : "aus");
+    if (!o) gezeigt = null;
+    const t = o ? ticks(o) : null;
+    const nacht = t !== null && t >= 12542 && t < 23460;   // wie in der Mod: solange man schlafen kann
+    abdunkeln(!oberwelt ? 0 : fest !== null ? fest : t !== null ? nachtAnteil(t) : 0);
+    const gewaehlt = fest !== null ? fest >= 0.5 : nacht;
+    wort.hidden = !oberwelt || (t === null && fest === null);
+    zeit.hidden = !oberwelt || t === null;
+    uhr.hidden = VERWALTUNG && wort.hidden && zeit.hidden;
+    wort.textContent = gewaehlt ? "Nacht" : "Tag";
+    wort.classList.toggle("tz-ab", t !== null && gewaehlt !== nacht);
+    wort.title = "Ansicht der Karte: " + wort.textContent + ". Klick schaltet um und hält die Ansicht fest.";
+    if (t !== null) {
+      const minuten = Math.floor((t * 0.06 + 360) % 1440);   // Tick 0 ist 06:00
+      const text = String(Math.floor(minuten / 60)).padStart(2, "0") + ":" + String(minuten % 60).padStart(2, "0");
+      if (zeit.textContent !== text) zeit.textContent = text;
+    }
+    zeit.classList.toggle("tz-ab", fest !== null);
+    zeit.setAttribute("aria-pressed", String(fest === null));
+    zeit.title = fest === null ? "Die Karte folgt der Spielzeit. Klick hält die Ansicht fest." : "Die Ansicht ist festgehalten. Klick folgt wieder der Spielzeit.";
   }
 
   R.ebene({

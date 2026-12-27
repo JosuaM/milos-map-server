@@ -1,0 +1,56 @@
+/* Konto-Fenster (konto.js): helles Glas wie Menueleiste und Karte. */
+.sk-fenster {
+  position: fixed; z-index: 3400; box-sizing: border-box; width: min(340px, calc(100vw - 20px)); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 12px; padding: 16px;
+  color: #fff; font: 14px/1.45 "Roboto", system-ui, -apple-system, "Segoe UI", Arial, sans-serif; text-align: left;
+  background: rgba(46, 54, 70, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.1); backdrop-filter: blur(20px) saturate(165%) brightness(1.1);
+  border: 1px solid rgba(255,255,255,0.16); border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.22);
+}
+.sk-fenster * { box-sizing: border-box; margin: 0; padding: 0; font-family: inherit; }
+.sk-fenster > * { flex: none; }
+.sk-fenster h3 { text-align: left; line-height: 1.4; font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: rgba(255,255,255,0.7); }
+.sk-kopf { display: flex; gap: 12px; align-items: center; }
+.sk-fenster .sk-kopf .sk-kopfbild { width: 56px; height: 56px; }
+.sk-kopfbild { display: block; border-radius: 6px; image-rendering: pixelated; }
+.sk-kopfbild.rund { border-radius: 50%; image-rendering: auto; }
+.sk-wer { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sk-wer b { font-size: 18px; overflow-wrap: anywhere; }
+.sk-rollen { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.sk-fenster .sk-rolle { padding: 2px 9px; border-radius: 999px; background: rgba(255,255,255,0.16); font-size: 12px; font-weight: 500; }
+.sk-fenster .sk-klein { font-size: 12.5px; color: rgba(255,255,255,0.72); overflow-wrap: anywhere; }
+.sk-teil { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14); }
+.sk-fenster > .sk-teil:first-child { border-top: 0; padding-top: 0; }
+.sk-teilkopf { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sk-werte { display: flex; flex-direction: column; gap: 3px; }
+.sk-werte > div { display: flex; justify-content: space-between; gap: 12px; }
+.sk-werte dt { color: rgba(255,255,255,0.66); }
+.sk-werte dd { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.sk-fenster a.sk-link, .sk-fenster a.sk-quelle { color: #cfe6ff; font-size: 12.5px; text-decoration: none; }
+.sk-fenster a.sk-link:hover, .sk-fenster a.sk-quelle:hover { text-decoration: underline; }
+.sk-fenster .sk-knopf {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 6px 14px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.2); border-radius: 999px; background: rgba(255,255,255,0.1); color: #fff;
+  font-size: 13px; font-weight: 600; text-decoration: none;
+}
+.sk-fenster .sk-knopf:hover { background: rgba(255,255,255,0.2); }
+.sk-fenster .sk-knopf:disabled { opacity: .5; cursor: default; }
+.sk-fenster .sk-discord { background: rgba(88,101,242,0.9); border-color: transparent; }
+.sk-fenster .sk-discord:hover { background: rgb(88,101,242); }
+.sk-marker { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; background: rgba(255,255,255,0.05); }
+.sk-fenster .sk-marker input { width: 100%; min-width: 0; height: 32px; padding: 0 9px; border: 1px solid rgba(255,255,255,0.18); border-radius: 7px; background: rgba(0,0,0,0.25); color: #fff; font-size: 13.5px; outline: none; }
+.sk-fenster .sk-marker input:focus { border-color: rgba(255,255,255,0.55); }
+.sk-lage { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px; align-items: center; color: rgba(255,255,255,0.66); }
+.sk-zeile, .sk-fuss { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sk-fuss { padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14); }
+
+/* Knopf in der Menueleiste (site.js) */
+.top-konto {
+  margin-left: auto; flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; overflow: hidden; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.18); border-radius: 50%; background: rgba(255,255,255,0.1); color: #fff;
+}
+.top-konto:hover, .top-konto[aria-expanded="true"] { background: rgba(255,255,255,0.22); }
+.top-konto svg { width: 22px; height: 22px; }
+.top-konto .sk-kopfbild { width: 28px; height: 28px; margin: 0; }
+.top-konto[hidden] { display: none; }

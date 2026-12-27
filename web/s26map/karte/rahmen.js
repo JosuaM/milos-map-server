@@ -1,9 +1,9 @@
-// Reiterleiste, Seitenfeld, Kartenebenen und Rechtsklick-Eintraege der Kartenseite. Die Dateien in karte/ melden sich hier an,
-// map.html muss dafuer nicht mehr geaendert werden. Solange sich nichts anmeldet und die Anmeldung aus ist (config.js), ist
-// von alledem nichts zu sehen. Wer ein Recht nicht hat, sieht den Eintrag gar nicht.
+// Eckfeld unten rechts, Seitenfeld, Kartenebenen und Rechtsklick-Eintraege der Kartenseite. Die Dateien in karte/ melden sich hier an,
+// map.html muss dafuer nicht mehr geaendert werden. Das Eckfeld sehen nur Angemeldete (angemeldet wird ueber die Menueleiste).
+// Wer ein Recht nicht hat, sieht den Eintrag gar nicht.
 //
 //   S26Rahmen.bereich({ id, name, platz, ab, sichtbar?(), versteckt?, zeige(feld, app) -> { neu?(was), weg?() } | { link(app) })
-//       Reiter. platz: Reihenfolge (Wegpunkte 10, Aufgaben 20, Postfach 30, Verwaltung 90). ab: Stufe
+//       Reiter, im Eckfeld als Symbol (SYMBOLE, nach id). platz: Reihenfolge (Wegpunkte 10, Aufgaben 20, Postfach 30, Verwaltung 90). ab: Stufe
 //       ("webleser" | "mitglied" | "helfer" | "team" | "besitzer"), weglassen = auch ohne Anmeldung. zeige fuellt das leere
 //       Feld beim Oeffnen und nach der Anmeldung neu; neu(was) kommt bei geaenderten Objekten, weg() beim Schliessen.
 //       sichtbar(): Reiter nur zeigen, solange es etwas zu zeigen gibt (S26Rahmen.leisteNeu() danach). versteckt: kein
@@ -12,13 +12,13 @@
 //       Leaflet-Gruppe auf der Karte. Wird geleert und neu gezeichnet bei Kartenwechsel, Dimensionswechsel und neuen Daten.
 //       Mit name bekommt sie einen Schalter, oben im Feld des Reiters "reiter" (ohne Angabe im Konto-Feld). Bei alten
 //       Kartenstaenden ist sie aus.
-//   S26Rahmen.werkzeug({ name, platz, ab, tun(app) })   eigener Knopf in der Leiste (Suche, Zeichnen)
+//   S26Rahmen.werkzeug({ name, platz, ab, tun(app) })   eigener Knopf im Eckfeld (Suche, Zeichnen)
 //   S26Rahmen.kontext((ort, app) => [{ name, tun() }])  Eintraege im Rechtsklick-Menue; ort: { x, z, latlng }
 //   S26Rahmen.oeffne(id) / schliesse() / stil("name.css")
 //
 // app: { map, verbindung (S26Verbindung), lage() -> { karte, dimension, basis, praefix, nether, alt, gemeinschaft },
 //        latlng(x, z) (Blockkoordinaten der gezeigten Dimension), block(latlng) -> [x, z],
-//        markerNeu(), gehe(karte, markerId), treffer(q), zeigeTreffer(t), mitglieder() (alle aus map.html) }
+//        markerNeu(), gehe(karte, markerId), treffer(q), zeigeTreffer(t), mitglieder(), allesZeigen() (alle aus map.html) }
 (function () {
   const ordner = document.currentScript ? document.currentScript.src.replace(/[^/]*$/, "") : "karte/";
   const V = window.S26Verbindung;
@@ -117,7 +117,6 @@
     feld.classList.add("offen");
     document.body.classList.add("kr-offen");
     fuellen();
-    feld.style.top = Math.round(leiste.getBoundingClientRect().bottom + 8) + "px";
   }
 
   // ---------- Konto ----------
@@ -126,6 +125,8 @@
     zeige(el) {
       const k = window.S26Account;
       if (k?.me) el.append(neu("p", "kr-name", k.me.name));
+      const hinweis = V.hinweis || (V.zustand.angemeldet && !V.zustand.voll ? "Nur eingetragene Mitglieder sehen die ganze Karte." : "");
+      if (hinweis) el.append(neu("p", "kr-hinweis", hinweis));
       const a = neu("a", "kr-knopf kr-daten", "Deine Daten");
       a.href = datenseite;
       a.target = "_blank";
@@ -140,37 +141,57 @@
     },
   });
 
-  // ---------- Leiste ----------
-  function knopf(text, klasse, tun) {
-    const b = neu("button", "kr-reiter" + (klasse ? " " + klasse : ""), text);
+  // ---------- Eckfeld unten rechts (nur angemeldet) ----------
+  const strich = (d) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  const SYMBOLE = {
+    konto: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 3.8-6 7.5-6s6.5 2 7.5 6"/>',
+    wegpunkte: '<path d="M12 4l8 8-8 8-8-8z"/><path d="M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="currentColor"/>',
+    biome: '<path d="M12 21v-6"/><path d="M12 3l5 7h-2.5l3.5 5H6l3.5-5H7z"/>',
+    alles: '<path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/><rect x="9" y="9" width="6" height="6"/>',
+    aufgaben: '<path d="M4 6.5l1.5 1.5L8.5 5"/><path d="M4 14.5L5.5 16l3-3"/><path d="M12 7h8"/><path d="M12 15h8"/>',
+    postfach: '<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7.5l8 6 8-6"/>',
+    verlauf: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>',
+    verwaltung: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+    Suche: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    Zeichnen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
+  };
+  function taste(id, titel, an, tun) {
+    const b = neu("button", "kr-taste" + (an ? " an" : ""));
     b.type = "button";
-    b.addEventListener("click", tun);
+    b.title = titel;
+    b.setAttribute("aria-label", titel);
+    b.dataset.id = id;
+    b.innerHTML = strich(SYMBOLE[id] || '<circle cx="12" cy="12" r="4"/>');   // feste Zeichen von oben, keine Eingaben
+    b.addEventListener("click", () => tun(b));
     return b;
   }
+  const umschalten = (id) => (offen === id ? schliesse() : oeffne(id));
   function leisteBauen() {
     if (!leiste) return;
-    const konto = window.S26Account || { enabled: false };
-    const reiter = nachPlatz(bereiche).filter((b) => !b.versteckt);
-    const tasten = app ? nachPlatz(werkzeuge) : [];
-    const sichtbar = konto.enabled || reiter.length > 0 || tasten.length > 0;
-    leiste.hidden = !sichtbar;
-    document.body.classList.toggle("hat-reiter", sichtbar);
+    const me = window.S26Account?.enabled ? window.S26Account.me : null;
+    // Ohne Anmeldung steht hier nur der Weg dorthin, alles andere erst danach.
+    leiste.hidden = !window.S26Account?.enabled;
     leiste.replaceChildren();
-    if (!sichtbar) return;
-    for (const b of reiter) {
-      leiste.append(knopf(b.name, offen === b.id ? "an" : "", () => (offen === b.id ? schliesse() : oeffne(b.id))));
+    if (leiste.hidden) return;
+    // Konto: das Fenster aus assets/konto.js, ohne das das eigene Seitenfeld
+    leiste.append(taste("konto", me ? "Konto (" + me.name + ")" : "Anmelden", offen === "konto", (b) => {
+      if (window.S26Konto?.oeffne) { schliesse(); window.S26Konto.oeffne(b); } else if (me) umschalten("konto"); else window.S26Account.login();
+    }));
+    if (!me) return;
+    const eintraege = nachPlatz(bereiche).filter((b) => !b.versteckt).map((b) => ({
+      platz: b.platz || 50,
+      el: () => {
+        const t = taste(b.id, b.id === "biome" ? "Biome suchen" : b.name, offen === b.id, () => umschalten(b.id));
+        const zahl = /\((\d+)\)$/.exec(b.name);   // z. B. ungelesene Nachrichten
+        if (zahl) t.append(neu("span", "kr-zahl", zahl[1]));
+        return t;
+      },
+    }));
+    if (app) {
+      eintraege.push({ platz: 17, el: () => taste("alles", "Ganze Karte anzeigen", false, () => app.allesZeigen()) });
+      for (const w of nachPlatz(werkzeuge)) eintraege.push({ platz: (w.platz || 50) + 40, el: () => taste(w.name, w.name, false, () => w.tun(app)) });
     }
-    for (const w of tasten) leiste.append(knopf(w.name, "", () => w.tun(app)));
-    if (konto.enabled) {
-      const me = konto.me;
-      const a = me
-        ? knopf("Konto", "kr-konto" + (offen === "konto" ? " an" : ""), () => (offen === "konto" ? schliesse() : oeffne("konto")))
-        : knopf("Anmelden", "kr-konto", () => konto.login());
-      a.title = me ? "Angemeldet als " + me.name : "Mit Discord anmelden";
-      leiste.append(a);
-      const hinweis = V.hinweis || (V.zustand.angemeldet && !V.zustand.voll ? "Nur eingetragene Mitglieder sehen die ganze Karte." : "");
-      if (me && hinweis) leiste.append(neu("span", "kr-hinweis", hinweis));
-    }
+    for (const e of eintraege.sort((a, b) => a.platz - b.platz)) leiste.append(e.el());
   }
 
   function einrichten(h) {
@@ -179,7 +200,7 @@
     app = { ...karte, verbindung: V };
     stil("rahmen.css");
     leiste = neu("nav");
-    leiste.id = "kr-leiste";
+    leiste.id = "kr-eck";
     leiste.setAttribute("aria-label", "Bereiche der Karte");
     leiste.hidden = true;
     feld = neu("aside");

@@ -62,17 +62,11 @@ body.has-topbar { padding-top: 60px; }
 .dd-col + .dd-col { border-left: 1px solid rgba(255,255,255,0.28); margin-left: 12px; padding-left: 12px; }
 .dd-col a { padding: 8px 10px; border-radius: 5px; color: rgba(255,255,255,0.93); font-size: 15px; text-decoration: none; white-space: nowrap; }
 .dd-col a:hover { background: rgba(255,255,255,0.15); }
-.top-discord {
-  margin-left: auto; display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 6px;
-  background: rgba(88,101,242,0.85); color: #fff; font-size: 14px; font-weight: 500; text-decoration: none;
-}
-.top-discord:hover { background: rgba(88,101,242,1); }
-
 /* Hamburger (Seitenmenue) nur auf kleinen Bildschirmen */
 body .hamburger { display: none; }
 
 @media (max-width: 1000px) {
-  .topnav, .top-discord { display: none; }
+  .topnav { display: none; }
   body .hamburger { display: grid; top: 8px; left: 10px; z-index: 3200; }
   .topbar-inner { padding-left: 62px; }
 }

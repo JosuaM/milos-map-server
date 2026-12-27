@@ -108,6 +108,10 @@ Dabei entsteht bei Cloudflare ein zweites kleines Programm (`karte-…-anmeldung
 jemandem Mitgliedsrechte zu geben, verknüpfe in der Verwaltung seine Discord-ID mit seinem Spieler. Das Ausprobieren auf
 dem PC läuft immer ohne Anmeldung.
 
+Oben rechts und auf der Karte unten rechts sitzt dann der Konto-Knopf: Profil mit Minecraft-Kopf, eigene Marker (Name und
+Lage ändern) und Abmelden. Weitere Discord-Rollen am Konto zeigt die Variable `INSEL_ROLLEN` (`Name=<Rollen-ID>,…`) beim
+Anmelde-Programm im Cloudflare-Dashboard.
+
 ## Nur für Angemeldete
 
 Bei der Frage „Nur Angemeldete?“ `j` sagen: Dann zeigt die Webseite ohne Anmeldung nur den Namen der Karte. Der Server

@@ -2143,12 +2143,39 @@
       const unterste = Math.log2(2 / einheit);
       // Auf ganze Chunks erweitern: Der Ausschnitt durch 8 endet im Nether mitten in einem Chunk, und die Reihe am Rand fehlte dann.
       const chunk = 16 * einheit, unten = (v) => Math.floor(v / chunk) * chunk, oben = (v) => Math.ceil(v / chunk) * chunk;
+      const rahmen = L.latLngBounds([[meta.z0 + meta.height - oben(meta.z0 + meta.height), unten(meta.x0) - meta.x0],
+        [meta.z0 + meta.height - unten(meta.z0), oben(meta.x0 + meta.width) - meta.x0]]);
+      // Mitglieder (nur sie haben die geschuetzte Schicht) sehen auch, was ausserhalb der Grundkarte liegt: Der Ausschnitt
+      // waechst um alle Kacheln des Bestands. Ohne sie bleibt es beim Rahmen. Wer was bekommt, entscheidet der Server.
+      const bereich = () => {
+        const b = L.latLngBounds(rahmen.getSouthWest(), rahmen.getNorthEast());
+        if (stand || geheimAus || !gs) return b;
+        const seite = KANTE * einheit;
+        for (const d of echteDims(dim)) {
+          for (const namen of [Object.keys(gs.dims[d] || {}), Object.keys(gk.dims[d] || {}), ueber.dims[d] ? [...ueber.dims[d].keys()] : []]) {
+            for (const name of namen) {
+              const [tx, tz] = name.split("_").map(Number);
+              const x = tx * seite - meta.x0, y = meta.height + meta.z0 - tz * seite;
+              b.extend([y, x]).extend([y - seite, x + seite]);
+            }
+          }
+        }
+        return b;
+      };
       const ebene = new Ebene({
         tileSize: 256, minZoom: unterste - 12, maxZoom, maxNativeZoom: maxZoom, noWrap: true, keepBuffer: 1,
-        bounds: [[meta.z0 + meta.height - oben(meta.z0 + meta.height), unten(meta.x0) - meta.x0],
-          [meta.z0 + meta.height - unten(meta.z0), oben(meta.x0 + meta.width) - meta.x0]], updateWhenZooming: false, zIndex: 100, className: "block-kacheln"
+        bounds: bereich(), updateWhenZooming: false, zIndex: 100, className: "block-kacheln"
       });
       Object.assign(ebene, { stand, dim, einheit, meta });
+      // Neuer Bestand, Anmelden, Abmelden: Waechst der Ausschnitt, kommen nur die neuen Kacheln dazu; wird er kleiner, alles neu.
+      const nachfuehren = () => {
+        const alt = ebene.options.bounds, neu = bereich();
+        if (neu.equals(alt)) return;
+        ebene.options.bounds = neu;
+        if (ebene._map) { if (neu.contains(alt)) ebene._update(); else ebene.redraw(); }
+        window.dispatchEvent(new Event("s26bereich"));
+      };
+      const meldungen = ["s26geschuetzt", "s26-kacheln-stand"];
       // Harte Pixel nur beim Vergroessern: Verkleinert liesse der Browser sonst ganze Bildspalten weg (fehlende Kanten, Flimmern).
       const glaetten = () => {
         const map = ebene._map, feld = map && ebene.getContainer();
@@ -2162,8 +2189,8 @@
         stil.textContent = ".block-kacheln.glatt .leaflet-tile { image-rendering: auto !important; }";
         document.head.append(stil);
       }
-      ebene.on("add", () => { ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); setTimeout(livePruefen); setTimeout(leitungPruefen); });
-      ebene.on("remove", () => { ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); setTimeout(leitungPruefen); });
+      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); setTimeout(livePruefen); setTimeout(leitungPruefen); });
+      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); setTimeout(leitungPruefen); });
       // Was nicht mehr gebraucht wird, muss der Helfer nicht mehr zeichnen.
       ebene.on("tileunload", ({ tile }) => {
         clearTimeout(tile.wartet);

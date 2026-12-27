@@ -1,24 +1,24 @@
-/* Reiterleiste und Seitenfeld der Karte (karte/rahmen.js). Wird nur geladen, wenn die Karte den Rahmen einrichtet. */
-#kr-leiste, #kr-feld {
+/* Eckfeld und Seitenfeld der Karte (karte/rahmen.js). Wird nur geladen, wenn die Karte den Rahmen einrichtet. */
+#kr-eck, #kr-feld {
   position: fixed; z-index: 2850; color: #fff; font-family: "Roboto", system-ui, Arial, sans-serif;
   background: var(--glass-bg); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 12px 40px rgba(0,0,0,.35);
   -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18);
 }
-#kr-leiste {
-  top: 104px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
-  gap: 2px; padding: 4px; border-radius: 12px; width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box;
+#kr-eck {
+  right: 12px; bottom: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; padding: 6px;
+  border-radius: 26px; box-sizing: border-box; max-width: calc(100vw - 24px); background: rgba(46,54,70,.56);
+  box-shadow: 0 12px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.22);
 }
-#kr-leiste[hidden] { display: none; }
-.kr-reiter { padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: 600 14px "Roboto", system-ui, Arial, sans-serif; cursor: pointer; white-space: nowrap; }
-.kr-reiter:hover { background: rgba(255,255,255,.1); }
-.kr-reiter.an { background: rgba(255,255,255,.18); }
-.kr-konto { border: 1px solid rgba(255,255,255,.2); }
-.kr-konto { background: #5865f2; }
-.kr-konto:hover { background: #6b77f5; }
-.kr-hinweis { flex-basis: 100%; text-align: center; font-size: 12px; color: rgba(255,255,255,.7); padding: 0 6px 2px; }
+#kr-eck[hidden] { display: none; }
+.kr-taste { position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; }
+.kr-taste:hover { background: rgba(255,255,255,.1); }
+.kr-taste.an { background: rgba(255,255,255,.2); }
+.kr-taste svg { display: block; filter: drop-shadow(0 1px 1px rgba(0,0,0,.35)); }
+.kr-zahl { position: absolute; right: 2px; top: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: #d9434f; font: 700 10px/15px "Roboto", system-ui, sans-serif; box-sizing: border-box; }
+.kr-hinweis { margin: 0 8px 10px; font-size: 13px; color: rgba(255,255,255,.7); }
 
 #kr-feld {
-  top: 150px; right: 12px; bottom: 12px; width: min(390px, calc(100vw - 24px)); display: flex; flex-direction: column;
+  top: 64px; right: 12px; bottom: 76px; width: min(390px, calc(100vw - 24px)); display: flex; flex-direction: column;
   border-radius: 12px; overflow: hidden; transform: translateX(calc(100% + 24px)); visibility: hidden;
   transition: transform .35s cubic-bezier(.22,1,.36,1), visibility 0s .35s;
 }
@@ -38,19 +38,19 @@ a.kr-daten { box-sizing: border-box; text-decoration: none; }
 #ctx-menu .kr-eintrag { display: block; margin-top: 6px; }
 
 body.kr-offen .update-box { display: none; }   /* wie bei der Mitgliederliste */
-body.hat-reiter #ver-label { top: 156px; }
-body.members-open #kr-leiste { z-index: 2750; }   /* die offene Mitgliederliste (2800) liegt darueber */
+body.members-open #kr-eck { z-index: 2750; }   /* die offene Mitgliederliste (2800) liegt darueber */
 
-/* Eingebettet (karte.example.org): oben ist frei, unten liegen Koordinaten und Leiste des Rahmens. */
-html.eingebettet #kr-leiste { top: 12px; }
-html.eingebettet #kr-feld { bottom: 114px; }   /* darunter liegen Koordinaten-Kasten und Leiste des Rahmens */
-
+/* Eingebettet (karte.example.org): unten liegt die Leiste des Rahmens, auf schmaleren Bildschirmen rueckt das Feld darueber. */
+@media (max-width: 1350px) {
+  html.eingebettet #kr-eck { bottom: 76px; }
+  html.eingebettet #kr-feld { bottom: 138px; }
+}
 @media (max-width: 700px) {
-  #kr-leiste { top: 86px; }
-  .kr-reiter { padding: 7px 9px; font-size: 13px; }
-  html.eingebettet #kr-leiste { top: 8px; }
+  html.eingebettet #kr-eck { bottom: 118px; }
+  html.eingebettet #kr-feld { bottom: 180px; }
+  .kr-taste { width: 38px; height: 38px; }
 }
 /* Handy und Tablet: kein Weichzeichner ueber der Karte (wie map.html) */
 @media (pointer: coarse) {
-  #kr-leiste, #kr-feld { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(31, 34, 42, .94); }
+  #kr-eck, #kr-feld { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(46,54,70,.94); }
 }
