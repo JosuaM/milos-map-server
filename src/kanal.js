@@ -168,6 +168,7 @@ export class Kanal {
     if (!an.uuid) return { rolle: "webleser", voll: this.eingetragen(null, an.discord), discord: an.discord, name: an.name };
     // Der Kartenschluessel und ein Minecraft-Konto allein machen niemanden zum Mitglied.
     if (!this.eingetragen(an.uuid)) return { rolle: "webleser", voll: false, uuid: an.uuid, discord: an.discord, name: an.name };
+    if (verw.istStab(an.uuid)) return { rolle: "besitzer", betreiber: true, helfer: false, uuid: an.uuid, discord: an.discord, name: an.name, spiel: an.spiel === true, segment: an.segment };
     return { rolle: verw.rolle(an.uuid) || "mitglied", helfer: !!verw.v.helfer?.[an.uuid], uuid: an.uuid, discord: an.discord, name: an.name, spiel: an.spiel === true, segment: an.segment };
   }
 

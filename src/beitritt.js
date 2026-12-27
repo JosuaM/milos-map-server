@@ -45,6 +45,8 @@ function aufnehmen(eingang, liste) {
   if (!eintraege) return null;
   // nurName: Namen aus Eintraegen ohne UUID. Nur bei ihnen kann der Name ueberhaupt etwas belegen (istMitglied).
   const uuids = new Set(), namen = new Set(), nurName = new Set(), discord = new Map(), personen = new Map();
+  // stab: Eintraege mit der Gruppe admin, mod oder support. "unsicher" (UUID nur aus dem Anzeigenamen geraten) zaehlt nicht.
+  const stab = new Set();
   // ids: alle Discord-IDs der Liste, auch von Eintraegen ohne UUID (sie duerfen die ganze Karte sehen).
   const ids = new Set();
   for (const e of eintraege) {
@@ -61,6 +63,7 @@ function aufnehmen(eingang, liste) {
       uuids.add(uuid);
       const person = { name: text(e.mc, 16) || text(e.name, 32), discordName: text(e.username, 40) };
       personen.set(uuid, person);
+      if (["admin", "mod", "support"].includes(e.group) && !e.unsicher) stab.add(uuid);
       if (/^\d{17,20}$/.test(nummer)) discord.set(nummer, uuid);
     }
     for (const feld of [e.mc, e.name]) {
@@ -69,7 +72,7 @@ function aufnehmen(eingang, liste) {
       if (!uuidGut(uuid)) nurName.add(String(feld).toLowerCase());
     }
   }
-  return { uuids, namen, nurName, discord, personen, ids };
+  return { uuids, namen, nurName, discord, personen, ids, stab };
 }
 
 async function holen(quelle) {

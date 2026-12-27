@@ -267,6 +267,11 @@ export class Verwaltung {
     return { daten: { ok: true } };
   }
 
+  // Discord-Rolle Admin, Mod oder Supporter, erkannt an der Minecraft-UUID aus der Mitgliederliste (gilt auch im Spiel).
+  istStab(uuid) {
+    return !!uuid && !!this.k.kanal.liste?.stab?.has(uuid);
+  }
+
   // Wer darf die Karte verwalten: der Besitzer (v.besitzer) und sein Team (v.team). null: ein normaler Spieler.
   rolle(uuid) {
     if (this.v.besitzer && uuid === this.v.besitzer) return "besitzer";
@@ -276,7 +281,7 @@ export class Verwaltung {
 
   // Die Rolle zu einem Ausweis: Besitzer und Team der Karte; die Discord-Rollen Admin, Mod und Supporter duerfen alles.
   rolleVon(wer) {
-    if (wer.stab) return "betreiber";
+    if (wer.stab || this.istStab(wer.uuid)) return "betreiber";
     return (wer.uuid && this.rolle(wer.uuid)) || null;
   }
 
@@ -391,6 +396,11 @@ export class Verwaltung {
   // Was Besitzer und Team duerfen, im Spiel wie im Web. Das Team darf nichts an Besitzer und Team.
   // Laeuft schon in der Reihe (Nachricht bzw. anfrage). name: falls der Spieler noch nie gesendet hat.
   async mitRecht(uuid, m, karte, host, name = "", stab = null) {
+    // Stab darf alles wie der Betreiber, aus dem Spiel wie im Web.
+    await this.k.kanal.listeHolen();
+    if (!stab && this.istStab(uuid)) {
+      return this.befehl(m, karte, host, true, { art: "minecraft", id: uuid, name: this.p.spieler[uuid]?.name || name, rolle: "betreiber" });
+    }
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
     const TEAM = new Set(["stand", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen"]);
@@ -399,7 +409,7 @@ export class Verwaltung {
     if (!darf) return nein;
     if (typeof m.name === "string") await this.k.kanal.listeHolen();
     const ziel = this.zielUuid(m);
-    if (rolle !== "besitzer" && ["sperren", "zuruecknehmen", "entsperren", "mitglied", "mitglied_weg", "helfer"].includes(was) && ziel && this.rolle(ziel)) {
+    if (rolle !== "besitzer" && ["sperren", "zuruecknehmen", "entsperren", "mitglied", "mitglied_weg", "helfer"].includes(was) && ziel && (this.rolle(ziel) || this.istStab(ziel))) {
       return nein;
     }
     const wer = uuid ? { art: "minecraft", id: uuid, name: this.p.spieler[uuid]?.name || name, rolle } : { art: "discord", id: stab.discord, name, rolle };

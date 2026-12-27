@@ -37,6 +37,8 @@ export class Karten extends DurableObject {
     for (const z of this.sql.exec("SELECT id, name, art FROM karten").toArray()) {
       aus.set(z.id, { id: z.id, name: z.name, art: Object.hasOwn(eigene, z.id) ? eigene[z.id] : z.art });
     }
+    // KARTENNAMEN: fester Anzeigename je Karte; die Mod beschriftet damit ihren Knopf.
+    for (const [id, name] of Object.entries(JSON.parse(this.env.KARTENNAMEN || "{}"))) if (aus.has(id)) aus.get(id).name = name;
     return [...aus.values()];
   }
 

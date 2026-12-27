@@ -963,7 +963,8 @@ export class Karte extends DurableObject {
     if (!wer) return antwort({ fehler: "falscher Schluessel" }, 401);
     // Ohne Rolle gar nichts lesen: Angemeldet ist jeder auf dem Discord-Server. Rolle: Besitzer und Team der Karte, oder
     // die Discord-Rollen Admin, Mod und Supporter (stab, steht im Ticket der Webanmeldung).
-    if (!wer.stab && !(wer.uuid && this.verw.rolle(wer.uuid))) return antwort({ fehler: "kein Recht" }, 403);
+    await this.kanal.listeHolen();
+    if (!this.verw.rolleVon(wer)) return antwort({ fehler: "kein Recht" }, 403);
     return this.verw.anfrage(request, karte, wer, await lesenBis(request, 65536));
   }
 
@@ -1121,7 +1122,8 @@ export class Karte extends DurableObject {
         }
         // Verbindet sich der Besitzer, ist die Welt von da an zum automatischen Beitritt eingetragen (verwaltung.js, entdeckenAuto).
         this.verw.entdeckenAuto(a.karte, uuid, m.welt);
-        const ok = { ok: true, abgleich: true, orte: true, uuid, name, verwalten: this.verw.rolle(uuid) || undefined, palette: JSON.parse(this.env.PALETTEN || "{}")[a.karte], mod: JSON.parse(this.env.MODS || "{}")[a.karte] };
+        await this.kanal.listeHolen();
+        const ok = { ok: true, abgleich: true, orte: true, uuid, name, verwalten: this.verw.rolle(uuid) || (this.verw.istStab(uuid) ? "besitzer" : undefined), palette: JSON.parse(this.env.PALETTEN || "{}")[a.karte], mod: JSON.parse(this.env.MODS || "{}")[a.karte] };
         if (!(a.p >= 4)) return json(ws, ok);
         const { extra, ereignisse } = await this.kanal.angemeldetP4(ws, angemeldet);
         json(ws, { ...ok, abgleichAlter: true, biome: true, ...extra });
