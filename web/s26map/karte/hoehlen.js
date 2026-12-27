@@ -53,7 +53,7 @@
     knopf.hidden = true;
     knopf.title = "Höhlenkarte: Höhenregler ein- oder ausschalten";
     knopf.setAttribute("aria-label", knopf.title);
-    knopf.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg>';
+    knopf.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg>';
     knopf.addEventListener("click", () => {
       an = !an;
       try { localStorage.setItem(SCHLUESSEL, an ? "an" : "aus"); } catch (e) {}

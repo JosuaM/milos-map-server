@@ -110,7 +110,8 @@ dem PC läuft immer ohne Anmeldung.
 
 Oben rechts und auf der Karte im Kasten neben der unteren Leiste (mit Wegpunkten, Aufgaben und Biomsuche) sitzt dann der
 Konto-Knopf: Profil mit Minecraft-Kopf, eigene Marker (Name und
-Lage ändern) und Abmelden. Weitere Discord-Rollen am Konto zeigt die Variable `INSEL_ROLLEN` (`Name=<Rollen-ID>,…`) beim
+Lage ändern) und Abmelden. Alle Discord-Rollen mit Beschreibung zeigt das Konto mit dem Secret `DISCORD_BOT_TOKEN` (dazu optional `ROLLEN_TEXTE`,
+`ROLLEN_VERSTECKT`); ohne Bot zeigt die Variable `INSEL_ROLLEN` (`Name=<Rollen-ID>,…`) einzelne Rollen, beide beim
 Anmelde-Programm im Cloudflare-Dashboard.
 
 ## Nur für Angemeldete

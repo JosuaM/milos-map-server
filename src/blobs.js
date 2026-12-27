@@ -101,6 +101,17 @@ export class Blobs {
     return null;
   }
 
+  // Die Bilder eines Spielers, die dieser Leser sehen darf, neueste zuerst.
+  vonSpieler(a, uuid, hoechstens = 12) {
+    const gleich = (x) => String(x || "").replace(/-/g, "").toLowerCase();
+    const aus = [];
+    for (const b of this.sql.exec("SELECT id, uploader FROM blobs ORDER BY zeit DESC").toArray()) {
+      if (gleich(b.uploader) === gleich(uuid) && this.lesbar(a, b.id)) aus.push(b.id);
+      if (aus.length >= hoechstens) break;
+    }
+    return aus;
+  }
+
   async antwort(a, id) {
     const art = this.lesbar(a, id);
     const objekt = art && await this.r2()?.get(this.schluessel(id));

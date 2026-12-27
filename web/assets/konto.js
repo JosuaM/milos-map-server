@@ -14,7 +14,7 @@
 
   const stil = document.createElement("link");
   stil.rel = "stylesheet";
-  stil.href = wurzel + "assets/konto.css?v=3";
+  stil.href = wurzel + "assets/konto.css?v=4";
   document.head.append(stil);
 
   const neu = (art, klasse, text) => {
@@ -51,7 +51,7 @@
     i.alt = "";
     return i;
   };
-  const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
+  const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
   // Inhalt eines Konto-Knopfes: Minecraft-Kopf, wenn angemeldet, sonst das Mensch-Zeichen.
   function zeichen(el) {
     const me = konto().me, bild = me && kopfbild(me, 64);
@@ -125,7 +125,7 @@
   const MOD_PAUSE = 14 * 86400000;
   function holen(me) {
     if (fuer !== me.id) { fuer = me.id; cc = mod = null; }
-    if (!cc) cc = konto().api("/castcrafter").catch(() => { cc = null; return null; });
+    if (!cc) cc = konto().api("/castcrafter").then((d) => { try { localStorage.setItem("s26_cc", JSON.stringify({ u: me.uuid, d })); } catch (e) {} return d; }).catch(() => { cc = null; return null; });
     // Wann war die Mod zuletzt am Kartenserver? Laesst sich das nicht sagen, bleibt der Hinweis weg.
     if (!mod) {
       mod = !KARTENSERVER || !me.member ? Promise.resolve(null) : konto().api("/karten-ticket?karte=s26")
@@ -175,9 +175,19 @@
     if (bild) kopf.append(bild);
     wer.append(neu("b", "", me.mc || me.name), neu("span", "sk-klein", "Discord: " + (me.discord?.name || me.name) + (me.discord?.benutzer ? " (@" + me.discord.benutzer + ")" : "")));
     const rollen = neu("div", "sk-rollen");
-    for (const r of me.rollen || []) rollen.append(neu("span", "sk-rolle", r));
+    const erklaerung = neu("p", "sk-klein sk-erklaerung");   // Handy: antippen statt drueberfahren
+    for (const r of me.rollen || []) {
+      const chip = neu("span", "sk-rolle", r.name || r);
+      if (r.farbe) chip.style.boxShadow = "inset 0 0 0 1px " + r.farbe;
+      if (r.text) {
+        chip.title = r.text;
+        chip.tabIndex = 0;
+        chip.addEventListener("click", () => { erklaerung.textContent = erklaerung.textContent.startsWith(r.name + ":") ? "" : r.name + ": " + r.text; });
+      }
+      rollen.append(chip);
+    }
     if (!(me.rollen || []).length) rollen.append(neu("span", "sk-rolle leer", me.member ? "Mitglied" : me.discord?.dabei ? "Auf dem Insel-Discord" : "Gast"));
-    wer.append(rollen);
+    wer.append(rollen, erklaerung);
     kopf.append(wer);
     inhalt.push(kopf);
 
@@ -212,11 +222,18 @@
     const platzMod = neu("div");
     if (!installation && me.uuid) {
       holen(me);
-      cc.then((d) => {
-        if (diesmal !== lauf || !d) return;
+      const zeigeCc = (d) => {
+        wer.firstChild?.querySelector(".sk-clan")?.remove();
         if (d.clan?.tag && wer.firstChild) wer.firstChild.append(kuerzel(d.clan));
         kurz(d);
         stats(d);
+      };
+      try {   // bis die Antwort da ist: was zuletzt da war
+        const alt = JSON.parse(localStorage.getItem("s26_cc") || "null");
+        if (alt?.u === me.uuid && alt.d) zeigeCc(alt.d);
+      } catch (e) {}
+      cc.then((d) => {
+        if (diesmal === lauf && d) zeigeCc(d);
       });
       mod.then((d) => { if (diesmal === lauf && d && Date.now() - d.mod > MOD_PAUSE) platzMod.replaceChildren(modHinweis()); });
     }

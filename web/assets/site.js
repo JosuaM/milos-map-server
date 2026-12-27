@@ -29,10 +29,15 @@
   document.body.insertBefore(header, document.body.firstChild);
   // Konto oben rechts: Anmelden, Profil und Statistik (konto.js). Was die Seite noch nicht selbst laedt, kommt hier dazu.
   const kontoDa = () => window.S26Konto.knopf(document.getElementById('topKonto'));
+  try {
+    const me = /(?:^|; )s26_login=|^/.test(document.cookie) && localStorage.getItem('s26_login') && JSON.parse(localStorage.getItem('s26_me') || 'null')?.me;
+    const wer = me && (me.uuid || me.mc), knopf = document.getElementById('topKonto');
+    if (wer && knopf && !knopf.firstChild) knopf.innerHTML = '<img class="sk-kopfbild" style="width:28px;height:28px;border-radius:6px;image-rendering:pixelated" alt="" src="https://minotar.net/helm/' + encodeURIComponent(wer) + '/64">';
+  } catch (e) {}
   if (window.S26Konto) kontoDa();
   else {
     addEventListener('s26kontobereit', kontoDa, { once: true });
-    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=3'];
+    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=4'];
     for (const pfad of fehlt.filter(Boolean)) {
       const s = document.createElement('script');
       s.src = abs(pfad);
@@ -61,7 +66,7 @@
 
   // Zeichen vor den Menuepunkten, nach ihrer Aufschrift.
   const ZEICHEN = {
-    'Startseite': '<path d="M4 11.5L12 4l8 7.5"/><path d="M6.5 10.5V20h11v-9.5"/>',
+    'Startseite': '<path d="M3 11L12 3.5l9 7.5"/><path d="M5.5 9.5v11h13v-11"/><path d="M9.5 20.5v-6h5v6"/>',
     'Karte': '<path d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
     'Stats': '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
     'Galerie': '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3.5 3.5 2.5-2.5 4 4"/>',
@@ -69,7 +74,7 @@
     'CastCrafter Server': '<rect x="4" y="4.500" width="16" height="6.500" rx="1.500"/><rect x="4" y="13" width="16" height="6.500" rx="1.500"/><path d="M7.500 7.800h.01M7.500 16.300h.01"/>',
   };
   const zeichen = (name) => ZEICHEN[name]
-    ? '<svg class="tn-zeichen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ZEICHEN[name] + '</svg>'
+    ? '<svg class="tn-zeichen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ZEICHEN[name] + '</svg>'
     : '';
 
   function buildTopbar(sideMenu) {

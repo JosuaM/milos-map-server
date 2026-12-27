@@ -27,6 +27,15 @@
     } catch (e) {}
   };
   const melden = () => { onChange(); window.dispatchEvent(new Event("s26konto")); };
+  // Der letzte Stand bleibt im Browser: Kopf und Konto sind beim naechsten Seitenaufruf sofort da, der Server frischt sie danach auf.
+  const STAND = "s26_me";
+  const merke = () => {
+    try { me ? localStorage.setItem(STAND, JSON.stringify({ t: read().slice(-24), me, names })) : localStorage.removeItem(STAND); } catch (e) {}
+  };
+  try {
+    const alt = JSON.parse(localStorage.getItem(STAND) || "null");
+    if (alt && read() && alt.t === read().slice(-24)) { me = alt.me; names = alt.names || {}; }
+  } catch (e) {}
 
   // Rueckkehr von der Anmeldung: der Schluessel steht hinter dem # und wird sofort aus der Adresse entfernt
   if (API && location.hash.startsWith("#login=")) {
@@ -39,14 +48,14 @@
     if (read()) o.headers.Authorization = "Bearer " + read();
     const r = await fetch(API + path, o);
     const data = await r.json().catch(() => ({}));
-    if (r.status === 401) { write(""); me = null; }
+    if (r.status === 401) { write(""); me = null; merke(); }
     if (!r.ok) throw Object.assign(new Error(data.error || "Der Server antwortet nicht."), { status: r.status });
     return data;
   }
 
   async function refresh() {
     if (!API) return;
-    try { names = await call("/names"); } catch (e) { console.warn(e); }
+    const namen = call("/names").then((n) => { names = n; }, (e) => console.warn(e));
     clearTimeout(nochmal);
     if (!read()) me = null;
     else {
@@ -57,6 +66,8 @@
         if (read()) { nochmal = setTimeout(refresh, nochmalMs); nochmalMs = Math.min(300000, nochmalMs * 2); }
       }
     }
+    await namen;
+    merke();
     melden();
   }
 
@@ -103,7 +114,7 @@
     get loggedIn() { return !!read(); },
     get role() { return me && me.role || ""; },   // "owner" | "editor" | ""
     imgUrl: (id) => API + "/img/" + encodeURIComponent(id),
-    logout: () => { write(""); me = null; melden(); window.dispatchEvent(new Event("s26abgemeldet")); },
+    logout: () => { write(""); me = null; merke(); melden(); window.dispatchEvent(new Event("s26abgemeldet")); },
     onChange: (fn) => { onChange = fn; }
   };
 })();

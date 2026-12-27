@@ -228,6 +228,51 @@ function rollenNamen(env, rollen, member) {
   }
   return namen;
 }
+// Alle Rollen mit Namen und Beschreibung: dafuer braucht der Server einen Bot des Discord-Servers (Secret DISCORD_BOT_TOKEN).
+// Ping-Rollen bleiben weg. Eigene Texte: Variable ROLLEN_TEXTE = {"Rollenname":"Text"}, weitere Ping-Rollen: ROLLEN_VERSTECKT = "Name,Name".
+const PING = /ping|^survival[ -]?server[ -]?\d*$|^cc[ -]?events?([ -]?info)?$/i;
+const ROLLEN_TEXTE = {
+  Admin: "Leitet den Discord-Server und die Webseite.",
+  Mod: "Kümmert sich um Ordnung auf dem Discord.",
+  Supporter: "Hilft bei Fragen und Problemen.",
+  Dev: "Entwickelt Webseite, Karte und Mod.",
+  Mitglied: "Gehört zur Insel.",
+  Neuling: "Neu bei der Insel.",
+  "Verbündeter": "Befreundet mit der Insel, aber nicht Mitglied.",
+  Veteran: "Schon lange bei der Insel dabei.",
+};
+const AUSZEICHNUNG = /of the year|botty|\boty\b|award/i;
+function rollenText(env, name) {
+  let eigene = {};
+  try { eigene = JSON.parse(env.ROLLEN_TEXTE || "{}"); } catch {}
+  return eigene[name] || ROLLEN_TEXTE[name] || (AUSZEICHNUNG.test(name) ? "Auszeichnung aus der Award-Show der Insel." : "Rolle auf dem Insel-Discord.");
+}
+async function discordBot(env, pfad, sekunden) {
+  const merk = globalThis.caches?.default, schluessel = new Request("https://discord.merker.invalid/" + pfad);
+  const alt = merk && (await merk.match(schluessel));
+  if (alt) return alt.json();
+  const r = await fetch("https://discord.com/api/v10/" + pfad, { headers: { Authorization: "Bot " + env.DISCORD_BOT_TOKEN, "User-Agent": "insel-konto" }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error("Discord " + r.status);
+  const d = await r.json();
+  if (merk) await merk.put(schluessel, new Response(JSON.stringify(d), { headers: { "Cache-Control": "max-age=" + sekunden } }));
+  return d;
+}
+// null: kein Bot eingerichtet oder Discord antwortet nicht - dann gelten die Namen aus der Anmeldung.
+async function alleRollen(env, id) {
+  if (!env.DISCORD_BOT_TOKEN || !env.DISCORD_GUILD_ID) return null;
+  try {
+    const g = encodeURIComponent(env.DISCORD_GUILD_ID);
+    const [rollen, person] = await Promise.all([discordBot(env, `guilds/${g}/roles`, 600), discordBot(env, `guilds/${g}/members/${encodeURIComponent(id)}`, 120)]);
+    const meine = new Set(person.roles || []), versteckt = new Set(String(env.ROLLEN_VERSTECKT || "").split(",").map((x) => x.trim().toLowerCase()));
+    return rollen
+      .filter((r) => meine.has(r.id) && r.id !== env.DISCORD_GUILD_ID && !r.tags?.bot_id && !PING.test(r.name) && !versteckt.has(r.name.toLowerCase()))
+      .sort((a, b) => b.position - a.position)
+      .map((r) => ({ name: r.name, text: rollenText(env, r.name), farbe: htmlFarbe(r.color || 0) === "#000000" ? "" : htmlFarbe(r.color || 0) }));
+  } catch (e) {
+    console.warn(e?.message);
+    return null;
+  }
+}
 // Nur diese Rollen merkt sich die Sitzung.
 const gemerkteRollen = (env, rollen) => {
   const wichtig = new Set([ROLLE_MITGLIED, ROLLE_DEV, ...String(env.STAB_ROLLEN || STAB_INSEL).split(","), ...String(env.INSEL_ROLLEN || "").split(",")].map((t) => String(t).split("=").pop().trim()));
@@ -451,7 +496,7 @@ export default {
           id: session.id, name: session.name, role: await roleOf(env, session.id, session), stab: stabVon(session), member: r.member, mc: r.mc, all: r.all, markers: r.own,
           uuid: r.uuid,
           discord: { name: session.nick || session.name, benutzer: session.u || "", bild: session.av ? `https://cdn.discordapp.com/avatars/${session.id}/${session.av}.png?size=64` : "", seit: session.seit || null, dabei: !!session.gilde },
-          rollen: rollenNamen(env, session.rollen, r.member),
+          rollen: (await alleRollen(env, session.id)) || rollenNamen(env, session.rollen, r.member).map((name) => ({ name, text: rollenText(env, name) })),
           eigene: r.eigene.map((m) => {
             const n = all[m.id], pos = n?.pos && n.pos.ox === m.coordX && n.pos.oz === m.coordZ ? n.pos : null;
             return { id: m.id, titel: n?.name && n.orig === shownName(m) ? n.name : shownName(m), x: pos ? pos.x : m.coordX, z: pos ? pos.z : m.coordZ };

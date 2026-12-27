@@ -298,7 +298,7 @@ export default {
       return env.RAUM.get(env.RAUM.idFromName(biome[1]), { locationHint: "weur" }).fetch(request);
     }
     // Eigener Stand fuer das Konto der Webseite: nur mit Ausweis, das prueft das Durable Object.
-    const ich = /^\/([a-z0-9]{1,24})\/ich$/.exec(url.pathname);
+    const ich = /^\/([a-z0-9]{1,24})\/(?:ich|spielerbilder)$/.exec(url.pathname);
     if (ich && Object.hasOwn(kmap, ich[1])) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: PRIVATKOPF });
       if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
@@ -717,6 +717,12 @@ export class Karte extends DurableObject {
     }
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
+    if (was === "spielerbilder" && request.method === "GET") {
+      const wer = await this.kanal.ausweisZu(ausweisAus(request));
+      if (!wer) return berichtAntwort({ ok: false, fehler: "kein_recht" }, 401);
+      const uuid = url.searchParams.get("uuid") || "";
+      return berichtAntwort({ ok: true, bilder: /^[0-9a-f-]{32,36}$/i.test(uuid) ? this.kanal.blobs.vonSpieler(this.kanal.akteur(wer), uuid) : [] });
+    }
     if (was === "ich" && request.method === "GET") {
       const wer = await this.kanal.ausweisZu(ausweisAus(request));
       if (!wer) return berichtAntwort({ ok: false, fehler: "kein_recht" }, 401);
