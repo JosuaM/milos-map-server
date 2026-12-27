@@ -21,10 +21,21 @@ export const abgelaufen = (o, jetzt = Date.now()) => (o.typ === "notice" || o.ty
 
 const beteiligt = (a, o) => !!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid);
 
+export const imBoard = (a, b) => !!b && !b.geloescht && !!a.uuid && istMitglied(a) && (b.daten.leiter?.id === a.uuid || !!b.daten.mitglieder?.some((m) => m.id === a.uuid));
+export const leitet = (a, b) => istTeam(a) || (!!a.uuid && b.daten.leiter?.id === a.uuid);
+// Wer an einer Aufgabe arbeitet (aeltere Aufgaben kennen nur den einen).
+export const uebernehmer = (daten) => daten.uebernommen ?? (daten.uebernommenVon ? [{ id: daten.uebernommenVon.id, name: daten.uebernommenVon.name }] : []);
+export const platzFrei = (daten) => { const n = daten.plaetze ?? 1; return n === 0 || uebernehmer(daten).length < n; };
+
 // Sieht der Akteur dieses Objekt in seiner normalen Ansicht? moderation: die ausdrueckliche Teamsicht auf fremde Postfaecher
 // und Verlaeufe (wird protokolliert).
-export function sieht(a, o, { moderation = false, jetzt = Date.now() } = {}) {
+export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = null } = {}) {
   if (a.rolle === "dienst" || abgelaufen(o, jetzt)) return false;
+  // Gruppen und ihre Zeichnungen: nur wer drin ist, und das Team. board(id) liefert die Gruppe; ohne ihn bleibt es zu.
+  if (o.typ === "board") return istTeam(a) || imBoard(a, o);
+  if (o.typ === "drawing" && o.daten.board) return istTeam(a) || (!!board && imBoard(a, board(o.daten.board)));
+  // Ein Foto vor der Pruefung: nur das Team und wer es gemacht hat.
+  if (o.typ === "foto" && o.daten.zustand !== "frei") return istTeam(a) || (istMitglied(a) && !!a.uuid && o.erstelltVon?.id === a.uuid);
   if (o.typ === "inbox") {
     if (moderation && istTeam(a)) return true;
     if (!istMitglied(a) || !beteiligt(a, o) || o.daten.globalGeloeschtAm) return false;
@@ -58,8 +69,8 @@ export function darf(a, aktion, typ, o = null, daten = null) {
         case "aendern":
           // Oeffentlich und teamintern vergibt nur das Team: Helfer arbeiten im geschuetzten Bereich und am Inhalt.
           return istHelfer(a) && (istTeam(a) || daten?.sichtbarkeit === undefined || daten.sichtbarkeit === (o?.sichtbarkeit ?? "geschuetzt"));
-        case "uebernehmen": return o.daten.status === "offen" || o.daten.uebernommenVon?.id === a.uuid;
-        case "freigeben": return o.daten.uebernommenVon?.id === a.uuid || istTeam(a);
+        case "uebernehmen": return o.daten.status === "offen" || uebernehmer(o.daten).some((p) => p.id === a.uuid) || (o.daten.status !== "erledigt" && platzFrei(o.daten));
+        case "freigeben": return uebernehmer(o.daten).some((p) => p.id === a.uuid) || istTeam(a);
         case "abhaken": return true;
         case "loeschen": return istTeam(a);
         default: return false;
@@ -78,6 +89,13 @@ export function darf(a, aktion, typ, o = null, daten = null) {
       if (aktion === "anlegen") return true;
       if (aktion === "aendern" || aktion === "fortschreiben") return eigen;
       return aktion === "loeschen" && (eigen || istTeam(a));
+    case "board":
+      if (aktion === "anlegen") return !!a.uuid;
+      return ["einladen", "ausladen", "loeschen"].includes(aktion) && leitet(a, o);
+    case "foto":
+      if (aktion === "anlegen") return !!a.uuid;
+      if (aktion === "aendern") return istTeam(a);
+      return aktion === "loeschen" && (istTeam(a) || eigen);
     case "time":
       return aktion === "anlegen" && a.spiel === true;
     case "trace":
@@ -105,6 +123,7 @@ export function gekuerzt(a, o) {
   // Wer die Zeit gemeldet hat und wie sicher sie ist, geht hoechstens das Team an.
   if (o.typ === "time") for (const feld of ["gemeldetVon", "vertrauen", "quellen"]) delete aus.daten[feld];
   if (o.typ === "time") delete aus.erstelltVon;
+  if (aus.daten.uebernommen && oeffentlich) aus.daten.uebernommen = aus.daten.uebernommen.map((p) => ({ name: p.name }));
   for (const feld of ["uebernommenVon", "erledigtVon", "spieler", "sender", "empfaenger", "quelle", "gestartetVon", "beendetVon", "globalGeloeschtVon"]) {
     if (aus.daten[feld]) aus.daten[feld] = wer(aus.daten[feld]);
   }

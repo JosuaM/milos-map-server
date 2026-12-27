@@ -1,13 +1,13 @@
 // Die Objektarten: Grenzen und Pruefung der Eingaben (Vertrag Etappe 3, Abschnitte 4, 5, 9). Reine Funktionen, keine Rechte.
 import { DIMS } from "../welten.js";
 
-export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone"];
+export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone", "board", "foto"];
 export const SICHTEN = ["oeffentlich", "geschuetzt", "teamintern"];
 
 export const GRENZEN = {
   waypoint_set: { karte: 100, welt: 30, tage: 3 },
-  waypoint: { karte: 2000, set: 300, bytes: 4096, fotos: 8 },
-  task: { karte: 1000, bereich: 400, bytes: 12 * 1024, material: 60, bilder: 8 },
+  waypoint: { karte: 2000, set: 300, bytes: 4096, fotos: 8, bilder: 8 },
+  task: { karte: 1000, bereich: 400, bytes: 12 * 1024, material: 60, bilder: 8, plaetze: 20 },
   death: { karte: 500, spieler: 25 },
   notice: { karte: 100, tage: { system: 30, event: 7, discord: 7 } },
   event: { karte: 100, aktiv: 10, bytes: 4096 },
@@ -15,6 +15,8 @@ export const GRENZEN = {
   drawing: { karte: 1000, ersteller: 150, punkte: 2000, bytes: 16 * 1024 },
   zone: { aktiv: 200 },
   blob: { bytes: 700 * 1024, mindestens: 100 },
+  board: { karte: 200, leiter: 10, mitglieder: 50 },
+  foto: { karte: 2000, jeTag: 20, jeMonat: 200 },
 };
 
 export class Fehler extends Error {
@@ -77,6 +79,8 @@ const fotos = (v) => {
   if (!Array.isArray(v) || v.length > GRENZEN.waypoint.fotos) falsch("Fotos");
   return [...new Set(v.map((f) => (typeof f === "string" && /^fotos\/[A-Za-z0-9][A-Za-z0-9._-]{0,90}\.(webp|jpe?g|png)$/.test(f) ? f : falsch("Foto"))))];
 };
+// Plan eines Orts: ein Bild der Webseite, Pfad relativ zu s26map/.
+const plan = (v) => (v === null || v === "" ? "" : typeof v === "string" && v.length <= 120 && !v.includes("..") && /^[A-Za-z0-9_-][A-Za-z0-9._/-]*\.(webp|jpe?g|png)$/.test(v) ? v : falsch("Plan"));
 const positionen = (v) => {
   if (!v || typeof v !== "object") falsch("Positionen");
   nurBekannte(v, DIMS);
@@ -111,6 +115,10 @@ const FELDER = {
     fotos,
     kopplung: (v) => wahl(v, ["gekoppelt", "entkoppelt"], "Kopplung"),
     mitglieder: (v) => zeile(v, 200),
+    bilder: (v) => bilder(v),
+    ortsart: (v) => (v === null ? null : wahl(v, ["dorf", "schloss"], "Ortsart")),
+    kurztext: (v) => zeile(v, 300),
+    plan,
   },
   task: {
     titel: (v) => zeile(v, 80, true, "Titel"),
@@ -119,6 +127,11 @@ const FELDER = {
     bilder,
     bereich: (v) => wahl(v, ["karte", "dorf", "schloss", "event"], "Bereich"),
     event: (v) => (v === null ? null : kennung(v, "Event")),
+    kategorie: (v) => (v === null ? null : wahl(v, ["ressourcen", "bauen"], "Kategorie")),
+    bauart: (v) => (v === null ? null : wahl(v, ["frei", "vorlage", "schematic"], "Bauart")),
+    vorlage: (v) => (v === null ? null : zeile(v, 80, false, "Vorlage")),
+    notizen: (v) => (v === null ? null : absatz(v, 500, false, "Notizen")),
+    plaetze: (v) => (Number.isInteger(v) && v >= 0 && v <= GRENZEN.task.plaetze ? v : falsch("Plaetze")),
   },
   death: {
     x: koordinate, y: (v) => (hoehe(v) ?? falsch("Hoehe")), z: koordinate,
@@ -149,6 +162,17 @@ const FELDER = {
     breite: (v) => (Number.isInteger(v) && v >= 1 && v <= 32 ? v : falsch("Breite")),
     punkte: (v) => punkte(v),
     zustand: (v) => wahl(v, ["offen", "fertig"], "Zustand"),
+    board: (v) => kennung(v, "Gruppe"),
+  },
+  board: {
+    name: (v) => zeile(v, 40, true, "Name"),
+  },
+  foto: {
+    blob: (v) => kennung(v, "Bild"),
+    richtung: (v) => (Number.isFinite(v) && v >= 0 && v < 360 ? Math.round(v) % 360 : falsch("Richtung")),
+    neigung: (v) => (Number.isFinite(v) && v >= -90 && v <= 90 ? Math.round(v) : falsch("Neigung")),
+    aufgenommen: (v) => (typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("aufgenommen")),
+    zustand: (v) => wahl(v, ["frei"], "Zustand"),
   },
   zone: {
     zweck: (v) => wahl(v, ["sperre"], "Zweck"),
@@ -180,9 +204,11 @@ const PFLICHT = {
   inbox: ["empfaenger", "text"],
   drawing: ["form", "farbe", "breite", "punkte"],
   zone: ["x1", "z1", "x2", "z2"],
+  board: ["name"],
+  foto: ["blob", "richtung", "neigung", "aufgenommen"],
 };
 // Nach dem Anlegen nicht mehr aenderbar.
-const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"] };
+const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"], drawing: ["board"], foto: ["blob", "richtung", "neigung", "aufgenommen"] };
 
 // Prueft die Fachfelder. neu: Anlegen (Pflichtfelder), sonst Aendern (nur die genannten Felder). Zurueck: die sauberen Felder.
 export function felderPruefen(typ, daten, neu) {

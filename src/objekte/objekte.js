@@ -1,7 +1,7 @@
 // Die Objektoperationen (Vertrag Etappe 3, 4, 5 und 8.3). Eine Anfrage, eine Antwort und die Ereignisse, die daraus folgen.
 // Verbindungen kennt dieses Modul nicht: Wer was davon erfaehrt, entscheidet kanal.js mit denselben Regeln (rechte.js).
 import { TYPEN, GRENZEN, Fehler, felderPruefen, kopplungPruefen, punkte, packenPunkte, entpackenPunkte, ort, dimension, uuid, groesse, zeile } from "./typen.js";
-import { sieht, darf, gekuerzt, istTeam, istHelfer, istMitglied, abgelaufen } from "./rechte.js";
+import { sieht, darf, gekuerzt, istTeam, istHelfer, istMitglied, abgelaufen, imBoard, uebernehmer } from "./rechte.js";
 
 const SEITE = 60000;                                  // so viele Zeichen Objekte je Antwort, dann wird geblaettert
 const EIMER = { platz: 40, jeSekunde: 3 };            // Bremse gegen Anfragenfluten je Akteur
@@ -38,18 +38,20 @@ export function ausgabe(o) {
 export const fuer = (a, o) => gekuerzt(a, ausgabe(o));
 
 // Haette der Akteur dieses Objekt frueher sehen koennen? Nur dann erfaehrt er beim Nachholen, dass es weg ist.
-function konnteSehen(a, o, moderation) {
+function konnteSehen(a, o, moderation, board) {
   if (o.typ === "inbox") return (moderation && istTeam(a)) || (!!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid));
   if (o.typ === "trace") return !!a.uuid && o.daten.spieler?.id === a.uuid;
+  // Wer ausgeladen wurde, muss erfahren, dass Gruppe und Striche weg sind (nur die ID, kein Inhalt).
+  if (o.typ === "board" || (o.typ === "drawing" && o.daten.board)) return istMitglied(a);
   if (istTeam(a)) return true;
-  return sieht(a, { ...o, sichtbarkeit: o.war, daten: { ...o.daten, bis: undefined } });
+  return sieht(a, { ...o, geloescht: undefined, sichtbarkeit: o.war, daten: { ...o.daten, bis: undefined } }, { board });
 }
 
 const SICHTBAR_ALS = {
   waypoint_set: ["oeffentlich", "geschuetzt", "teamintern"],
   task: ["oeffentlich", "geschuetzt", "teamintern"],
   notice: ["oeffentlich", "geschuetzt", "teamintern"],
-  death: ["geschuetzt"], event: ["geschuetzt"], inbox: ["geschuetzt"], drawing: ["geschuetzt"], zone: ["geschuetzt"],
+  death: ["geschuetzt"], event: ["geschuetzt"], inbox: ["geschuetzt"], drawing: ["geschuetzt"], zone: ["geschuetzt"], board: ["geschuetzt"], foto: ["geschuetzt"],
 };
 
 export class Objekte {
@@ -62,6 +64,11 @@ export class Objekte {
     this.ablage.sql.exec("CREATE TABLE IF NOT EXISTS zeilenbremse (wer TEXT PRIMARY KEY, tag INTEGER NOT NULL, team INTEGER NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID");
     this.tag = { tag: 0, mitglieder: 0, je: new Map() };
     this.offen = new Set();                          // Striche, die noch nicht auf der Platte sind
+  }
+
+  // Sieht dieser Akteur das Objekt? Mit dem Nachschlagen der Gruppen.
+  sieht(a, o, opt = {}) {
+    return sieht(a, o, { ...opt, board: (id) => this.ablage.holen("board", id) });
   }
 
   bremse(a) {
@@ -125,7 +132,8 @@ export class Objekte {
       if (aktion === "lesen") erg = await this.lesen(a, m);
       else if (aktion === "stumm" && m.typ === "inbox") erg = this.stumm(a, m.daten);
       else if (aktion === "blob_anbieten") {
-        if (!istHelfer(a)) throw new Fehler("kein_recht");
+        if (m.typ === "foto" ? !(istMitglied(a) && a.uuid) : !istHelfer(a)) throw new Fehler("kein_recht");
+        if (m.typ === "foto" ? m.daten?.zweck !== "foto" : m.daten?.zweck === "foto") throw new Fehler("ungueltig", "zweck");
         if (!this.blobs) throw new Fehler("nicht_verfuegbar");
         erg = await this.blobs.anbieten(a, m.daten);
       } else {
@@ -159,7 +167,7 @@ export class Objekte {
     const jetzt = this.jetzt(), sicht = { moderation, jetzt };
     if (m.objektId !== undefined) {
       const o = m.typ && this.ablage.holen(m.typ, m.objektId);
-      if (!o || o.geloescht || !sieht(a, o, sicht)) throw new Fehler("nicht_gefunden");
+      if (!o || o.geloescht || !this.sieht(a, o, sicht)) throw new Fehler("nicht_gefunden");
       return { rev: o.rev, objekt: fuer(a, o) };
     }
     let ab = Number.isSafeInteger(m.ab) && m.ab >= 0 ? m.ab : null;
@@ -185,9 +193,9 @@ export class Objekte {
     let menge = 0, weiter = null, letzte = nach;
     for (const o of kandidaten) {
       let eintrag = null, ziel = objekte;
-      if (!o.geloescht && sieht(a, o, sicht)) {
+      if (!o.geloescht && this.sieht(a, o, sicht)) {
         if (passt(o)) eintrag = fuer(a, o);
-      } else if (ab !== null && konnteSehen(a, o, moderation)) {
+      } else if (ab !== null && konnteSehen(a, o, moderation, (id) => this.ablage.holen("board", id))) {
         eintrag = { typ: o.typ, objektId: o.id, rev: o.rev };
         ziel = geloescht;
       }
@@ -236,7 +244,7 @@ export class Objekte {
   // Alles, was ein Akteur gerade sieht (Momentaufnahme fuer zusehen).
   bestand(a, typen) {
     const jetzt = this.jetzt(), aus = [];
-    for (const typ of typen) for (const o of this.ablage.art(typ).values()) if (!o.geloescht && sieht(a, o, { jetzt })) aus.push(fuer(a, o));
+    for (const typ of typen) for (const o of this.ablage.art(typ).values()) if (!o.geloescht && this.sieht(a, o, { jetzt })) aus.push(fuer(a, o));
     return aus;
   }
 
@@ -280,6 +288,9 @@ export class Objekte {
       : o.typ === "task" ? { bereich: o.daten.bereich }
       : o.typ === "waypoint" ? { set: o.daten.set }
       : o.typ === "death" ? { spieler: o.daten.spieler }
+      : o.typ === "board" ? { leiter: o.daten.leiter, mitglieder: o.daten.mitglieder }
+      : o.typ === "drawing" && o.daten.board ? { board: o.daten.board }
+      : o.typ === "foto" ? { zustand: o.daten.zustand }
       : {};
     const neu = { ...o, rev: o.rev + 1, daten, ort: null, geaendertVon: wer, geaendertAm: zeit, geloescht: { am: zeit, von: wer, ...(grund ? { grund } : {}) } };
     this.offen.delete(o.id);
@@ -319,6 +330,7 @@ export class Objekte {
         felder.kopplung ??= "gekoppelt";
         kopplungPruefen(felder);
         this.wegpunktOrt(o);
+        this.bilderPruefen(a, felder.bilder, []);
         this.grenze(lebende.length, GRENZEN.waypoint.karte, "Wegpunkte je Karte");
         this.grenze(lebende.filter((w) => w.daten.set === felder.set).length, GRENZEN.waypoint.set, "Wegpunkte je Set");
         if (groesse(felder) > GRENZEN.waypoint.bytes) throw new Fehler("limit", "Wegpunkt zu gross");
@@ -327,7 +339,7 @@ export class Objekte {
       case "task": {
         this.ortHuelle(o, daten, true);
         Object.assign(felder, { beschreibung: felder.beschreibung ?? "", material: felder.material ?? [], bilder: felder.bilder ?? [], bereich: felder.bereich ?? "karte",
-          status: "offen", uebernommenVon: null, uebernommenAm: null, erledigtVon: null, erledigtAm: null });
+          status: "offen", uebernommen: [], uebernommenVon: null, uebernommenAm: null, erledigtVon: null, erledigtAm: null });
         o.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit, "geschuetzt");
         this.eventGibt(felder.event);
         this.grenze(lebende.length, GRENZEN.task.karte, "Aufgaben je Karte");
@@ -391,6 +403,10 @@ export class Objekte {
         this.grenze(lebende.length, GRENZEN.drawing.karte, "Zeichnungen je Karte");
         this.grenze(lebende.filter((d) => d.erstelltVon.id === a.uuid).length, GRENZEN.drawing.ersteller, "Zeichnungen je Ersteller");
         felder.zustand ??= "fertig";
+        if (felder.board) {
+          const b = this.ablage.holen("board", felder.board);
+          if (!b || b.geloescht || !(istTeam(a) || imBoard(a, b))) throw new Fehler("nicht_gefunden", "Gruppe");
+        }
         this.strich(o, felder.punkte);
         break;
       }
@@ -401,6 +417,23 @@ export class Objekte {
         this.zoneRichten(o);
         this.zonenGrenze(o);
         this.ablage.audit("zone.anlegen", alsAkteur(a), { id: o.id }, jetzt);
+        break;
+      }
+      case "board": {
+        o.welt = this.welt(daten.welt, true);
+        this.grenze(lebende.length, GRENZEN.board.karte, "Gruppen je Karte");
+        this.grenze(lebende.filter((b) => b.daten.leiter.id === a.uuid).length, GRENZEN.board.leiter, "eigene Gruppen");
+        Object.assign(felder, { leiter: { id: a.uuid, name: a.name }, mitglieder: [] });
+        break;
+      }
+      case "foto": {
+        o.welt = this.welt(daten.welt, true);
+        o.dimension = dimension(daten.dimension);
+        o.ort = ort(daten.ort);
+        this.grenze(lebende.length, GRENZEN.foto.karte, "Fotos je Karte");
+        if (!this.blobs?.fotoFrei(a, felder.blob)) throw new Fehler("nicht_gefunden", "Bild");
+        // Wer die Karte auch im Web nutzen darf, teilt ohne Pruefung.
+        felder.zustand = this.direkt(a) ? "frei" : "wartet";
         break;
       }
       default: throw new Fehler("ungueltig", "Objektart");
@@ -435,6 +468,13 @@ export class Objekte {
     for (const id of bilder) {
       if (!bisherigeBilder.includes(id) && !this.blobs?.darfAnhaengen(a, id)) throw new Fehler("nicht_gefunden", "Bild");
     }
+  }
+  direkt(a) {
+    return istTeam(a) || !!a.discord || !!this.webZugang?.(a.uuid);
+  }
+  // Bilder an einem Wegpunkt: nur eigene hochgeladene, das Team auch fremde.
+  bilderPruefen(a, neue, bisherige) {
+    for (const id of neue ?? []) if (!bisherige.includes(id) && !this.blobs?.darfAnhaengen(a, id)) throw new Fehler("nicht_gefunden", "Bild");
   }
   noticeBis(felder) {
     const bis = Date.parse(felder.bis), jetzt = this.jetzt();
@@ -506,7 +546,7 @@ export class Objekte {
     const moderation = istTeam(a);
     const alt = this.ablage.holen(typ, m.objektId);
     // Wer ein Objekt nicht sehen darf, erfaehrt auch nicht, dass es das gibt.
-    if (!alt || alt.geloescht || !sieht(a, alt, { moderation, jetzt: this.jetzt() })) throw new Fehler("nicht_gefunden");
+    if (!alt || alt.geloescht || !this.sieht(a, alt, { moderation, jetzt: this.jetzt() })) throw new Fehler("nicht_gefunden");
     if (!darf(a, aktion, typ, alt, daten)) throw new Fehler("kein_recht");
     if (aktion === "fortschreiben") return this.fortschreiben(a, alt, daten, ereignisse);
     if (m.rev !== alt.rev) {
@@ -522,7 +562,10 @@ export class Objekte {
       if (typ === "waypoint_set") {
         for (const w of this.ablage.lebende("waypoint")) if (w.daten.set === alt.id) this.entfernen(w, wer, ereignisse, "Set geloescht");
       }
-      if (typ === "zone" || typ === "inbox" || (fremd && (typ === "drawing" || typ === "death" || typ === "task"))) this.ablage.audit(typ + ".loeschen", wer, { id: alt.id }, this.jetzt());
+      if (typ === "board") {
+        for (const d of [...this.ablage.lebende("drawing")]) if (d.daten.board === alt.id) this.entfernen(d, wer, ereignisse, "Gruppe geloescht");
+      }
+      if (typ === "zone" || typ === "inbox" || (fremd && ["drawing", "death", "task", "board", "foto"].includes(typ))) this.ablage.audit(typ + ".loeschen", wer, { id: alt.id }, this.jetzt());
       const weg = this.entfernen(alt, wer, ereignisse);
       return { rev: weg.rev, objekt: null };
     }
@@ -535,13 +578,32 @@ export class Objekte {
       }
       case "uebernehmen": {
         if (alt.daten.status === "erledigt") throw new Fehler("konflikt", "schon erledigt");
-        Object.assign(neu.daten, { status: "uebernommen", uebernommenVon: wer, uebernommenAm: zeit });
+        const liste = [...uebernehmer(alt.daten)], ich = a.uuid || a.discord;
+        if (!liste.some((p) => p.id === ich)) liste.push({ id: ich, name: wer.name });
+        Object.assign(neu.daten, { status: "uebernommen", uebernommen: liste, uebernommenVon: alt.daten.uebernommenVon || wer, uebernommenAm: alt.daten.uebernommenAm || zeit });
         break;
       }
       case "freigeben": {
         if (alt.daten.status !== "uebernommen") throw new Fehler("konflikt", "nicht uebernommen");
-        if (alt.daten.uebernommenVon.id !== (a.uuid || a.discord)) this.ablage.audit("task.freigeben", wer, { id: alt.id }, this.jetzt());
-        Object.assign(neu.daten, { status: "offen", uebernommenVon: null, uebernommenAm: null });
+        const bisher = uebernehmer(alt.daten), ich = a.uuid || a.discord;
+        // Nur sich selbst; das Team ohne eigene Uebernahme raeumt alle ab.
+        const liste = bisher.some((p) => p.id === ich) ? bisher.filter((p) => p.id !== ich) : [];
+        if (!bisher.some((p) => p.id === ich)) this.ablage.audit("task.freigeben", wer, { id: alt.id }, this.jetzt());
+        const erster = !liste.length ? null : liste[0].id === alt.daten.uebernommenVon?.id ? alt.daten.uebernommenVon : { art: "minecraft", ...liste[0] };
+        Object.assign(neu.daten, { status: liste.length ? "uebernommen" : "offen", uebernommen: liste, uebernommenVon: erster, uebernommenAm: liste.length ? alt.daten.uebernommenAm : null });
+        break;
+      }
+      case "einladen":
+      case "ausladen": {
+        if (typ !== "board") throw new Fehler("ungueltig", "Aktion");
+        const wen = uuid(daten.uuid), liste = alt.daten.mitglieder.filter((p) => p.id !== wen);
+        if (aktion === "einladen") {
+          const p = this.person(wen);
+          if (!p || wen === alt.daten.leiter.id) throw new Fehler("nicht_gefunden", "Spieler");
+          this.grenze(liste.length, GRENZEN.board.mitglieder, "Mitglieder der Gruppe");
+          liste.push({ id: p.id, name: p.name });
+        }
+        neu.daten.mitglieder = liste;
         break;
       }
       case "abhaken": {
@@ -559,12 +621,16 @@ export class Objekte {
       default: throw new Fehler("ungueltig", "Aktion");
     }
     this.speichern(neu, aktion, wer, ereignisse, alt);
+    // Neu Eingeladene holen nur Geaendertes nach: Die Striche der Gruppe bekommen deshalb einen neuen Stand.
+    if (aktion === "einladen") {
+      for (const d of [...this.ablage.lebende("drawing")]) if (d.daten.board === neu.id) this.speichern({ ...d, rev: d.rev + 1 }, "aendern", wer, ereignisse, d);
+    }
     if (aktion === "abhaken") this.meldung("notice_" + neu.id, {
       titel: (neu.daten.status === "erledigt" ? "Abgehakt: " : "Wieder offen: ") + alt.daten.titel.slice(0, 60),
       text: zeile(wer.name, 40), art: "system", aktion: "aufgaben_oeffnen", bis: new Date(this.jetzt() + 7 * TAG).toISOString(),
     }, "teamintern", neu.welt, wer, ereignisse);
     if (typ === "event") this.eventMeldung(neu, wer, ereignisse);
-    const nochSichtbar = sieht(a, neu, { moderation, jetzt: this.jetzt() });
+    const nochSichtbar = this.sieht(a, neu, { moderation, jetzt: this.jetzt() });
     return { rev: neu.rev, objekt: nochSichtbar ? fuer(a, neu) : null };
   }
 
@@ -594,6 +660,7 @@ export class Objekte {
         if (daten.welt !== undefined && daten.welt !== alt.welt) throw new Fehler("ungueltig", "Welt kommt vom Set");
         kopplungPruefen(neu.daten);
         this.wegpunktOrt(neu);
+        this.bilderPruefen(a, felder.bilder, alt.daten.bilder ?? []);
         if (groesse(neu.daten) > GRENZEN.waypoint.bytes) throw new Fehler("limit", "Wegpunkt zu gross");
         break;
       }

@@ -55,7 +55,7 @@ export class Kanal {
     this.verlauf = new Verlauf(this.ablage, this.name, weltGibt);
     this.zeit = new Zeit(this.ablage, this.name);
     this.blobs = new Blobs({ sql: karte.sql, ablage: this.ablage, karte: this.name, r2: () => karte.einbau.r2, budget: () => JSON.parse(karte.env.BLOBS || "{}")[this.name] || 0, secret: () => this.secret() });
-    this.objekte = new Objekte({ ablage: this.ablage, karte: this.name, weltGibt, person: (u) => this.person(u), blobs: this.blobs, verlauf: this.verlauf, zeit: this.zeit });
+    this.objekte = new Objekte({ ablage: this.ablage, karte: this.name, weltGibt, person: (u) => this.person(u), blobs: this.blobs, verlauf: this.verlauf, zeit: this.zeit, webZugang: (u) => this.webZugang(u) });
     this.liste = null;              // die zuletzt gelesene Mitgliederquelle
     this.dienstZeiten = [];
     this.zonenStand = null;
@@ -91,6 +91,16 @@ export class Kanal {
     const verw = this.k.verw, v = verw.v;
     if (uuid) return !!(verw.rolle(uuid) || v.mitglieder?.[uuid] || v.helfer?.[uuid] || this.liste?.uuids.has(uuid)) || !mitgliederKonfiguriert(this.k.env, this.name);
     return !!discord && !!this.liste?.ids.has(discord);
+  }
+
+  // Darf dieser Spieler die Karte auch im Web nutzen (Discord verknuepft)? Dann braucht sein Foto keine Pruefung.
+  webZugang(uuid) {
+    return !!uuid && (!!this.k.verw.v.mitglieder?.[uuid]?.discord || [...(this.liste?.discord?.values() ?? [])].includes(uuid));
+  }
+
+  // Was der Server kann: Die Mod zeigt nur, was hier steht.
+  funktionen(a) {
+    return ["aufgabenfelder", "gruppen", "fotos", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
   }
 
   // Ein Spieler dieser Karte (als Empfaenger einer Nachricht oder zum Anzeigen), sonst null.
@@ -229,12 +239,12 @@ export class Kanal {
         let n = null;
         if (e.delta) {
           const { o, punkte } = e.delta;
-          if (sieht(a, o, { jetzt })) n = { typ: o.typ, aenderung: this.ablage.stand, objektId: o.id, rev: o.rev, anhang: { punkte } };
+          if (this.objekte.sieht(a, o, { jetzt })) n = { typ: o.typ, aenderung: this.ablage.stand, objektId: o.id, rev: o.rev, anhang: { punkte } };
         } else {
           const { vorher, nachher } = e;
           const kopf = { typ: nachher.typ, aenderung: nachher.aenderung || this.ablage.stand, objektId: nachher.id, rev: nachher.rev };
-          if (!nachher.geloescht && sieht(a, nachher, { jetzt })) n = { ...kopf, objekt: fuer(a, nachher) };
-          else if (vorher && !vorher.geloescht && sieht(a, vorher, { jetzt })) n = { ...kopf, geloescht: true };
+          if (!nachher.geloescht && this.objekte.sieht(a, nachher, { jetzt })) n = { ...kopf, objekt: fuer(a, nachher) };
+          else if (vorher && !vorher.geloescht && this.objekte.sieht(a, vorher, { jetzt })) n = { ...kopf, geloescht: true };
         }
         if (!n) continue;
         json(ws, { objektNeu: n });
@@ -285,7 +295,7 @@ export class Kanal {
     ws.serializeAttachment(an);
     const akteur = this.akteur({ ...an, spiel: true });
     const extra = {
-      objektformat: 1, objekte: { aenderung: this.ablage.stand, typen: TYPEN }, geschuetzteErkundung: !!this.k.geschuetzt(this.welten()?.find((w) => w.id === an.welt) ?? null),
+      objektformat: 1, objekte: { aenderung: this.ablage.stand, typen: TYPEN }, funktionen: this.funktionen(akteur), geschuetzteErkundung: !!this.k.geschuetzt(this.welten()?.find((w) => w.id === an.welt) ?? null),
       ...(this.k.geschuetzt(this.welten()?.find((w) => w.id === an.welt) ?? null) ? { hoehlen: STUFEN_Y } : {}), welt: an.welt || null, ...this.grundlagen(),
       sperrzonen: this.objekte.bestand(akteur, ["zone"]), mitglieder: await this.kanalToken(an),
       rolle: akteur.rolle, helfer: akteur.helfer || istTeam(akteur), postfach: { ungelesen: this.ungelesen(an.uuid) },
@@ -456,7 +466,7 @@ export class Kanal {
     const akteur = this.akteur(neu);
     const ereignisse = [];
     if (!wer.uuid && !akteur.voll) this.webleser(wer, ereignisse);
-    json(ws, { angemeldet: { ok: true, rolle: akteur.rolle, voll: darfVoll(akteur), helfer: !!akteur.helfer || istTeam(akteur), aenderung: this.ablage.stand, bis: new Date(wer.bis).toISOString(), neuLaden: false, ...this.grundlagen(),
+    json(ws, { angemeldet: { ok: true, funktionen: this.funktionen(akteur), rolle: akteur.rolle, voll: darfVoll(akteur), helfer: !!akteur.helfer || istTeam(akteur), aenderung: this.ablage.stand, bis: new Date(wer.bis).toISOString(), neuLaden: false, ...this.grundlagen(),
       ...(wer.uuid ? { uuid: wer.uuid, postfach: { ungelesen: this.ungelesen(wer.uuid) } } : {}) } });
     this.verteilen(ereignisse);
     await k.wecker();

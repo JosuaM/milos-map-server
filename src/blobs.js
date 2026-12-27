@@ -47,20 +47,35 @@ export class Blobs {
 
   async anbieten(a, daten) {
     const { zweck, mime, bytes, sha256 } = daten || {};
-    if (zweck !== "task" || !Object.hasOwn(ARTEN, mime) || !Number.isInteger(bytes) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) throw new Fehler("ungueltig");
+    if (!["task", "foto"].includes(zweck) || (zweck === "foto" && mime !== "image/jpeg") || !Object.hasOwn(ARTEN, mime) || !Number.isInteger(bytes) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) throw new Fehler("ungueltig");
     if (bytes < GRENZEN.blob.mindestens || bytes > GRENZEN.blob.bytes) throw new Fehler("limit", "Bildgroesse");
     await this.aufraeumen();                 // vor der Platzpruefung: Ein voller Speicher bliebe sonst voll
     this.platz(bytes);
-    const felder = { wer: a.uuid || a.discord || "betreiber", mime, bytes, sha: sha256, nonce: hex(crypto.getRandomValues(new Uint8Array(12))) };
+    if (zweck === "foto") this.fotoGrenze(a.uuid);
+    const felder = { ...(zweck === "foto" ? { zweck } : {}), wer: a.uuid || a.discord || "betreiber", mime, bytes, sha: sha256, nonce: hex(crypto.getRandomValues(new Uint8Array(12))) };
     return { uploadToken: await ausstellen("upload", this.karte, felder, this.secret(), this.jetzt()) };
   }
 
+  // Fotos darf jedes Mitglied hochladen, deshalb eine eigene Grenze je Person.
+  fotoGrenze(uuid) {
+    const jetzt = new Date(this.jetzt());
+    const seit = (t) => this.sql.exec(`SELECT COUNT(*) AS n FROM blobs WHERE uploader = ? AND zeit >= ? AND daten LIKE '%"zweck":"foto"%'`, uuid, t).toArray()[0].n;
+    if (seit(Date.UTC(jetzt.getUTCFullYear(), jetzt.getUTCMonth(), jetzt.getUTCDate())) >= GRENZEN.foto.jeTag || seit(Date.UTC(jetzt.getUTCFullYear(), jetzt.getUTCMonth(), 1)) >= GRENZEN.foto.jeMonat) {
+      throw new Fehler("limit", "zu viele Fotos");
+    }
+  }
+  // Ein eigenes, hochgeladenes Foto, das noch an keinem Marker haengt.
+  fotoFrei(a, id) {
+    const b = this.holen(id);
+    return !!b && b.zweck === "foto" && b.uploader === a.uuid && !this.ablage.lebende("foto").some((f) => f.daten.blob === id);
+  }
+
   // Legt ein geprueftes Bild ab. inhalt ist schon vollstaendig gelesen.
-  async ablegen(inhalt, mime, uploader, nonce = "", id = neueId("blob", this.jetzt())) {
+  async ablegen(inhalt, mime, uploader, nonce = "", id = neueId("blob", this.jetzt()), zweck = "") {
     this.platz(inhalt.length);
     const sha256 = hex(await crypto.subtle.digest("SHA-256", inhalt));
     await this.r2().put(this.schluessel(id), inhalt);
-    this.sql.exec("INSERT OR REPLACE INTO blobs VALUES (?, ?, ?, ?, ?, ?)", id, uploader, inhalt.length, this.jetzt(), nonce, JSON.stringify({ mime, sha256 }));
+    this.sql.exec("INSERT OR REPLACE INTO blobs VALUES (?, ?, ?, ?, ?, ?)", id, uploader, inhalt.length, this.jetzt(), nonce, JSON.stringify({ mime, sha256, ...(zweck ? { zweck } : {}) }));
     this.ablage.geschrieben++;
     return { id, mime, bytes: inhalt.length, sha256 };
   }
@@ -75,7 +90,7 @@ export class Blobs {
       if (hex(await crypto.subtle.digest("SHA-256", koerper)) !== t.sha) throw new Fehler("ungueltig", "Pruefsumme");
       if (this.sql.exec("SELECT 1 FROM blobs WHERE nonce = ?", t.nonce).toArray().length) throw new Fehler("abgelaufen", "Freigabe schon benutzt");
       await this.aufraeumen();
-      return { status: 200, daten: { ok: true, blob: await this.ablegen(koerper, mime, t.wer, t.nonce) } };
+      return { status: 200, daten: { ok: true, blob: await this.ablegen(koerper, mime, t.wer, t.nonce, undefined, t.zweck) } };
     } catch (e) {
       if (!(e instanceof Fehler)) throw e;
       return { status: e.code === "nicht_verfuegbar" ? 503 : 400, daten: { ok: false, fehler: e.code, hinweis: e.message } };
@@ -84,7 +99,7 @@ export class Blobs {
 
   // Alle Aufgaben, die auf dieses Bild zeigen.
   referenzen(id) {
-    return this.ablage.lebende("task").filter((t) => t.daten.bilder?.includes(id));
+    return [...["task", "waypoint"].flatMap((typ) => [...this.ablage.lebende(typ)].filter((o) => o.daten.bilder?.includes(id))), ...[...this.ablage.lebende("foto")].filter((f) => f.daten.blob === id)];
   }
   darfAnhaengen(a, id) {
     const b = this.holen(id);
@@ -133,7 +148,7 @@ export class Blobs {
   async aufraeumen() {
     const alt = this.sql.exec("SELECT id FROM blobs WHERE zeit < ?", this.jetzt() - BILDER.verwaistMs).toArray();
     if (!alt.length) return;
-    const benutzt = new Set(this.ablage.lebende("task").flatMap((t) => t.daten.bilder || []));
+    const benutzt = new Set([...["task", "waypoint"].flatMap((typ) => [...this.ablage.lebende(typ)].flatMap((o) => o.daten.bilder || [])), ...[...this.ablage.lebende("foto")].map((f) => f.daten.blob)]);
     const weg = alt.map((z) => z.id).filter((id) => !benutzt.has(id)).slice(0, 20);
     if (!weg.length) return;
     await this.r2().delete(weg.map((id) => this.schluessel(id)));
