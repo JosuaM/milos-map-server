@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="../assets/fonts/roboto.css" />
   <link rel="stylesheet" href="../assets/site.css" />
   <link rel="stylesheet" href="../assets/leaflet-1.9.4/leaflet.css" />
+  <!-- Nur in der Verwaltung (html.verwaltung): Bedienelemente im Stil der Mod -->
+  <link rel="stylesheet" href="karte/verwaltung.css" />
   <style>
     .update-box{
       position: fixed;
@@ -599,7 +601,9 @@
       ':': [0, 4, 4, 0, 4, 4, 0], '-': [0, 0, 0, 31, 0, 0, 0], ' ': [0, 0, 0, 0, 0, 0, 0], '.': [0, 0, 0, 0, 0, 12, 12], '>': [16, 24, 28, 30, 28, 24, 16]
     });
     // Pixeltext: jede Zeile der Schrift ist ein 5-Bit-Wert, ein Pixel = px Bildschirmpixel (Strichstaerke)
+    const VERWALTUNG = document.documentElement.classList.contains('verwaltung');   // dort glatte Schrift und Symbole statt Pixel
     function pixText(text, px) {
+      if (VERWALTUNG) return `<span class="vw-text">${String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`;
       let x = 0, r = '';
       for (const raw of String(text).toUpperCase()) {
         const ch = S26Style.umlaut[raw] || raw;
@@ -852,11 +856,28 @@
     }
     // Weisse Pixel-Icons (Raster aus '#'), scharf skaliert
     function pixIcon(rows, px) {
+      if (VERWALTUNG) {
+        const name = Object.keys(PIX).find((k) => PIX[k] === rows);
+        if (GLATT[name]) return glattIcon(GLATT[name], name.startsWith('mini') ? 14 : 24);
+      }
       const w = rows[0].length, h = rows.length;
       let r = '';
       rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') r += `<rect x="${x}" y="${y}" width="1" height="1"/>`; }));
       return `<svg viewBox="0 0 ${w} ${h}" width="${w * px}" height="${h * px}" fill="#fff" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
     }
+    // Material Design Icons (Pictogrammers, Apache 2.0), eckige Formen wie in der Mod
+    const glattIcon = (d, g) => `<svg viewBox="0 0 24 24" width="${g}" height="${g}" fill="#fff" aria-hidden="true"><path d="${d}"/></svg>`;
+    const GLATT = {
+      plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z', minus: 'M19,13H5V11H19V13Z',
+      miniPlus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z', miniMinus: 'M19,13H5V11H19V13Z',
+      area: 'M2,2V8H4.28L5.57,16H4V22H10V20.06L15,20.05V22H21V16H19.17L20,9H22V3H16V6.53L14.8,8H9.59L8,5.82V2M4,4H6V6H4M18,5H20V7H18M6.31,8H7.11L9,10.59V14H15V10.91L16.57,9H18L17.16,16H15V18.06H10V16H7.6M11,10H13V12H11M6,18H8V20H6M17,18H19V20H17',
+      clock: 'M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3',
+      pin: 'M15,19L9,16.89V5L15,7.11M20.5,3C20.44,3 20.39,3 20.34,3L15,5.1L9,3L3.36,4.9C3.15,4.97 3,5.15 3,5.38V20.5A0.5,0.5 0 0,0 3.5,21C3.55,21 3.61,21 3.66,20.97L9,18.9L15,21L20.64,19.1C20.85,19 21,18.85 21,18.62V3.5A0.5,0.5 0 0,0 20.5,3Z',
+      portal: 'M12,2C6.48,2 2,6.48 2,12C2,17.52 6.48,22 12,22C17.52,22 22,17.52 22,12C22,6.48 17.52,2 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7Z',
+      portalOn: 'M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7Z',
+      people: 'M12,5.5A3.5,3.5 0 0,1 15.5,9A3.5,3.5 0 0,1 12,12.5A3.5,3.5 0 0,1 8.5,9A3.5,3.5 0 0,1 12,5.5M5,8C5.56,8 6.08,8.15 6.53,8.42C6.38,9.85 6.8,11.27 7.66,12.38C7.16,13.34 6.16,14 5,14A3,3 0 0,1 2,11A3,3 0 0,1 5,8M19,8A3,3 0 0,1 22,11A3,3 0 0,1 19,14C17.84,14 16.84,13.34 16.34,12.38C17.2,11.27 17.62,9.85 17.47,8.42C17.92,8.15 18.44,8 19,8M5.5,18.25C5.5,16.18 8.41,14.5 12,14.5C15.59,14.5 18.5,16.18 18.5,18.25V20H5.5V18.25M0,20V18.5C0,17.11 1.89,15.94 4.45,15.6C3.86,16.28 3.5,17.22 3.5,18.25V20H0M24,20H20.5V18.25C20.5,17.22 20.14,16.28 19.55,15.6C22.11,15.94 24,17.11 24,18.5V20Z',
+      tl: 'M3,11H5V13H3V11M11,11H13V13H11V11M19,11H21V13H19V11M5,11.5H11V12.5H5V11.5M13,11.5H19V12.5H13V11.5Z',
+    };
     // Alle Icons: 1 Pixel breite Striche, ein Pixel = 3 Bildschirmpixel (wie die Koordinaten oben)
     const PX = 3;
     const PIX = {
@@ -891,7 +912,9 @@
       STEVE.forEach((row, y) => row.forEach((c, x) => { r += `<rect x="${x}" y="${y}" width="1" height="1" fill="#${c}"/>`; }));
       return `<svg viewBox="0 0 8 8" width="${8 * px}" height="${8 * px}" shape-rendering="crispEdges" aria-hidden="true">${r}</svg>`;
     }
-    document.getElementById('icon-markers').innerHTML = steveIcon(4);
+    document.getElementById('icon-markers').innerHTML = VERWALTUNG
+      ? glattIcon('M12,11.5A2.5,2.5 0 0,1 9.5,9A2.5,2.5 0 0,1 12,6.5A2.5,2.5 0 0,1 14.5,9A2.5,2.5 0 0,1 12,11.5M12,2A7,7 0 0,0 5,9C5,14.25 12,22 12,22C12,22 19,14.25 19,9A7,7 0 0,0 12,2Z', 24)
+      : steveIcon(4);
     document.getElementById('icon-areas').innerHTML = pixIcon(PIX.area, PX);
     document.getElementById('members-btn').innerHTML = pixIcon(PIX.people, PX);
     document.getElementById('size-plus').innerHTML = pixIcon(PIX.miniPlus, 2);
@@ -1773,6 +1796,24 @@
       },
       latlng: (x, z) => { const f = inNether ? 8 : 1; return toLatLng(shownMeta(), x * f, z * f); },
       block: worldCoords,
+      // Verwaltung (verwalten.js): Karte und Dimension zeigen, in denen der Block x, z liegt. false: gibt es hier nicht.
+      zeigen: (dimension, x, z) => {
+        const nether = dimensionNether(dimension);
+        if (KARTE_ID) {
+          if (dimension !== currentDimension()) {
+            if (!(MAPS[mapKey].dimensionen || []).some((d) => d.key === dimension)) return false;
+            eventDimension = dimension; inNether = nether; version = null; applyMap(false);
+          }
+        } else {
+          if (dimension !== 'overworld' && dimension !== 'nether') return false;
+          const f = nether ? 8 : 1;
+          const drin = (w) => x * f >= w.x0 && x * f < w.x0 + w.width && z * f >= w.z0 && z * f < w.z0 + w.height;
+          const k = drin(MAPS[mapKey].world) ? mapKey : Object.keys(MAPS).find((kk) => drin(MAPS[kk].world)) || mapKey;
+          if (k !== mapKey || nether !== inNether || version) { mapKey = k; inNether = nether; version = null; applyMap(true); }
+        }
+        userMovedMap = true;
+        return true;
+      },
       andereSchliessen: () => { setMembers(false); closeCtx(); },
       neuZeigen: () => applyMap(false),
       // Die Wegpunkte haben sich geaendert: Marker neu, ein offener bleibt offen

@@ -59,7 +59,7 @@
     await auf();
   }
 
-  let stand = null, offen = false, uhr = 0, map = null, dim = "overworld", meta = null, ebene = null, rechtecke = null, zeiger = null;
+  let stand = null, offen = false, uhr = 0;
 
   async function frage(befehl) {
     const antwort = await anfrage(server + "verwalten", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(befehl) });
@@ -89,7 +89,7 @@
     try {
       const a = await frage(befehl);
       if (a.spieler) { stand = a; rolle = a.rolle || "betreiber"; zeichnen(); }
-      if (installation?.nurAngemeldet) zusage().then((z) => window.S26Bloecke?.zusehenAusweis(z)).catch(() => {});
+      if (installation?.nurAngemeldet) ausweisGeben();
       return a;
     } catch (e) {
       if (e.status === 401) return null;
@@ -140,13 +140,10 @@
     stand = a;
     rolle = a.rolle || "betreiber";
     offen = true;
-    // Karte nur fuer Angemeldete: Die Kartenansicht braucht denselben Ausweis.
-    if (installation?.nurAngemeldet) window.S26Bloecke?.zusehenAusweis(await zusage());
     el("tor").hidden = true;
     el("alles").hidden = false;
     el("probeMarke").hidden = karte === (installation ? installation.karte : "s26");
     el("probeMarke").textContent = karte === "probe" ? "Probekarte" : karte;
-    await karteInfo();
     zeichnen();
     planen();
     webkarteLaden();
@@ -179,18 +176,33 @@
       if (!el("adminSeite").getAttribute("src")) el("adminSeite").src = "../admin/admin.html?ansicht=" + name;
       else adminAnsicht();
     }
-    if (name === "karte" && map && !el("kartenbereich").hidden) map.invalidateSize();
   }
   for (const b of el("bereiche").children) b.addEventListener("click", () => bereichOeffnen(b.dataset.bereich));
 
-  // Die Karte der Verwaltung (Rechtecke, Aufziehen, Alter) liegt ueber der Webkarte, solange sie gebraucht wird.
-  function verwaltungsKarte(an) {
-    el("kartenbereich").hidden = !an;
-    el("webkarte").style.visibility = an ? "hidden" : "";
-    if (!an) return zeichnenEnde();
-    if (!map) karteBauen();
-    else map.invalidateSize();
+  // ---------- Die Webkarte: die Verwaltung zeichnet direkt auf ihr ----------
+  // Zugriff ueber den Rahmen (gleiche Herkunft): S26Rahmen.app ist die Schnittstelle, die auch die Module in karte/ benutzen.
+  const fenster = () => el("webkarte").contentWindow;
+  const karteApp = () => { try { return fenster()?.S26Rahmen?.app || null; } catch (e) { return null; } };
+  let flaechen = null, zeiger = null;
+  const neuMalen = () => flaechen?.neu();
+
+  // Karte nur fuer Angemeldete (eigene Installationen): Wer mit dem Schluessel kommt, gibt ihr seinen Ausweis mit.
+  function ausweisGeben() {
+    zusage().then((z) => fenster()?.S26Bloecke?.zusehenAusweis(z)).catch(() => {});
   }
+
+  el("webkarte").addEventListener("load", () => {
+    zeichnenEnde();
+    flaechen = null;
+    const w = fenster();
+    if (!w?.S26Rahmen) return;
+    if (installation?.nurAngemeldet) ausweisGeben();
+    flaechen = w.S26Rahmen.ebene({ id: "verwaltung", zeichne: malen });
+    // Oeffnet die Karte ihr eigenes Feld (Wegpunkte, Aufgaben ...), macht die Verwaltung Platz.
+    new w.MutationObserver(() => { if (w.document.body.classList.contains("kr-offen")) reiterOeffnen(""); })
+      .observe(w.document.body, { attributes: true, attributeFilter: ["class"] });
+    w.document.addEventListener("keydown", (e) => { if (e.key === "Escape") zeichnenEnde(); });
+  });
 
   el("torDiscord").addEventListener("click", () => {
     // Der Rueckweg kennt nur die Seite, nicht ?karte=: merken.
@@ -288,7 +300,24 @@
       neu("span", "name", online === 1 ? "1 Spieler sendet gerade" : online + " Spieler senden gerade"),
       neu("span", "klein", `Team ${(stand.team || []).length} · Helfer ${(stand.helfer || []).length} · Mitglieder ${(stand.mitglieder || []).length}`),
       neu("span", "klein", stand.offen ? `Aufräumen: ${stand.offen} offen` : "Aufräumen: nichts offen"));
-    neues.append(zahlen, ueberschrift("Letzte Änderungen"));
+    const namen = (liste) => liste.map(wer).join(", ") || "–";
+    zahlen.append(
+      neu("span", "klein", "Besitzer: " + (stand.besitzer ? wer(stand.besitzer) : "–")),
+      neu("span", "klein", "Team: " + namen(stand.team || [])));
+    neues.append(zahlen);
+    if (betreiber()) {
+      const alter = knopf("Kachelalter auf der Karte", alterAn ? "an" : "", () => {
+        alterAn = !alterAn;
+        alter.classList.toggle("an", alterAn);
+        alter.setAttribute("aria-pressed", String(alterAn));
+        el("legende").hidden = !alterAn;
+        alterDaten = null;
+        neuMalen();
+      });
+      alter.setAttribute("aria-pressed", String(alterAn));
+      neues.append(alter);
+    }
+    neues.append(ueberschrift("Letzte Änderungen"));
     if (!stand.verlauf.length) neues.append(neu("div", "nichts", "Noch nichts gesendet."));
     for (const v of stand.verlauf) {
       const b = neu("button", "zeile");
@@ -305,7 +334,7 @@
     el("schluesselTeil").hidden = !darfBesitzer();
     el("kartenTeil").hidden = !betreiber();
     for (const b of el("protokollArten").children) b.hidden = b.dataset.art !== "berichte" && !darfBesitzer();
-    rechteckeZeichnen();
+    neuMalen();
   }
 
   // ---------- Spieler: wer sendet, wer Mitglied, Helfer oder im Team ist ----------
@@ -462,7 +491,7 @@
     // Aus alten Gebieten uebernommene Zonen stehen schon bei den Loeschzonen.
     zonen = alle.filter((z) => !z.geloescht && z.daten && z.daten.alt === undefined);
     gebieteZeichnen();
-    rechteckeZeichnen();
+    neuMalen();
   }
   async function zoneSchreiben(inhalt) {
     try {
@@ -503,13 +532,7 @@
         const name = g.name || "Gebiet " + (j + 1), ort = [welten.length > 1 ? w.name : "", g.dim === "overworld" ? "" : dimName(g.dim)].filter(Boolean).join(" · ");
         offen.append(gebietZeile(name, ort, flaechenText(g) + (g.hoehe ? `, Querschnitt Y ${g.hoehe.von} bis ${g.hoehe.bis}` : ""),
           knopf("Ansehen", "", () => zeige(serverDim(w, g.dim), g.x1, g.z1, g.x2, g.z2)),
-          knopf("Höhe", "", () => {
-            hoeheOffen = [i, j];
-            el("hoeheTitel").textContent = "Höhenbereich von „" + name + "“";
-            el("hVon").value = g.hoehe ? g.hoehe.von : "";
-            el("hBis").value = g.hoehe ? g.hoehe.bis : "";
-            el("hoeheDialog").showModal();
-          }),
+          knopf("Bearbeiten", "", () => bereichFragen(g.x1, g.z1, g.x2, g.z2, [i, j])),
           knopf("Entfernen", "", async () => {
             if (!(await ja(`„${name}“ entfernen?`, "Das Gebiet ist dann nicht mehr öffentlich.", "Entfernen"))) return;
             const alle = weltenKopie();
@@ -548,7 +571,6 @@
 
   // ---------- Welten und Gebiete, aus denen die Karte annimmt ----------
   const weltenKopie = () => JSON.parse(JSON.stringify(stand.welten || []));
-  let hoeheOffen = null;   // was der offene Dialog gerade aendert
   // Hoehenbereich aus zwei Feldern: beide leer = keiner (null), sonst { von, bis } oder false bei Unsinn
   function hoeheAusFeldern(vonId, bisId) {
     const v = el(vonId).value.trim(), b = el(bisId).value.trim();
@@ -606,22 +628,17 @@
     alle.push({ name, praefix: alle.length ? "w" + zufall : "", kennung: el("wKennung").value.trim(), adressen: [el("wAdresse").value.trim()], gebiete: [] });
     if (await weltenSpeichern(alle)) el("weltDialog").close();
   });
+  let bereichAlt = null;   // [Welt, Gebiet], solange ein vorhandenes Gebiet bearbeitet wird
   el("bereichForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const alle = weltenKopie(), zahl = (id) => Math.round(Number(el(id).value));
     const hoehe = hoeheAusFeldern("bYVon", "bYBis");
     if (hoehe === false) return melde("Y von und Y bis müssen ganze Zahlen sein, von nicht größer als bis (oder beide leer).", true);
-    alle[Number(el("bWelt").value)].gebiete.push({ name: el("bName").value.trim(), dim: el("bDim").value, x1: zahl("bX1"), z1: zahl("bZ1"), x2: zahl("bX2"), z2: zahl("bZ2"), ...(hoehe ? { hoehe } : {}) });
+    const g = { name: el("bName").value.trim(), dim: el("bDim").value, x1: zahl("bX1"), z1: zahl("bZ1"), x2: zahl("bX2"), z2: zahl("bZ2"), ...(hoehe ? { hoehe } : {}) };
+    const welt = alle[Number(el("bWelt").value)];
+    if (bereichAlt) welt.gebiete[bereichAlt[1]] = g;
+    else welt.gebiete.push(g);
     if (await weltenSpeichern(alle)) el("bereichDialog").close();
-  });
-  el("hoeheForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const hoehe = hoeheAusFeldern("hVon", "hBis");
-    if (hoehe === false) return melde("Y von und Y bis müssen ganze Zahlen sein, von nicht größer als bis (oder beide leer).", true);
-    const alle = weltenKopie(), g = alle[hoeheOffen[0]].gebiete[hoeheOffen[1]];
-    if (hoehe) g.hoehe = hoehe;
-    else delete g.hoehe;
-    if (await weltenSpeichern(alle)) el("hoeheDialog").close();
   });
   for (const b of document.querySelectorAll('dialog button[value="zu"]')) b.addEventListener("click", () => b.closest("dialog").close());
 
@@ -635,12 +652,16 @@
       el("t-" + c.dataset.tab).hidden = c.dataset.tab !== name;
       if (c.dataset.tab === name) el("seitenTitel").textContent = c.textContent;
     }
+    // Die Karte eines offenen Feldes und das Feld der Verwaltung liegen nie nebeneinander.
+    if (name) karteApp() && fenster().S26Rahmen.schliesse();
+    if (name !== "gebiete") zeichnenEnde();
+    if (name !== "neues") zeiger = null;
+    neuMalen();
     if (name !== "zugang") {
       el("schluesselKasten").hidden = true;
       el("schluesselZeile").value = "";
     }
     if (!offen) return;
-    verwaltungsKarte(name === "gebiete");
     if (name === "gebiete") zonenLaden();
     if (name === "zugang") webleserLaden();
     if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();
@@ -852,57 +873,43 @@
     }
   });
 
-  // ---------- Karte ----------
-  const faktor = () => (istNether(dim) ? 8 : 1);
-  const zuKarte = (x, z) => [meta.height - (z * faktor() - meta.z0), x * faktor() - meta.x0];
-  const zuWelt = (p) => ({ x: Math.floor((meta.x0 + p.lng) / faktor()), z: Math.floor((meta.z0 + meta.height - p.lat) / faktor()) });
-
-  function ausschnitt(d) {
-    const namen = Object.keys(window.S26_BLOCKS.dims[d].t || {}).map((n) => n.split("_").map(Number));
-    const f = istNether(d) ? 8 : 1, rand = 2048 * f;
-    // Die ganze Grundkarte, der Ursprung und alles, wo schon etwas gemeldet oder ausgeblendet ist.
-    const orte = [...stand.verlauf.map((v) => [v.dim, v.x, v.z]), ...stand.gebiete.flatMap((g) => [[g.dim, g.x1, g.z1], [g.dim, g.x2, g.z2]])]
-      .filter((o) => o[0] === d).map((o) => [o[1] * f, o[2] * f]).concat([[-16384, -16384], [16384, 16384]]);
-    const xs = namen.map((n) => n[0] * 256 * f).concat(orte.map((o) => o[0])), zs = namen.map((n) => n[1] * 256 * f).concat(orte.map((o) => o[1]));
-    const x0 = Math.min(...xs) - rand, z0 = Math.min(...zs) - rand;
-    return { x0, z0, width: Math.max(...xs) + 256 * f + rand - x0, height: Math.max(...zs) + 256 * f + rand - z0 };
-  }
-
-  // Ohne Meldungen faengt die Karte mitten auf der Grundkarte an.
-  function grundmitte(d) {
-    const namen = Object.keys(window.S26_BLOCKS.dims[d].t || {}).map((n) => n.split("_").map(Number));
-    if (!namen.length) return { x: 0, z: 0 };
-    const mitte = (i) => namen.map((n) => n[i]).sort((a, b) => a - b)[namen.length >> 1] * 256 + 128;
-    return { x: mitte(0), z: mitte(1) };
-  }
-
-  function dimSetzen(d) {
-    dim = d;
-    const mitte = meta && map._loaded ? null : true;
-    meta = ausschnitt(d);
-    if (ebene) ebene.remove();
-    ebene = window.S26Bloecke.ebene(meta, d, { maxZoom: 6 });
-    const ziel = stand.verlauf.find((v) => v.dim === d) || grundmitte(d);
-    map.setView(zuKarte(ziel.x, ziel.z), mitte ? -1 : map.getZoom(), { animate: false });
-    if (ebene) ebene.addTo(map);
-    for (const b of el("dims").children) b.classList.toggle("an", b.dataset.dim === d);
-    rechteckeZeichnen();
-    alterZeichnen();
-  }
-
-  // ---------- Alter: wann wurde ein Chunk zuletzt gesehen? ----------
-  let alterAn = false, alterEbene = null;
+  // ---------- Auf der Webkarte: Rechtecke, Zeiger, Kachelalter ----------
+  const FARBE = { loesch: "#ef6b6b", sperre: "#f0c14b", oeffentlich: "#5ad18a" };
+  let alterAn = false, alterDaten = null;
   const ALTER = [[24, "#5ad18a", "heute"], [7 * 24, "#f0c14b", "diese Woche"], [30 * 24, "#f08a3c", "diesen Monat"], [Infinity, "#ef6b6b", "älter"]];
+  for (const [, farbe, text] of ALTER) {
+    const eintrag = neu("span", "", text), feld = neu("i");
+    feld.style.background = farbe;
+    eintrag.prepend(feld);
+    el("legende").append(eintrag);
+  }
 
-  async function alterZeichnen() {
-    if (alterEbene) alterEbene.remove();
-    alterEbene = null;
-    el("legende").hidden = !alterAn;
-    if (!alterAn || !map) return;
-    const fuer = dim, a = await frage({ was: "alter", dim: fuer }).catch(() => null);
-    if (!a || !alterAn || fuer !== dim) return;
-    if (alterEbene) alterEbene.remove();
-    alterEbene = L.layerGroup().addTo(map);
+  // Block-Rechteck (beide Ecken eingeschlossen) in Kartenpositionen der gezeigten Dimension
+  const ecken = (app, g) => [app.latlng(g.x1, g.z2 + 1), app.latlng(g.x2 + 1, g.z1)];
+
+  // Wird von der Karte gerufen: bei neuem Stand, Dimensionswechsel und neuMalen().
+  function malen(gruppe, app) {
+    if (!stand || !offen) return;
+    const L = fenster().L, dim = app.lage().dimension;
+    if (alterAn) {
+      if (alterDaten?.dim !== dim) alterLaden(dim);
+      else for (const b of alterDaten.bilder) L.imageOverlay(b.url, ecken(app, b), { opacity: 0.6, className: "alter", interactive: false }).addTo(gruppe);
+    }
+    if (aktiverReiter === "gebiete") {
+      const male = (g, farbe, fuellung) => L.rectangle(ecken(app, g), { color: farbe, weight: 2, fillOpacity: fuellung, interactive: false }).addTo(gruppe);
+      for (const w of stand.welten || []) for (const g of w.gebiete) if (serverDim(w, g.dim) === dim) male(g, FARBE.oeffentlich, 0);
+      for (const z of zonen) if (z.daten.aktiv && zoneDim(z) === dim) male(z.daten, FARBE.sperre, 0.2);
+      for (const g of stand.gebiete) if (g.dim === dim) male(g, FARBE.loesch, 0.25);
+    }
+    if (zeiger && zeiger.dim === dim) L.circleMarker(app.latlng(zeiger.x + 0.5, zeiger.z + 0.5), { radius: 16, color: FARBE.sperre, weight: 2, fill: false, interactive: false }).addTo(gruppe);
+  }
+
+  // Wann wurde ein Chunk zuletzt gesehen? Ein Bild je Region, ein Punkt je Chunk.
+  async function alterLaden(dim) {
+    alterDaten = { dim, bilder: [] };
+    const daten = alterDaten;
+    const a = await frage({ was: "alter", dim }).catch(() => null);
+    if (!a || alterDaten !== daten) return;
     const jetzt = Math.floor(Date.now() / 3600000) - a.stunde0;
     for (const name in a.regionen) {
       const [rx, rz] = name.split("_").map(Number), roh = atob(a.regionen[name]);
@@ -916,97 +923,20 @@
         g.fillRect(i & 31, i >> 5, 1, 1);
       }
       const x = rx * 512, z = rz * 512;
-      L.imageOverlay(flaeche.toDataURL(), [zuKarte(x, z + 512), zuKarte(x + 512, z)], { opacity: 0.6, className: "alter", interactive: false }).addTo(alterEbene);
+      daten.bilder.push({ url: flaeche.toDataURL(), x1: x, z1: z, x2: x + 511, z2: z + 511 });
     }
-  }
-
-  function alterBauen() {
-    const knopf = neu("button", "", "Alter");
-    knopf.id = "alterKnopf";
-    knopf.addEventListener("click", () => {
-      alterAn = !alterAn;
-      knopf.classList.toggle("an", alterAn);
-      alterZeichnen();
-    });
-    el("dims").append(knopf);
-    for (const [, farbe, text] of ALTER) {
-      const eintrag = neu("span", "", text), feld = neu("i");
-      feld.style.background = farbe;
-      eintrag.prepend(feld);
-      el("legende").append(eintrag);
-    }
-  }
-
-  // ---------- Karten ohne eigene Grundkarte (Event-Karten) ----------
-  // s26 und die lokale Probekarte haben eine Basis (hd/daten). Alle anderen zeigen nur die
-  // Gemeinschaftsdaten des Kartenservers: S26_BLOCKS bekommt leere Verzeichnisse je Server-Dimension,
-  // Texturen und Atlas bleiben die gemeinsamen. cardDims: Server-Dimension -> Anzeigename.
-  const selbstBasis = !installation && (karte === "s26" || karte === "probe");
-  let cardDims = null, cardInfoGeholt = false;
-  async function karteInfo() {
-    if (selbstBasis || cardInfoGeholt) return;
-    cardInfoGeholt = true;
-    let info = null;
-    try {
-      const a = await fetch(server + "info", { cache: "no-store", headers: installation?.nurAngemeldet ? { Authorization: "Bearer " + (await zusage()) } : {} });
-      if (a.ok) info = await a.json();
-    } catch (e) {}
-    if (!info || !window.S26_BLOCKS) return;
-    const serverDim = (g) => (g.praefix ? g.praefix + "_" : "") + g.dim;
-    const dims = {}, namen = new Map();
-    for (const g of info.gebiete || []) {
-      const d = serverDim(g);
-      dims[d] = dims[d] || { t: {}, u: {} };
-      if (!namen.has(d)) namen.set(d, (g.welt ? g.welt + " (" : "") + dimName(g.dim) + (g.welt ? ")" : ""));
-    }
-    for (const d of ["overworld", "nether", "end"]) { dims[d] = dims[d] || { t: {}, u: {} }; namen.set(d, namen.get(d) || dimName(d)); }
-    cardDims = namen;
-    window.S26_BLOCKS = Object.assign({}, window.S26_BLOCKS, { dims, versionen: [], v: 0, date: "", gemeinsam: true });
-  }
-
-  function karteBauen() {
-    if (map || !window.L || !window.S26_BLOCKS || !window.S26Bloecke) return;
-    window.S26_BLOCKS_BASIS = "/kacheln/hd/daten";
-    // Die Karte zeigt, was auch alle Zusehenden bekommen: dieselbe offene Leitung zum Kartenserver.
-    window.S26_GEMEINSCHAFT = server.replace(/^http/, "ws");
-    map = L.map("karte", { crs: L.CRS.Simple, minZoom: -5, maxZoom: 6, zoomSnap: 0.25, attributionControl: false });
-    rechtecke = L.layerGroup().addTo(map);
-    const dims = Object.keys(window.S26_BLOCKS.dims);
-    if (dims.length > 1) {
-      for (const d of dims) {
-        const b = neu("button", "", (cardDims && cardDims.get(d)) || dimName(d));
-        b.dataset.dim = d;
-        b.addEventListener("click", () => dimSetzen(d));
-        el("dims").append(b);
-      }
-    }
-    alterBauen();
-    el("alterKnopf").hidden = !betreiber();
-    dimSetzen(dims.includes("overworld") ? "overworld" : dims[0]);
-  }
-
-  const FARBE = { loesch: "#ef6b6b", sperre: "#f0c14b", oeffentlich: "#5ad18a" };
-  function rechteckeZeichnen() {
-    if (!map || !stand) return;
-    rechtecke.clearLayers();
-    const male = (g, farbe, fuellung) => L.rectangle([zuKarte(g.x1, g.z2 + 1), zuKarte(g.x2 + 1, g.z1)], { color: farbe, weight: 2, fillOpacity: fuellung, interactive: false }).addTo(rechtecke);
-    for (const w of stand.welten || []) for (const g of w.gebiete) if (serverDim(w, g.dim) === dim) male(g, FARBE.oeffentlich, 0);
-    for (const z of zonen) if (z.daten.aktiv && zoneDim(z) === dim) male(z.daten, FARBE.sperre, 0.2);
-    for (const g of stand.gebiete) if (g.dim === dim) male(g, FARBE.loesch, 0.25);
+    neuMalen();
   }
 
   function zeige(d, x1, z1, x2, z2) {
-    verwaltungsKarte(true);
-    if (!map) return;
-    if (d !== dim && window.S26_BLOCKS.dims[d]) dimSetzen(d);
-    if (zeiger) zeiger.remove();
-    zeiger = null;
+    const app = karteApp();
+    if (!app) return melde("Die Karte lädt noch.", true);
+    if (!app.zeigen(d, Math.round((x1 + x2) / 2), Math.round((z1 + z2) / 2))) return melde("Diese Dimension zeigt die Karte nicht.", true);
     if (x1 === x2 && z1 === z2) {
-      zeiger = L.circleMarker(zuKarte(x1 + 0.5, z1 + 0.5), { radius: 16, color: "#f0c14b", weight: 2, fill: false, interactive: false }).addTo(map);
-      map.setView(zuKarte(x1, z1), 1, { animate: false });
-    } else {
-      map.fitBounds([zuKarte(x1, z2 + 1), zuKarte(x2 + 1, z1)], { padding: [60, 60], maxZoom: 3, animate: false });
-    }
+      zeiger = { dim: d, x: x1, z: z1 };
+      app.map.setView(app.latlng(x1 + 0.5, z1 + 0.5), 1, { animate: false });
+    } else app.map.fitBounds(ecken(app, { x1, z1, x2, z2 }), { padding: [60, 60], maxZoom: 3, animate: false });
+    neuMalen();
   }
 
   // ---------- Rechteck auf der Karte aufziehen oder eintippen ----------
@@ -1015,52 +945,75 @@
 
   function zeichnenEnde() {
     if (!zeichnet) return;
-    zeichnet.abbruch.abort();
-    if (zeichnet.form) zeichnet.form.remove();
+    zeichnet.flaeche.remove();
+    zeichnet.form?.remove();
+    zeichnet.map.dragging.enable();
     zeichnet = null;
-    map.dragging.enable();
-    el("karte").classList.remove("zeichnet");
-    el("karte").style.touchAction = "";
     el("hinweis").hidden = true;
+    document.body.classList.remove("zeichnet");
   }
 
+  // Eine durchsichtige Flaeche ueber der Karte faengt das Ziehen ab, damit dabei kein Marker aufgeht.
   function zeichnenStarten(art) {
-    if (!map) return FRAGEN[art]();
+    const app = karteApp();
+    if (!app) return FRAGEN[art]();
     zeichnenEnde();
-    zeichnet = { abbruch: new AbortController(), von: null, form: null };
-    const fleck = el("karte"), opt = { signal: zeichnet.abbruch.signal, capture: true };
+    if (app.lage().alt) return melde("Zum Aufziehen erst zurück auf den heutigen Stand der Karte.", true);
+    fenster().S26Rahmen.schliesse();
+    const L = fenster().L, map = app.map, flaeche = fenster().document.createElement("div");
+    flaeche.style.cssText = "position:absolute;inset:0;z-index:1000;cursor:crosshair;touch-action:none";
+    map.getContainer().append(flaeche);
+    L.DomEvent.disableClickPropagation(flaeche);
     map.dragging.disable();
-    fleck.classList.add("zeichnet");
-    fleck.style.touchAction = "none";
+    zeichnet = { flaeche, map, von: null, form: null };
     el("hinweis").hidden = false;
+    document.body.classList.add("zeichnet");
     const punkt = (e) => map.mouseEventToLatLng(e);
-    fleck.addEventListener("pointerdown", (e) => {
-      if (e.button || e.target.closest(".leaflet-control")) return;
-      fleck.setPointerCapture(e.pointerId);
+    flaeche.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      e.stopPropagation();
+      flaeche.setPointerCapture(e.pointerId);
       zeichnet.von = punkt(e);
       zeichnet.form = L.rectangle([zeichnet.von, zeichnet.von], { color: FARBE[art], weight: 2, fillOpacity: 0.25, interactive: false }).addTo(map);
-    }, opt);
-    fleck.addEventListener("pointermove", (e) => {
-      if (zeichnet.von) zeichnet.form.setBounds(L.latLngBounds(zeichnet.von, punkt(e)));
-    }, opt);
-    fleck.addEventListener("pointerup", (e) => {
-      if (!zeichnet.von) return;
-      const a = zuWelt(zeichnet.von), b = zuWelt(punkt(e));
+    });
+    flaeche.addEventListener("pointermove", (e) => {
+      if (zeichnet?.von) zeichnet.form.setBounds(L.latLngBounds(zeichnet.von, punkt(e)));
+    });
+    flaeche.addEventListener("pointerup", (e) => {
+      if (!zeichnet?.von) return;
+      const [ax, az] = app.block(zeichnet.von), [bx, bz] = app.block(punkt(e));
       zeichnenEnde();
-      FRAGEN[art](Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z));
-    }, opt);
-  }
-  el("zeichnenAus").addEventListener("click", zeichnenEnde);
-  for (const b of document.querySelectorAll("button[data-neu]")) {
-    b.addEventListener("click", () => {
-      if (b.dataset.wie === "karte") zeichnenStarten(b.dataset.neu);
-      else { if (map) zeichnenEnde(); FRAGEN[b.dataset.neu](); }
+      FRAGEN[art](Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz));
     });
   }
+  el("zeichnenAus").addEventListener("click", zeichnenEnde);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") zeichnenEnde(); });
+
+  // Gebiete: wie in der Mod erst die Art waehlen, darunter anlegen und die Vorhandenen
+  const ARTEN = {
+    oeffentlich: ["oeffentlich", "Was hier liegt, sehen alle."],
+    sperre: ["sperrzonen", "Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt."],
+    loesch: ["gebiete", "Von hier wird alles gelöscht und nicht mehr gezeigt."],
+  };
+  let art = "oeffentlich";
+  function artWaehlen(neueArt) {
+    art = neueArt;
+    for (const b of el("zonenArt").children) {
+      b.classList.toggle("an", b.dataset.art === art);
+      b.setAttribute("aria-pressed", String(b.dataset.art === art));
+      el(ARTEN[b.dataset.art][0]).hidden = b.dataset.art !== art;
+    }
+    el("artText").textContent = ARTEN[art][1];
+    el("aufziehen").parentElement.classList.toggle("gefahr", art === "loesch");
+  }
+  for (const b of el("zonenArt").children) b.addEventListener("click", () => { zeichnenEnde(); artWaehlen(b.dataset.art); });
+  el("aufziehen").addEventListener("click", () => zeichnenStarten(art));
+  el("koordinaten").addEventListener("click", () => { zeichnenEnde(); FRAGEN[art](); });
+  artWaehlen(art);
 
   // Welt-Auswahl im Dialog, vorgewaehlt die Welt der gezeigten Dimension
   function weltenWahl(feld, wert) {
-    const welten = stand.welten || [], hier = ausServerDim(dim);
+    const welten = stand.welten || [], hier = ausServerDim(karteApp()?.lage().dimension || "overworld");
     feld.replaceChildren(...welten.map((w, i) => {
       const o = neu("option", "", w.name);
       o.value = wert(w, i);
@@ -1086,6 +1039,15 @@
   function loeschFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
     el("gName").value = "";
     grenzenLeeren("g");
+    // Loeschzonen kennen keine Welt: Die Dimension traegt sie als Vorsatz.
+    const hier = karteApp()?.lage().dimension || "overworld";
+    const dims = [...new Set([hier, ...(stand.welten || []).flatMap((w) => ["overworld", "nether", "end"].map((d) => serverDim(w, d))), "overworld", "nether", "end"])];
+    el("gDim").replaceChildren(...dims.map((d) => {
+      const w = (stand.welten || []).find((x) => x.praefix && d.startsWith(x.praefix + "_"));
+      const o = neu("option", "", (w ? w.name + " · " : "") + dimKurz(d));
+      o.value = d;
+      return o;
+    }));
     [el("gX1").value, el("gZ1").value, el("gX2").value, el("gZ2").value] = [x1, z1, x2, z2];
     el("gebietDialog").showModal();
   }
@@ -1096,7 +1058,7 @@
     const wahl = grenzen("g");
     if (!wahl) return;
     el("gebietDialog").close();
-    tue({ was: "ausblenden", dim, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2"), ...wahl });
+    tue({ was: "ausblenden", dim: el("gDim").value, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2"), ...wahl });
   });
 
   function sperrFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
@@ -1119,10 +1081,17 @@
     await zoneSchreiben({ aktion: "anlegen", daten });
   });
 
-  function bereichFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
-    if (!(stand.welten || []).length) return melde("Zuerst im Reiter Welten eine Welt eintragen.", true);
-    for (const id of ["bName", "bYVon", "bYBis"]) el(id).value = "";
+  function bereichFragen(x1 = "", z1 = "", x2 = "", z2 = "", alt = null) {
+    if (!(stand.welten || []).length) return melde("Zuerst unter Welten eine Welt eintragen.", true);
+    bereichAlt = alt;
+    const g = alt ? stand.welten[alt[0]].gebiete[alt[1]] : null;
+    el("bereichTitel").textContent = g ? "Gebiet bearbeiten" : "Öffentliches Gebiet";
+    el("bName").value = g?.name || "";
+    el("bYVon").value = g?.hoehe ? g.hoehe.von : "";
+    el("bYBis").value = g?.hoehe ? g.hoehe.bis : "";
     el("bDim").value = weltenWahl(el("bWelt"), (w, i) => i);
+    el("bWelt").disabled = !!g;
+    if (g) { el("bWelt").value = alt[0]; el("bDim").value = g.dim; }
     [el("bX1").value, el("bZ1").value, el("bX2").value, el("bZ2").value] = [x1, z1, x2, z2];
     el("bereichDialog").showModal();
   }

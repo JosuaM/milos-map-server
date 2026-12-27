@@ -8,7 +8,6 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self'; frame-src 'self'; connect-src 'self' http://127.0.0.1:8787 ws://127.0.0.1:8787; base-uri 'none'; form-action 'none'">
   <title>Gemeinschaftskarte verwalten</title>
   <link rel="icon" href="../assets/favicon.svg">
-  <link rel="stylesheet" href="../assets/leaflet-1.9.4/leaflet.css" />
   <style>
     @font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("../assets/fonts/InterTight.woff2") format("woff2"); }
     @font-face { font-family: "Inter Tight"; font-weight: 100 900; font-display: swap; src: url("../assets/fonts/InterTight-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+0304, U+0308, U+1E00-1E9F, U+2020, U+20A0-20C0; }
@@ -56,27 +55,26 @@
     iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
     #ansichtKarte { display: flex; }
     #buehne { flex: 1; position: relative; min-width: 0; min-height: 0; }
-    #buehne > * { position: absolute; inset: 0; }
+    #webkarte { position: absolute; inset: 0; }
     #leiste { display: flex; flex-direction: column; gap: 4px; width: 78px; padding: 6px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--rand); }
     #leiste button { flex-direction: column; gap: 3px; flex-shrink: 0; min-height: 56px; padding: 6px 0; font-size: 11.5px; }
     #leiste button.an { background: var(--gewaehlt); border-color: var(--rand); }
     #leiste svg { width: 22px; height: 22px; }
     .leer-ansicht { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; text-align: center; color: var(--muted); }
-    #karte { position: absolute; inset: 0; background: #0f1115; }
-    #karte.zeichnet { cursor: crosshair; }
-    .leaflet-container .leaflet-tile { mix-blend-mode: normal !important; }
-    #dims { position: absolute; z-index: 800; top: 10px; right: 10px; display: flex; gap: 4px; }
-    #dims button { background: var(--popup); }
-    #dims button.an { border-color: var(--accent); }
-    #alterKnopf { margin-left: 8px; }
-    #legende { position: absolute; z-index: 800; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 10px; max-width: calc(100% - 20px); padding: 6px 10px; background: var(--popup); border: 1px solid var(--line2); border-radius: var(--radius); font-size: 12.5px; }
+    #legende { position: absolute; z-index: 800; inset: auto auto 8px 80px; display: flex; flex-wrap: wrap; gap: 10px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--rand); font-size: 12.5px; pointer-events: none; }
     #legende i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; }
-    .alter { image-rendering: pixelated; }
-    #hinweis { position: absolute; z-index: 800; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--popup); border: 1px solid var(--accent); border-radius: var(--radius); white-space: nowrap; }
+    #hinweis { position: absolute; z-index: 800; inset: auto auto 16px 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; background: var(--popup); border: 1px solid var(--accent); border-radius: var(--radius); white-space: nowrap; }
 
     #seite { display: flex; flex-direction: column; width: 360px; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--rand); }
     #seitenKopf { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--line); }
     #seitenKopf b { font-size: 15px; }
+    #seite, dialog { border: 1px solid var(--rand); box-shadow: inset 0 0 0 1px var(--line); }
+    #seite { border-width: 0 0 0 1px; }
+    .wahl { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+    .wahl button { min-width: 0; padding: 6px 4px; font-size: 13px; }
+    button.an { background: var(--gewaehlt); border-color: var(--rand); }
+    input[type="checkbox"] { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0 8px 0 0; padding: 0; vertical-align: -5px; border: 1px solid var(--line2); background: var(--bg); cursor: pointer; }
+    input[type="checkbox"]:checked { border-color: var(--rand); background: var(--gewaehlt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M9,16.17L4.83,12L3.41,13.41L9,19L21,7L19.59,5.59L9,16.17Z'/%3E%3C/svg%3E") center / 16px no-repeat; }
     .marke { padding: 2px 7px; border: 1px solid var(--warn); border-radius: var(--radius); color: var(--warn); font-size: 12px; }
     #meldung { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--warn); }
     #meldung.fehler { color: var(--danger); }
@@ -128,6 +126,8 @@
       #leiste { flex-shrink: 0; flex-direction: row; width: auto; border-left: 0; border-top: 1px solid var(--rand); }
       #leiste button { flex: 1; min-width: 0; font-size: 10.5px; }
       #hinweis { white-space: normal; width: calc(100% - 20px); }
+      #legende { inset: 8px 8px auto 8px; }
+      body.zeichnet #seite { display: none; }
     }
   </style>
 </head>
@@ -164,12 +164,8 @@
     <div class="ansicht" id="ansichtKarte">
       <div id="buehne">
         <iframe id="webkarte" title="Karte" allow="clipboard-write"></iframe>
-        <div id="kartenbereich" hidden>
-          <div id="karte"></div>
-          <div id="dims"></div>
-          <div id="legende" hidden></div>
-          <div id="hinweis" hidden><span>Zieh ein Rechteck auf</span><button id="zeichnenAus">Abbrechen</button></div>
-        </div>
+        <div id="legende" hidden></div>
+        <div id="hinweis" hidden><span>Zieh ein Rechteck auf</span><button type="button" id="zeichnenAus">Abbrechen</button></div>
       </div>
       <div id="seite" hidden>
       <div id="seitenKopf"><b id="seitenTitel"></b><button type="button" class="nur" id="seiteZu" title="Schließen" aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"/></svg></button></div>
@@ -180,17 +176,12 @@
         <div id="spielerListe" style="display: contents"></div>
       </div>
       <div class="inhalt" id="t-gebiete" hidden>
-        <h3>Öffentlich</h3>
-        <div class="knoepfe"><button class="haupt" data-neu="oeffentlich" data-wie="karte">Aufziehen</button><button data-neu="oeffentlich">Koordinaten</button></div>
+        <div class="wahl" id="zonenArt"><button type="button" data-art="oeffentlich">Öffentlich</button><button type="button" data-art="sperre">Sperrzonen</button><button type="button" data-art="loesch">Löschzonen</button></div>
+        <p class="klein" id="artText"></p>
+        <div class="knoepfe"><button type="button" class="haupt" id="aufziehen">Aufziehen</button><button type="button" id="koordinaten">Koordinaten</button></div>
         <div id="oeffentlich" style="display: contents"></div>
-        <h3>Sperrzonen</h3>
-        <p class="klein">Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt.</p>
-        <div class="knoepfe"><button class="haupt" data-neu="sperre" data-wie="karte">Aufziehen</button><button data-neu="sperre">Koordinaten</button></div>
         <div id="sperrzonen" style="display: contents"></div>
-        <h3 class="rot">Löschzonen</h3>
-        <p class="klein">Von hier wird alles gelöscht und nicht mehr gezeigt.</p>
         <div id="gebiete" style="display: contents"></div>
-        <div class="knoepfe gefahr"><button data-neu="loesch" data-wie="karte">Aufziehen</button><button data-neu="loesch">Koordinaten</button></div>
       </div>
       <div class="inhalt" id="t-welten" hidden>
         <div id="welten" style="display: contents"></div>
@@ -286,21 +277,6 @@
     </form>
   </dialog>
 
-  <dialog id="hoeheDialog">
-    <form id="hoeheForm">
-      <b id="hoeheTitel"></b>
-      <div class="ecken">
-        <span>Y von</span><input id="hVon" type="number" placeholder="leer">
-        <span>Y bis</span><input id="hBis" type="number" placeholder="leer">
-      </div>
-      <p>Querschnitt von Y „von“ bis Y „bis“ statt der Oberfläche (beides eingeschlossen). Beide Felder leer = wieder die Oberfläche. Die Mod meldet dann alles in diesem Gebiet neu. Das weicht von der Regel „nur sichtbare Oberfläche“ ab: nur setzen, wenn der Server es erlaubt.</p>
-      <div class="knoepfe">
-        <button type="button" value="zu">Abbrechen</button>
-        <button class="haupt">Speichern</button>
-      </div>
-    </form>
-  </dialog>
-
   <dialog id="karteDialog">
     <form id="karteForm">
       <b id="karteTitel">Neue Karte</b>
@@ -317,6 +293,7 @@
     <form id="gebietForm">
       <b>Löschzone</b>
       <input id="gName" placeholder="Name, z. B. Basis von Steve" maxlength="60" autocomplete="off">
+      <select id="gDim" aria-label="Dimension"></select>
       <div class="ecken">
         <span>X</span><input id="gX1" type="number" required>
         <span>Z</span><input id="gZ1" type="number" required>
@@ -380,12 +357,9 @@
     </form>
   </dialog>
 
-  <script src="../assets/leaflet-1.9.4/leaflet.js"></script>
-  <script src="/kacheln/hd/daten/index.js"></script>
-  <script src="blockkacheln.js"></script>
   <script src="../admin/anmeldung.js?v=2"></script>
   <script src="config.js"></script>
   <script src="account.js?v=3"></script>
-  <script src="verwalten.js?v=9"></script>
+  <script src="verwalten.js?v=10"></script>
 </body>
 </html>
