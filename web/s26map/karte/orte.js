@@ -127,8 +127,10 @@
       box.append(frei);
     }
     if (team() || (!!V.zustand.uuid && o.erstelltVon?.id === V.zustand.uuid)) {
-      const weg = taste("Löschen", () => {
-        if (!weg.dataset.sicher) { weg.dataset.sicher = "1"; weg.textContent = "Wirklich löschen?"; return; }
+      // Vor der Freigabe heisst Loeschen "Ablehnen"; die Bilddatei ist in beiden Faellen sofort weg.
+      const wort = team() && d.zustand === "wartet" ? "Ablehnen" : "Löschen";
+      const weg = taste(wort, () => {
+        if (!weg.dataset.sicher) { weg.dataset.sicher = "1"; weg.textContent = "Wirklich " + wort.toLowerCase() + "?"; return; }
         senden({ aktion: "loeschen", typ: "foto", objektId: o.id, rev: o.rev }, weg);
       }, "kr-knopf or-rot");
       box.append(weg);

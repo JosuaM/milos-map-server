@@ -16,6 +16,9 @@
 //   {"was":"mitglied","uuid"|"name":"...","discord":"<ID>","discordName":"","basis":""}   Spieler als Mitglied eintragen, mit discord:
 //                                      Webanmeldung verbinden. Nur genannte Felder aendern sich; discord nur mitschicken, wenn er sich aendert.
 //   {"was":"personen"}                 alle bekannten Spieler mit Discord und Basis (Team)
+//   {"was":"galerie"}                  <- Ordner und alle Spielerfotos (galerie.js, Team)
+//   {"was":"galerie_ordner","aktion":"anlegen"|"umbenennen"|"loeschen","ordner","titel"}
+//   {"was":"galerie_ablegen","foto":"<id>","ordner":"<id>"|null}
 //   {"was":"mitglied_weg","uuid"}      {"was":"helfer","uuid"|"name","an":true|false}
 //   {"was":"webleser"}                 wer ohne Verknuepfung liest        {"was":"webleser_ablehnen","discord":"<ID>","an":true|false}
 //   {"was":"audit"}                    Moderations- und Rechtevorgaenge (Besitzer und Betreiber)
@@ -403,7 +406,7 @@ export class Verwaltung {
     }
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
-    const TEAM = new Set(["stand", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen"]);
+    const TEAM = new Set(["stand", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
     const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten"].includes(was) : rolle === "team" && TEAM.has(was);
     const nein = { status: 403, daten: { fehler: "kein Recht" } };
     if (!darf) return nein;
@@ -924,6 +927,23 @@ export class Verwaltung {
         await reihe(() => { fehler = this.mitgliedschaft(m, uuid, wer); });
         if (fehler) return fehler;
         break;
+      }
+      case "galerie":
+      case "galerie_ordner":
+      case "galerie_ablegen": {
+        // Beim Ansehen nebenbei aeltere Bilder zu WebP nachholen.
+        try {
+          return await reihe(async () => {
+            const galerie = k.kanal.galerie;
+            if (m.was === "galerie_ordner") galerie.verwalten(m);
+            else if (m.was === "galerie_ablegen") galerie.ablegen(m.foto, m.ordner);
+            else await k.kanal.blobs.nachholen().catch((e) => console.error("WebP nachholen:", e?.message || e));
+            return { daten: { galerie: galerie.stand() } };
+          });
+        } catch (e) {
+          if (!e.code) throw e;
+          return { status: 400, daten: { fehler: e.message } };
+        }
       }
       case "personen":
         await k.kanal.listeHolen();

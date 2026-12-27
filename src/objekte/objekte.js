@@ -143,7 +143,11 @@ export class Objekte {
           erg = await this.verlauf.mutieren(a, m, ereignisse);
         } else if (m.typ === "time") erg = this.zeitMelden(a, m.daten, ereignisse);
         else if (aktion === "anlegen") erg = this.anlegen(a, m.typ, m.daten, ereignisse);
-        else erg = this.aendern(a, m, ereignisse);
+        else {
+          const bild = m.typ === "foto" && aktion === "loeschen" ? this.ablage.holen("foto", m.objektId)?.daten.blob : null;
+          erg = this.aendern(a, m, ereignisse);
+          if (bild) await this.blobs?.verwerfen(bild).catch((e) => console.error("Bild verwerfen:", e?.message || e));
+        }
       }
       buchen?.();
       return { antwort: { id, ok: true, aenderung: this.ablage.stand, ...erg }, ereignisse };

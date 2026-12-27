@@ -12,6 +12,7 @@ import { Zeit } from "./objekte/zeit.js";
 import { sieht, istTeam, istMitglied, darfVoll, OEFFENTLICH } from "./objekte/rechte.js";
 import { TYPEN, zeile, absatz } from "./objekte/typen.js";
 import { Blobs } from "./blobs.js";
+import { Galerie } from "./galerie.js";
 import { pruefen, ausstellen, DAUER } from "./ticket.js";
 import { hex } from "./bytes.js";
 import { sperren } from "./zonen.js";
@@ -54,7 +55,8 @@ export class Kanal {
     const weltGibt = (w) => { const liste = this.welten(); return liste ? liste.some((x) => x.id === w) : w === null; };
     this.verlauf = new Verlauf(this.ablage, this.name, weltGibt);
     this.zeit = new Zeit(this.ablage, this.name);
-    this.blobs = new Blobs({ sql: karte.sql, ablage: this.ablage, karte: this.name, r2: () => karte.einbau.r2, budget: () => JSON.parse(karte.env.BLOBS || "{}")[this.name] || 0, secret: () => this.secret() });
+    this.galerie = new Galerie({ sql: karte.sql, ablage: this.ablage });
+    this.blobs = new Blobs({ bilder: () => karte.env.IMAGES, oeffentlich: (id) => this.galerie.istOeffentlich(id), sql: karte.sql, ablage: this.ablage, karte: this.name, r2: () => karte.einbau.r2, budget: () => JSON.parse(karte.env.BLOBS || "{}")[this.name] || 0, secret: () => this.secret() });
     this.objekte = new Objekte({ ablage: this.ablage, karte: this.name, weltGibt, person: (u) => this.person(u), blobs: this.blobs, verlauf: this.verlauf, zeit: this.zeit, webZugang: (u) => this.webZugang(u) });
     this.liste = null;              // die zuletzt gelesene Mitgliederquelle
     this.dienstZeiten = [];
@@ -573,6 +575,7 @@ export class Kanal {
     this.ablage.leeren();
     this.verlauf.leeren();
     await this.blobs.leeren();
+    this.galerie.leeren();
     this.zonenStand = null;
     this.objekte.leeren();
     this.zeit.stand.clear();

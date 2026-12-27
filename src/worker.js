@@ -290,6 +290,11 @@ export default {
       if (!/^Bearer [^\s]{1,2048}$/.test(request.headers.get("Authorization") || "") && !(blobs && !post)) return privat({ ok: false, fehler: "kein_recht" }, 401);
       return env.RAUM.get(env.RAUM.idFromName(karte), { locationHint: "weur" }).fetch(request);
     }
+    // Galerie der Webseite (galerie.js): nur Ordner und Bildnummern, fuer jeden.
+    const galerie = /^\/([a-z0-9]{1,24})\/galerie$/.exec(url.pathname);
+    if (galerie && request.method === "GET" && Object.hasOwn(kmap, galerie[1])) {
+      return env.RAUM.get(env.RAUM.idFromName(galerie[1]), { locationHint: "weur" }).fetch(request);
+    }
     // Biome (biome.js): ohne Ausweis nur, was oeffentlich ist; das prueft das Durable Object.
     const biome = /^\/([a-z0-9]{1,24})\/biome(?:\/[a-z_]{1,32}\/-?\d{1,5}_-?\d{1,5})?$/.exec(url.pathname);
     if (biome && Object.hasOwn(kmap, biome[1])) {
@@ -717,6 +722,11 @@ export class Karte extends DurableObject {
     }
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
+    if (was === "galerie" && request.method === "GET") {
+      // Eine Karte nur fuer Angemeldete zeigt auch ihre Galerie nicht oeffentlich.
+      const ordner = nurAngemeldet(this.env, karte) ? [] : this.kanal.galerie.oeffentlich();
+      return Response.json({ ordner }, { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
+    }
     if (was === "spielerbilder" && request.method === "GET") {
       const wer = await this.kanal.ausweisZu(ausweisAus(request));
       if (!wer) return berichtAntwort({ ok: false, fehler: "kein_recht" }, 401);
@@ -894,6 +904,8 @@ export class Karte extends DurableObject {
       this.mess.tickets++;
       const wer = await kanal.ausweisZu(token);
       if (wer) akteur = kanal.akteur(wer);
+      // Die Verwaltung mit Betreiber-Schluessel sieht die Fotos zur Pruefung.
+      else if (was === "blobs" && await betreiberStimmt(request, this.env)) akteur = { rolle: "besitzer", betreiber: true, name: "Betreiber" };
     }
     if (was === "blobs") return kanal.blobs.antwort(akteur, teile[3]);
     if (!akteur) return json3({ ok: false, fehler: "kein_recht" }, 401);

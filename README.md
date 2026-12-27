@@ -144,6 +144,8 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
 
 ## Datenschutz
 
+- Hochgeladene Bilder wandelt der Server in WebP um (Cloudflare Images, gratis bis 5.000 Umwandlungen im Monat; darüber
+  bleibt das Original).
 - Die Karte in deinen Gebieten und die Standorte darin kann **jeder sehen, der die Adresse kennt**, außer du hast „Nur
   Angemeldete“ gewählt.
 - Was die Mod sendet, steht auf `…/seiten/daten.html`. Sag deinen Spielern davon. Du bist als Betreiber dafür

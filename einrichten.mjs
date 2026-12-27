@@ -99,6 +99,7 @@ export function wranglerVon(e, lokal) {
     ...(!lokal && e.domain ? { routes: [{ pattern: e.domain, custom_domain: true }] } : {}),
     preview_urls: false,
     observability: { enabled: false },
+    images: { binding: "IMAGES" },   // Bilder werden zu WebP (gratis bis 5000 im Monat)
     assets: { directory: "./web", html_handling: "none" },   // ".html" bleibt in der Adresse: dorthin fuehrt die Anmeldung zurueck
     durable_objects: { bindings: [{ name: "RAUM", class_name: "Karte" }, { name: "REG", class_name: "Karten" }] },
     migrations: [{ tag: "v1", new_sqlite_classes: ["Karte"] }, { tag: "v2", new_sqlite_classes: ["Karten"] }],

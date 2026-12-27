@@ -1,4 +1,5 @@
 // Bilder zu Aufgaben (Vertrag Etappe 3, 8.7). In R2 unter blobs/<karte>/<id>, die Angaben dazu in der SQLite der Karte.
+// JPEG und PNG werden beim Hochladen zu WebP (Cloudflare Images, Bindung IMAGES); ohne sie bleibt das Original.
 // Hochladen nur mit einer einmaligen Freigabe, die ueber eine angemeldete Objektverbindung geholt wird; lesen darf, wer
 // ein Objekt lesen darf, das auf das Bild zeigt (ist eines davon oeffentlich, jeder).
 import { Fehler, GRENZEN } from "./objekte/typen.js";
@@ -7,7 +8,7 @@ import { sieht, istTeam } from "./objekte/rechte.js";
 import { ausstellen, pruefen } from "./ticket.js";
 import { hex } from "./bytes.js";
 
-export const BILDER = { jeMonat: 3000, jeTag: 200, verwaistMs: 30 * 86400000 };
+export const BILDER = { jeMonat: 3000, jeTag: 200, verwaistMs: 30 * 86400000, guete: 80, jeNachholen: 3 };
 const ARTEN = {
   "image/jpeg": (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   "image/png": (b) => [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x),
@@ -16,7 +17,7 @@ const ARTEN = {
 export const bildArt = (bytes) => Object.keys(ARTEN).find((art) => bytes.length >= GRENZEN.blob.mindestens && ARTEN[art](bytes)) || null;
 
 export class Blobs {
-  // teile: { sql, ablage, r2(), karte, budget() -> Bytes, secret(), jetzt? }
+  // teile: { sql, ablage, r2(), karte, budget() -> Bytes, secret(), bilder?() -> IMAGES, oeffentlich?(fotoId), jetzt? }
   constructor(teile) {
     Object.assign(this, teile);
     this.jetzt ??= () => Date.now();
@@ -28,7 +29,8 @@ export class Blobs {
   }
   holen(id) {
     const z = typeof id === "string" && this.sql.exec("SELECT uploader, bytes, zeit, daten FROM blobs WHERE id = ?", id).toArray()[0];
-    return z ? { id, uploader: z.uploader, bytes: z.bytes, zeit: z.zeit, ...JSON.parse(z.daten) } : null;
+    const d = z && JSON.parse(z.daten);
+    return d && !d.weg ? { id, uploader: z.uploader, bytes: z.bytes, zeit: z.zeit, ...d } : null;
   }
   belegt() {
     return this.sql.exec("SELECT COALESCE(SUM(bytes), 0) AS n FROM blobs").toArray()[0].n;
@@ -70,6 +72,50 @@ export class Blobs {
     return !!b && b.zweck === "foto" && b.uploader === a.uuid && !this.ablage.lebende("foto").some((f) => f.daten.blob === id);
   }
 
+  // Macht aus JPEG oder PNG ein WebP. Geht es nicht (keine Bindung, Kontingent verbraucht) oder wird es nicht kleiner,
+  // bleibt das Original: Ein Hochladen scheitert daran nie. fest: Auch spaeter lohnt es nicht.
+  async kleiner(inhalt, mime) {
+    const images = this.bilder?.();
+    if (mime === "image/webp" || !images) return { inhalt, mime };
+    try {
+      const r = await images.input(new Blob([inhalt]).stream()).output({ format: "image/webp", quality: BILDER.guete });
+      const aus = new Uint8Array(await r.response().arrayBuffer());
+      if (bildArt(aus) !== "image/webp") return { inhalt, mime };
+      return aus.length < inhalt.length ? { inhalt: aus, mime: "image/webp" } : { inhalt, mime, fest: true };
+    } catch (e) {
+      console.error("WebP:", e?.message || e);
+      return { inhalt, mime };
+    }
+  }
+
+  // Aeltere JPEG- und PNG-Bilder (von vor der Umwandlung, oder als sie nicht ging) nachholen, ein paar je Aufruf.
+  async nachholen() {
+    if (!this.bilder?.() || !this.r2()) return;
+    const alte = this.sql.exec(`SELECT id, daten FROM blobs WHERE bytes > 0 AND (daten LIKE '%"mime":"image/jpeg"%' OR daten LIKE '%"mime":"image/png"%') AND daten NOT LIKE '%"fest":true%' LIMIT ?`, BILDER.jeNachholen).toArray();
+    for (const z of alte) {
+      const objekt = await this.r2().get(this.schluessel(z.id));
+      if (!objekt) continue;
+      const d = JSON.parse(z.daten);
+      const k = await this.kleiner(new Uint8Array(await objekt.arrayBuffer()), d.mime);
+      if (k.mime === d.mime && !k.fest) return;                // geht gerade nicht: beim naechsten Mal
+      if (k.mime !== d.mime) await this.r2().put(this.schluessel(z.id), k.inhalt);
+      // Inzwischen verworfen? Dann darf das Bild nicht wieder auftauchen.
+      if (!this.holen(z.id)) { await this.r2().delete(this.schluessel(z.id)); continue; }
+      const neu = k.mime === d.mime ? { ...d, fest: true } : { ...d, mime: k.mime, sha256: hex(await crypto.subtle.digest("SHA-256", k.inhalt)) };
+      this.sql.exec("UPDATE blobs SET bytes = ?, daten = ? WHERE id = ?", k.inhalt.length, JSON.stringify(neu), z.id);
+    }
+  }
+
+  // Ein abgelehntes oder geloeschtes Foto: die Datei sofort weg, wenn nichts anderes darauf zeigt. Die Zeile bleibt
+  // ohne Groesse stehen (Grenzen je Tag und benutzte Freigaben), das Aufraeumen nimmt sie spaeter mit.
+  async verwerfen(id) {
+    const b = this.holen(id);
+    if (!b || this.referenzen(id).length) return;
+    await this.r2()?.delete(this.schluessel(id));
+    const z = this.sql.exec("SELECT daten FROM blobs WHERE id = ?", id).toArray()[0];
+    this.sql.exec("UPDATE blobs SET bytes = 0, daten = ? WHERE id = ?", JSON.stringify({ ...JSON.parse(z.daten), weg: true }), id);
+  }
+
   // Legt ein geprueftes Bild ab. inhalt ist schon vollstaendig gelesen.
   async ablegen(inhalt, mime, uploader, nonce = "", id = neueId("blob", this.jetzt()), zweck = "") {
     this.platz(inhalt.length);
@@ -88,9 +134,12 @@ export class Blobs {
       if (mime !== t.mime || !koerper || koerper.length !== t.bytes) throw new Fehler("ungueltig", "Groesse oder Art");
       if (bildArt(koerper) !== t.mime) throw new Fehler("ungueltig", "kein Bild dieser Art");
       if (hex(await crypto.subtle.digest("SHA-256", koerper)) !== t.sha) throw new Fehler("ungueltig", "Pruefsumme");
+      const k = await this.kleiner(koerper, t.mime);
       if (this.sql.exec("SELECT 1 FROM blobs WHERE nonce = ?", t.nonce).toArray().length) throw new Fehler("abgelaufen", "Freigabe schon benutzt");
       await this.aufraeumen();
-      return { status: 200, daten: { ok: true, blob: await this.ablegen(koerper, mime, t.wer, t.nonce, undefined, t.zweck) } };
+      const blob = await this.ablegen(k.inhalt, k.mime, t.wer, t.nonce, undefined, t.zweck);
+      await this.nachholen().catch((e) => console.error("WebP nachholen:", e?.message || e));
+      return { status: 200, daten: { ok: true, blob } };
     } catch (e) {
       if (!(e instanceof Fehler)) throw e;
       return { status: e.code === "nicht_verfuegbar" ? 503 : 400, daten: { ok: false, fehler: e.code, hinweis: e.message } };
@@ -110,7 +159,8 @@ export class Blobs {
     const b = this.holen(id);
     if (!b) return null;
     const aufgaben = this.referenzen(id);
-    if (aufgaben.some((t) => t.sichtbarkeit === "oeffentlich")) return "oeffentlich";
+    // Ein freigegebenes Foto in einem Galerie-Ordner zeigt die Webseite jedem.
+    if (aufgaben.some((t) => t.sichtbarkeit === "oeffentlich" || (t.typ === "foto" && t.daten.zustand === "frei" && this.oeffentlich?.(t.id)))) return "oeffentlich";
     if (!a) return null;
     if (aufgaben.some((t) => sieht(a, t)) || istTeam(a) || b.uploader === (a.uuid || a.discord)) return "privat";
     return null;

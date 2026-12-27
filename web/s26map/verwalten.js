@@ -165,7 +165,7 @@
     el("webkarte").src = (installation ? "map.html?verwaltung" : "../map/?verwaltung") + zusatz;
     el("zurKarte").href = installation ? "map.html" + zusatz.replace("&", "?") : "https://karte.example.org/" + encodeURIComponent(karte);
   }
-  let bereich = "karte";
+  let bereich = "karte", galerieTeil = "fotos", fotos = null;
   function adminAnsicht() {
     try { el("adminSeite").contentWindow.S26Ansicht?.(bereich); } catch (e) {}
   }
@@ -180,6 +180,15 @@
     try { sessionStorage.setItem("s26verwaltenBereich", name); } catch (e) {}
     el("ansichtKarte").hidden = name !== "karte";
     el("ansichtAdmin").hidden = !admin;
+    el("galerieWahl").hidden = name !== "galerie";
+    el("ansichtFotos").hidden = true;
+    if (name === "galerie" && galerieTeil === "fotos") {
+      el("ansichtAdmin").hidden = true;
+      el("ansichtFotos").hidden = false;
+      fotos ??= S26Fotos({ wurzel: server, frage, anfrage, box: el("ansichtFotos") });
+      fotos.oeffnen();
+      return;
+    }
     // Erst beim ersten Besuch laden, danach bleibt die Seite stehen (ungespeicherte Aenderungen gehen nicht verloren).
     if (admin) {
       if (!el("adminSeite").getAttribute("src")) el("adminSeite").src = "../admin/admin.html?ansicht=" + name;
@@ -187,6 +196,11 @@
     }
   }
   for (const b of el("bereiche").children) b.addEventListener("click", () => bereichOeffnen(b.dataset.bereich));
+  for (const b of el("galerieWahl").children) b.addEventListener("click", () => {
+    galerieTeil = b.dataset.teil;
+    for (const x of el("galerieWahl").children) x.classList.toggle("an", x === b);
+    bereichOeffnen("galerie");
+  });
 
   // ---------- Die Webkarte: die Verwaltung zeichnet direkt auf ihr ----------
   // Zugriff ueber den Rahmen (gleiche Herkunft): S26Rahmen.app ist die Schnittstelle, die auch die Module in karte/ benutzen.

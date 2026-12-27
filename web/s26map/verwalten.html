@@ -147,6 +147,31 @@
     @media (max-width: 500px) {
       #topbar .tn-link { font-size: 0; gap: 0; padding: 9px 11px; }
     }
+    /* Galerie: Spielerfotos (galerie_fotos.js) */
+    #galerieWahl { align-self: center; margin: 4px 0 8px; }
+    #galerieWahl button { flex: none; padding: 4px 16px; }
+    #ansichtFotos { display: flex; gap: 12px; padding: 0 12px 12px; }
+    #ansichtFotos .leer-ansicht { flex: 1; }
+    .gf-liste { display: flex; flex-direction: column; gap: 6px; width: 220px; flex: none; overflow-y: auto; }
+    .gf-ordner { flex: none; justify-content: space-between; gap: 8px; text-align: left; }
+    .gf-ordner.ziel { outline: 2px dashed #fff; background: var(--an); }
+    .gf-zahl { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .gf-neu { display: flex; gap: 6px; }
+    .gf-rechts { flex: 1; min-width: 0; overflow-y: auto; }
+    .gf-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 40px; margin-bottom: 10px; }
+    .gf-kopf input { width: 240px; }
+    .gf-kopf button { margin-left: auto; }
+    .gf-hinweis, .gf-leer { color: var(--muted); }
+    .gf-fehler { color: var(--danger); margin-bottom: 8px; }
+    .gf-raster { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+    .gf-karte { margin: 0; padding: 8px; border: 1px solid var(--rand); border-radius: 16px; background: var(--kasten); cursor: grab; }
+    .gf-karte img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; background: #000; cursor: zoom-in; }
+    .gf-karte figcaption { margin: 6px 4px; font-size: 12.5px; color: var(--muted); }
+    .gf-reihe { display: flex; gap: 6px; }
+    .gf-reihe > * { flex: 1; min-width: 0; }
+    .gf-gross { max-width: 94vw; max-height: 94vh; padding: 6px; border-radius: 16px; cursor: zoom-out; }
+    .gf-gross img { display: block; max-width: calc(94vw - 14px); max-height: calc(94vh - 14px); border-radius: 10px; }
+    @media (max-width: 700px) { #ansichtFotos { flex-direction: column; } .gf-liste { width: auto; max-height: 34%; } }
     /* Handy und Tablet: kein Weichzeichner ueber der Karte (kostet bei jedem Bild) */
     @media (pointer: coarse) {
       #leiste, #seite, #legende, #hinweis { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--glas-voll); }
@@ -252,6 +277,8 @@
         <a id="zurKarte" href="map.html" target="_blank" rel="noopener" title="Öffentliche Ansicht in neuem Tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg><span>Öffentliche Ansicht</span></a>
       </nav>
     </div>
+    <div class="wahl" id="galerieWahl" aria-label="Galerie" hidden><button type="button" data-teil="fotos" class="an">Spielerfotos</button><button type="button" data-teil="start">Hintergründe</button></div>
+    <div class="ansicht" id="ansichtFotos" hidden></div>
     <div class="ansicht" id="ansichtAdmin" hidden><iframe id="adminSeite" title="Orte, Mitglieder und Galerie"></iframe></div>
   </div>
 
@@ -406,6 +433,7 @@
   <script src="config.js"></script>
   <script src="account.js?v=3"></script>
   <script src="../assets/konto.js?v=9"></script>
-  <script src="verwalten.js?v=16"></script>
+  <script src="galerie_fotos.js?v=1"></script>
+  <script src="verwalten.js?v=17"></script>
 </body>
 </html>
