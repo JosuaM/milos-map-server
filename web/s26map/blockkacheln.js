@@ -4,6 +4,18 @@
 (() => {
   const ARBEITER = typeof window === "undefined";
   const SELBST = !ARBEITER && document.currentScript ? document.currentScript.src : "";
+  // Beleuchtung, Blockseiten und Nachtlicht (licht.js) rechnen dasselbe wie die Mod. Der Helfer holt die Datei selbst; die Seite nur,
+  // wenn sie ohne Helfer zeichnet (lichtHolen).
+  const LICHT = new URL("licht.js?v=1", (ARBEITER ? self.location.href : SELBST) || location.href).href;
+  if (ARBEITER) importScripts(LICHT);
+  let lichtLaeuft = null;
+  const lichtHolen = () => (globalThis.S26Licht ? null : lichtLaeuft || (lichtLaeuft = new Promise((ok, fehler) => {
+    const s = document.createElement("script");
+    s.src = LICHT;
+    s.onload = ok;
+    s.onerror = () => { lichtLaeuft = null; fehler(new Error("licht.js nicht zu laden")); };
+    document.head.append(s);
+  })));
   let daten = null, pfad = "", vorab = null;   // im Arbeiter: was die Seite in window.S26_BLOCKS und S26_VOR hat
   const staende = {};            // Wochenstaende der Zeitleiste: Datum -> { dims }
   const KANTE = 256, RAND = 24, WASSER = 2, NETHER_DECKE = 120;   // Decke und Dach des Nethers liegen bei Y 123 bis 127
@@ -13,9 +25,9 @@
   // Handys und Tablets beenden eine Seite, die zu viel Speicher belegt (iOS Safari ab etwa 1 GB). Jeder Helfer haelt eigene
   // Kopien von Atlas, Daten und Bildern: darum dort wenige Helfer, kleine Speicher und kein Vorausladen.
   const GRENZEN = {
-    rechner: { helfer: 10, uebersicht: 80e6, dateien: 16, glieder: 100, zellbilder: 800, toene: 6000, pixel: 8000, holen: 8, voraus: true },
-    tablet: { helfer: 3, uebersicht: 30e6, dateien: 10, glieder: 16, zellbilder: 300, toene: 3000, pixel: 4000, holen: 6, voraus: false },
-    handy: { helfer: 2, uebersicht: 16e6, dateien: 8, glieder: 10, zellbilder: 200, toene: 2000, pixel: 3000, holen: 4, voraus: false }
+    rechner: { helfer: 10, uebersicht: 80e6, dateien: 16, glieder: 100, zellbilder: 800, toene: 6000, pixel: 4e6, holen: 8, voraus: true },
+    tablet: { helfer: 3, uebersicht: 30e6, dateien: 10, glieder: 16, zellbilder: 300, toene: 3000, pixel: 1.5e6, holen: 6, voraus: false },
+    handy: { helfer: 2, uebersicht: 16e6, dateien: 8, glieder: 10, zellbilder: 200, toene: 2000, pixel: 1e6, holen: 4, voraus: false }
   };
   const geraet = () => {
     if (window.matchMedia && matchMedia("(pointer: coarse)").matches) return Math.min(screen.width, screen.height) < 600 ? "handy" : "tablet";
@@ -48,10 +60,15 @@
           const antwort = await fetch(`${basis}bloecke.json`, { cache: "no-cache" });   // nie eine alte Liste aus dem Browser-Speicher: Nummern jenseits davon waren graue Flaechen
           if (!antwort.ok) return null;
           const d = await antwort.json();
-          const bildAtlas = await bild(`${basis}atlas.png?v=${d.v}`);
+          // Seitenansichten und die Namen der Grundkarte (geschrieben von texturen.mjs): Fehlen sie, gilt die Oberseite.
+          const dazu = async (name) => { try { const a = await fetch(`${basis}${name}?v=${d.v}`); return a.ok ? await a.json() : null; } catch (e) { return null; } };
+          const [bildAtlas, seiten, seitenbild, grund] = await Promise.all([bild(`${basis}atlas.png?v=${d.v}`), dazu("seiten.json"), bild(`${basis}seiten.png?v=${d.v}`), dazu("grund.json")]);
           bloeckeStand = Date.now();
           if (!bildAtlas || !Array.isArray(d.bloecke)) return null;
-          bloecke = { ab: d.ab, cols: d.cols, cell: d.cell, liste: d.bloecke, bild: bildAtlas, namen: new Map(d.bloecke.map((b, i) => [b[0], i])) };
+          bloecke = { ab: d.ab, cols: d.cols, cell: d.cell, liste: d.bloecke, bild: bildAtlas, namen: new Map(d.bloecke.map((b, i) => [b[0], i])),
+            seiten: seiten && seitenbild ? { ...seiten, bild: seitenbild } : null, grund };
+          seitentexturen.clear();
+          leuchten.fill(255);
           return bloecke;
         } catch (e) {
           return null;
@@ -109,6 +126,40 @@
     const i = stelle(nummer, eigen);
     if (i !== undefined) return bloecke && i < bloecke.liste.length ? bloecke.liste[i][1] : 1;
     return eigen ? eigen.flags : 1;
+  }
+
+  // Name des Blocks zu dieser Nummer, oder null. Die Nummern der Grundkarte stehen in grund.json (nur fuer ihren Atlas).
+  function blockname(nummer) {
+    if (nummer < BLOCK_AB) return (bloecke && bloecke.grund && bloecke.grund.atlas === info().atlas && bloecke.grund.namen[nummer]) || null;
+    const eigen = ueber.tex.get(nummer) || gkTex.get(nummer);
+    if (eigen) return eigen.name || null;
+    const b = bloecke && bloecke.liste[nummer - BLOCK_AB];
+    return b ? b[0] : null;
+  }
+  // Wie hell ein Block nachts leuchtet, je Nummer gemerkt (255: noch nicht nachgesehen).
+  const leuchten = new Uint8Array(65536).fill(255);
+  const leuchtet = (nummer) => (leuchten[nummer] !== 255 ? leuchten[nummer] : (leuchten[nummer] = S26Licht.leuchtet(blockname(nummer))));
+  // Die Seite eines Blocks mit k x k Bildpunkten: Farben, je Bildpunkt der Anteil der Biomfarbe und ob darunter Erde kommt.
+  // Ohne eigenes Bild sieht sie aus wie die Oberseite (Stein, Laub, Bretter).
+  const seitentexturen = new Map();
+  let seitenPunkte = 0;
+  function seitentextur(nummer, k) {
+    const schluessel = nummer * 256 + k;
+    let da = seitentexturen.get(schluessel);
+    if (da) return da;
+    const name = blockname(nummer), s = bloecke && bloecke.seiten, i = s && name ? s.seiten[name] : undefined;
+    const anteil = new Float32Array(k * k);
+    let farben;
+    if (i === undefined) {
+      farben = pixelTextur(nummer, 0xffffff, k).daten;
+      anteil.fill(1);
+    } else {
+      farben = ausschnitt(s.bild, (i % s.cols) * s.cell, Math.floor(i / s.cols) * s.cell, k, s.cell);
+      for (let q = 0; q < anteil.length; q++) anteil[q] = Math.max(0, Math.min(1, (255 - farben[q * 4 + 3]) / 55));   // 200: Biomfarbe, 255: keine
+    }
+    if ((seitenPunkte += k * k) > 1e6) { seitentexturen.clear(); seitenPunkte = k * k; }
+    seitentexturen.set(schluessel, (da = { farben, anteil, erde: i !== undefined && S26Licht.erde(name) }));
+    return da;
   }
 
   // ---------- Aenderungspakete: Spalten, die seit dem letzten Einbauen dazukamen (hd/live/, Format in mod_live.py) ----------
@@ -440,33 +491,6 @@
     });
   }
 
-  // Eine Textur im Farbton des Bioms (Gras, Laub, Wasser).
-  function getoent(nummer, farbe) {
-    const { cell } = info();
-    const [bogen, x, y] = quelle(nummer);
-    if (farbe === 0xffffff) return [bogen, x, y];
-    if (bogen === grau()) {   // Ersatzflaeche (Block unbekannt): nie dauerhaft merken
-      const c = leinwand(cell), g = c.getContext("2d");
-      g.drawImage(bogen, x, y, cell, cell, 0, 0, cell, cell);
-      g.globalCompositeOperation = "multiply";
-      g.fillStyle = "#" + farbe.toString(16).padStart(6, "0");
-      g.fillRect(0, 0, cell, cell);
-      return [c, 0, 0];
-    }
-    const flaeche = merken(toene, nummer * 0x1000000 + farbe, grenzen.toene, () => {
-      const c = leinwand(cell);
-      const g = c.getContext("2d");
-      g.drawImage(bogen, x, y, cell, cell, 0, 0, cell, cell);
-      g.globalCompositeOperation = "multiply";
-      g.fillStyle = "#" + farbe.toString(16).padStart(6, "0");
-      g.fillRect(0, 0, cell, cell);
-      g.globalCompositeOperation = "destination-in";
-      g.drawImage(bogen, x, y, cell, cell, 0, 0, cell, cell);
-      return c;
-    });
-    return [flaeche, 0, 0];
-  }
-
   // Mittlere Farbe einer Textur (nicht vorvervielfacht, Deckung getrennt), fuer Bloecke mit nur ein, zwei Bildpunkten: dann zaehlt nur der Durchschnitt.
   const mittelwerte = new Map();
   function mittel(nummer) {
@@ -492,7 +516,7 @@
   // herauspicken, bei jedem Block dieselben: ein Raster ueber der ganzen Karte. Deshalb wird sie vorher in Halbierungen gemittelt.
   // Die Atlas-Bilder stehen exakt auf dem 32er-Raster: Beim Halbieren des ganzen Atlas mischt keine Stufe Nachbartexturen,
   // aber die vielen gleichen Halbierungen muessen nicht einzeln je Blockart wiederholt werden.
-  const kleineAtlanten = new WeakMap(), texturMessung = { atlas: 0, roh: 0, toene: 0, pixel: 0 };
+  const kleineAtlanten = new WeakMap(), texturMessung = { atlas: 0 };
   function kleinerAtlas(bogen, k, zelle) {
     let stufen = kleineAtlanten.get(bogen);
     if (!stufen) kleineAtlanten.set(bogen, (stufen = new Map()));
@@ -510,50 +534,40 @@
     texturMessung.atlas += performance.now() - t0;
     return eintrag;
   }
-  function passend(nummer, farbe, kante) {
-    const zelle = info().cell;
-    let k = zelle;
-    while (k / 2 >= kante) k /= 2;
-    if (k === zelle) {
-      const [quelle, qx, qy] = getoent(nummer, farbe);
-      return [quelle, qx, qy, zelle];
+  // Die Bildpunkte einer Zelle des Atlas mit k x k Punkten: verkleinert gemittelt, vergroessert mit harten Pixeln.
+  function ausschnitt(bogen, qx, qy, k, zelle) {
+    const klein = Math.min(k, zelle), mass = zelle / klein, stufe = kleinerAtlas(bogen, klein, zelle);
+    if (!stufe.daten) {   // volle Groesse: nur die eine Zelle auslesen
+      const g = leinwand(zelle).getContext("2d", { willReadFrequently: true });
+      g.drawImage(bogen, qx, qy, zelle, zelle, 0, 0, zelle, zelle);
+      stufe.zelle = g.getImageData(0, 0, zelle, zelle).data;
     }
-    const klein = merken(toene, `${k}/${nummer}/${farbe}`, grenzen.toene, () => {
-      // Erst verkleinern, dann toenen: Der Farbton ist je Flaeche gleich, darum kommt dieselbe gemittelte
-      // Textur heraus. Die teuren Halbierungen koennen so alle Biom-Farben desselben Blocks teilen.
-      const rohSchluessel = `roh/${k}/${nummer}`, rohDa = toene.has(rohSchluessel), tr = performance.now();
-      const roh = merken(toene, rohSchluessel, grenzen.toene, () => {
-        const [bogen, qx, qy] = quelle(nummer), mass = zelle / k, klein = kleinerAtlas(bogen, k, zelle);
-        const c = leinwand(k);
-        c.getContext("2d").drawImage(klein.bild, qx / mass, qy / mass, k, k, 0, 0, k, k);
-        return c;
-      });
-      if (!rohDa) texturMessung.roh += performance.now() - tr;
-      if (farbe === 0xffffff) return roh;
-      const tt = performance.now();
-      const c = leinwand(k), g = c.getContext("2d");
-      g.drawImage(roh, 0, 0);
-      g.globalCompositeOperation = "multiply";
-      g.fillStyle = "#" + farbe.toString(16).padStart(6, "0");
-      g.fillRect(0, 0, k, k);
-      g.globalCompositeOperation = "destination-in";
-      g.drawImage(roh, 0, 0);
-      g.globalCompositeOperation = "source-over";
-      texturMessung.toene += performance.now() - tt;
-      return c;
-    });
-    return [klein, 0, 0, k];
+    const von = stufe.daten || stufe.zelle, breite = stufe.daten ? stufe.bild.width : zelle;
+    const sx = stufe.daten ? qx / mass : 0, sy = stufe.daten ? qy / mass : 0, daten = new Uint8ClampedArray(k * k * 4);
+    for (let y = 0; y < k; y++) {
+      for (let x = 0; x < k; x++) {
+        const o = ((sy + Math.floor((y * klein) / k)) * breite + sx + Math.floor((x * klein) / k)) * 4, q = (y * k + x) * 4;
+        daten[q] = von[o]; daten[q + 1] = von[o + 1]; daten[q + 2] = von[o + 2]; daten[q + 3] = von[o + 3];
+      }
+    }
+    return daten;
   }
 
+  // Begrenzt nach Bildpunkten: Eine Textur hat je nach Zoom 16 bis 16384 davon.
   const pixeltexturen = new Map();
+  let pixelPunkte = 0;
   let letztePixelTexturSchluessel = -1, letztePixelTextur = null;
   function pixeltexturenLeeren() {
     pixeltexturen.clear();
+    pixelPunkte = 0;
+    seitentexturen.clear();
+    seitenPunkte = 0;
+    leuchten.fill(255);
     letztePixelTexturSchluessel = -1;
     letztePixelTextur = null;
   }
   function pixelTextur(nummer, farbe, kante) {
-    const schluessel = (nummer * 0x1000000 + farbe) * 64 + (kante < 64 ? kante : 63);
+    const schluessel = (nummer * 0x1000000 + farbe) * 256 + kante;
     if (schluessel === letztePixelTexturSchluessel) return letztePixelTextur;
     let eintrag = pixeltexturen.get(schluessel);
     if (eintrag) {
@@ -562,13 +576,7 @@
       return eintrag;
     }
     eintrag = (() => {
-      const zelle = info().cell, [bogen, qx, qy] = quelle(nummer), mass = zelle / kante;
-      const stufe = kleinerAtlas(bogen, kante, zelle), breite = stufe.bild.width;
-      const sx = qx / mass, sy = qy / mass, daten = new Uint8ClampedArray(kante * kante * 4);
-      for (let y = 0; y < kante; y++) {
-        const von = ((sy + y) * breite + sx) * 4;
-        daten.set(stufe.daten.subarray(von, von + kante * 4), y * kante * 4);
-      }
+      const [bogen, qx, qy] = quelle(nummer), daten = ausschnitt(bogen, qx, qy, kante, info().cell);
       if (farbe !== 0xffffff) {
         const r = (farbe >> 16) & 255, gr = (farbe >> 8) & 255, b = farbe & 255;
         for (let i = 0; i < daten.length; i += 4) {
@@ -583,7 +591,12 @@
       return { daten, opak, u32: new Uint32Array(daten.buffer, daten.byteOffset, daten.length / 4) };
     })();
     pixeltexturen.set(schluessel, eintrag);
-    if (pixeltexturen.size > grenzen.pixel) pixeltexturen.delete(pixeltexturen.keys().next().value);
+    pixelPunkte += kante * kante;
+    for (const [alt, e] of pixeltexturen) {
+      if (pixelPunkte <= grenzen.pixel) break;
+      pixeltexturen.delete(alt);
+      pixelPunkte -= e.u32.length;
+    }
     letztePixelTexturSchluessel = schluessel;
     letztePixelTextur = eintrag;
     return eintrag;
@@ -774,12 +787,14 @@
   }
 
   // Die Datendateien unter einer Flaeche holen. luecke(): Ist eine, die es geben muesste, nicht gekommen?
-  function dateienHolen(dim, bx0, bz0, anzahl, stand) {
+  function dateienHolen(dim, bx0, bz0, anzahl, stand, s = 1) {
     const x1 = Math.floor(bx0), z1 = Math.floor(bz0), x2 = Math.ceil(bx0 + anzahl), z2 = Math.ceil(bz0 + anzahl);
     const da = new Map(), laden = [];
     let fehlt = false;
-    for (let tz = (z1 - RAND) >> 8; tz <= (z2 + RING) >> 8; tz++) {   // nach Osten und Sueden braucht nur das Licht ein paar Bloecke
-      for (let tx = (x1 - RAND) >> 8; tx <= (x2 + RING) >> 8; tx++) {
+    // Vergroebert (s < 1) zaehlt der Rand in groben Feldern. Nach Osten und Sueden braucht nur das Gelaende ein paar Bloecke.
+    const mal = s < 1 ? Math.min(2, Math.floor(1 / s)) : 1;
+    for (let tz = (z1 - RAND * mal) >> 8; tz <= (z2 + RING * mal) >> 8; tz++) {
+      for (let tx = (x1 - RAND * mal) >> 8; tx <= (x2 + RING * mal) >> 8; tx++) {
         const name = `${tx}_${tz}`;
         const erwartet = !stand && echteDims(dim).some((d) => verzeichnis(d).t[name] || (gk.dims[d] && gk.dims[d][name]) || geschuetztStand(d, name));
         laden.push(datei(dim, tx, tz, stand).then((t) => {
@@ -791,99 +806,13 @@
     return { da, laden, luecke: () => fehlt };
   }
 
-  // ---------- Beleuchtung wie in der Mod (core/Light.java; Rechenvorschrift in Home: docs/insel-minecraft-karte.md) ----------
-  // Allein aus den Hoehen der Saeulen, Sonne Westnordwest. h: Feld der Breite w mit H_NULL fuer Unbekanntes; der Rand um die
-  // gezeichneten Bloecke muss reichen (rand()). at(q, wasser, weich) stellt auf eine Saeule, licht(u, v, kante) und
-  // schatten(u, v) liefern die Werte fuer einen Punkt darin.
-  const H_NULL = -32767, RING = 6;
-  const klemme = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const reichweite = (laenge) => klemme(Math.round((20 * laenge) / 100), 3, 48);
-  const rand = (laenge) => Math.max(RING, reichweite(laenge)) + 1;
+  const RING = 16;   // so weit nach Osten und Sueden: das Gelaende (licht.js, FELD) und das Licht einer Fackel daneben
 
-  function beleuchtung(h, w, staerke, laenge) {
-    const weit = reichweite(laenge), steigung = 70 / Math.max(10, laenge), dunkel = (0.65 * klemme(staerke, 0, 100)) / 100;
-    let hoechste = H_NULL;
-    for (let i = 0; i < h.length; i++) if (h[i] > hoechste) hoechste = h[i];
-    const um = [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1];
-    const schritte = [0, 1, 2].map((lx) => [0, 1, 2].map((lz) => {
-      const aus = new Int32Array(weit + 1);
-      for (let s = 1; s <= weit; s++) aus[s] = Math.floor(0.25 * (lz + 1) - 0.6 * s) * w + Math.floor(0.25 * (lx + 1) - 0.8 * s);
-      return aus;
-    }));
-    let h0 = 0, west = 0, ost = 0, nord = 0, sued = 0, basis = 1, wasser = false, s00 = 0, s10 = 0, s01 = 0, s11 = 0;
-    const bekannt = (i) => (h[i] === H_NULL ? h0 : h[i]);
-    function wurf(q, lx, lz) {
-      const weg = schritte[lx][lz];
-      let staerkste = 0;
-      for (let s = 1; s <= weit; s++) {
-        const rest = 1 - (0.45 * s) / weit, boden = h0 + s * steigung;
-        if (staerkste >= rest || boden - 0.25 >= hoechste) break;
-        const n = h[q + weg[s]];
-        if (n === H_NULL) continue;
-        const drueber = n - boden;
-        if (drueber > 0) staerkste = Math.max(staerkste, Math.min(1, drueber + 0.25) * rest);
-      }
-      return staerkste;
-    }
-    const stufe = (n) => Math.min(3, n - h0) / 3;
-    const q2 = (v) => (v <= 0 ? 0 : v * v);
-    return {
-      at(q, nass, weich) {
-        h0 = h[q];
-        wasser = nass;
-        west = bekannt(q - 1); ost = bekannt(q + 1); nord = bekannt(q - w); sued = bekannt(q + w);
-        basis = 1;
-        if (!wasser) {
-          basis += klemme((h0 - west + h0 - nord) * 0.045, -0.2, 0.2);
-          let summe = 0, eng = 0;
-          for (let k = 0; k < 8; k++) {
-            summe += bekannt(q + um[k] * RING);
-            const nah = bekannt(q + um[k]);
-            if (nah > h0) eng += Math.min(4, nah - h0);
-          }
-          basis += klemme((h0 - summe / 8) * 0.035, -0.28, 0.12);
-          basis *= 1 - (0.35 * eng) / 32;
-        }
-        if (dunkel <= 0) s00 = s10 = s01 = s11 = 0;
-        else if (weich) { s00 = wurf(q, 0, 0); s10 = wurf(q, 2, 0); s01 = wurf(q, 0, 2); s11 = wurf(q, 2, 2); }
-        else s00 = s10 = s01 = s11 = wurf(q, 1, 1);
-      },
-      // kante: Breite der Kantenstriche in Bloecken, 0 bei einem Bildpunkt je Block.
-      licht(u, v, kante) {
-        if (wasser || kante <= 0) return basis;
-        let f = basis;
-        if (west > h0) f *= 1 - 0.3 * stufe(west) * q2(1 - u / 0.6);
-        if (nord > h0) f *= 1 - 0.3 * stufe(nord) * q2(1 - v / 0.6);
-        if (ost > h0) f *= 1 - 0.18 * stufe(ost) * q2(1 - (1 - u) / 0.45);
-        if (sued > h0) f *= 1 - 0.18 * stufe(sued) * q2(1 - (1 - v) / 0.45);
-        if ((h0 > west && u < kante) || (h0 > nord && v < kante)) f *= 1.14;
-        if ((h0 > ost && u > 1 - kante) || (h0 > sued && v > 1 - kante)) f *= 0.82;
-        return f;
-      },
-      schatten(u, v) {
-        const a = klemme((u - 0.25) * 2, 0, 1), b = klemme((v - 0.25) * 2, 0, 1);
-        const oben = s00 + (s10 - s00) * a, unten = s01 + (s11 - s01) * a;
-        return (oben + (unten - oben) * b) * dunkel * (wasser ? 0.6 : 1);
-      }
-    };
-  }
-
-  // Die Lichtschicht fuer den Weg ueber die Leinwand: ein Bild zum Abdunkeln (multiply) und eines zum Aufhellen (color-dodge),
-  // beide mit k Bildpunkten je Block. Nicht gezeichnete Bloecke bleiben durchsichtig.
-  let lichtFlaeche = null;
-  function lichtLegen(g, daten, breite, hoehe, modus, x, y, zb, zh) {
-    if (!lichtFlaeche) lichtFlaeche = leinwand(1);
-    lichtFlaeche.width = breite;
-    lichtFlaeche.height = hoehe;
-    lichtFlaeche.getContext("2d").putImageData(new ImageData(daten, breite, hoehe), 0, 0);
-    g.globalCompositeOperation = modus;
-    g.drawImage(lichtFlaeche, x, y, zb, zh);
-    g.globalCompositeOperation = "source-over";
-  }
-
-  // Zurueck: false, wenn das Bild nicht mehr gebraucht wird; "luecke", wenn etwas nicht zu laden war.
-  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null) {
-    const d = info(), datenT = Date.now();
+  // Atlas, Blockliste und die Daten unter einer Flaeche. Zurueck: false, wenn das Bild nicht mehr gebraucht wird, "luecke", wenn
+  // etwas nicht zu laden war, null, wenn es dort nichts gibt, sonst { teil(x, z), luecke() }.
+  async function blockdaten(dim, bx0, bz0, anzahl, s, stand, pause, mess) {
+    const datenT = Date.now();
+    await lichtHolen();
     if (!(await atlasHolen())) return "luecke";
     // Ohne Blockliste wuerden alle Bloecke ab 20000 grau gezeichnet und (getoent) dauerhaft grau gemerkt: lieber wiederholen, dann Fehler.
     for (let versuch = 0; !(await bloeckeHolen()); versuch++) {
@@ -898,10 +827,7 @@
       zellbilder.clear();
       await bloeckeHolen();
     }
-    const x1 = Math.floor(bx0), z1 = Math.floor(bz0), x2 = Math.ceil(bx0 + anzahl), z2 = Math.ceil(bz0 + anzahl);
-    const flz = new Uint8Array(65536).fill(255);
-    const fl = (n) => { const f = flz[n]; return f !== 255 ? f : (flz[n] = flagge(n)); };
-    const { da, laden, luecke } = dateienHolen(dim, bx0, bz0, anzahl, stand);
+    const { da, laden, luecke } = dateienHolen(dim, bx0, bz0, anzahl, stand, s);
     if (!stand && ueber.laden.length) laden.push(...ueber.laden);
     if (!(await pause())) return false;
     const alles = Promise.all(laden);
@@ -911,7 +837,7 @@
       if (!(await pause())) return false;
     }
     if (mess) mess.daten = (mess.daten || 0) + Date.now() - datenT;
-    if (!da.size) return luecke() ? "luecke" : true;
+    if (!da.size) return luecke() ? "luecke" : null;
 
     let letzte = null, letzterX = NaN, letzterZ = NaN;
     const teil = (x, z) => {
@@ -919,87 +845,83 @@
       if (tx !== letzterX || tz !== letzterZ) { letzterX = tx; letzterZ = tz; letzte = da.get(`${tx}_${tz}`); }
       return letzte;
     };
-    const stelle = (x, z) => (z & 255) * KANTE + (x & 255);
-    const EBENE = KANTE * KANTE;
+    return { teil, luecke };
+  }
+  const EBENE = KANTE * KANTE, platzIn = (x, z) => (z & 255) * KANTE + (x & 255);
+  // Hoehe der Oberflaeche einer Saeule: Wasser oben, sonst der unterste Block; NaN: unbekannt.
+  function oberflaeche(teil, x, z) {
+    const t = teil(x, z);
+    if (!t) return NaN;
+    const q = platzIn(x, z);
+    if (t.id[q] && flagge(t.id[q]) & WASSER) return t.h[q];
+    for (let e = 2; e >= 0; e--) if (t.id[e * EBENE + q]) return t.h[e * EBENE + q];
+    return NaN;
+  }
+
+  // Zurueck: false, wenn das Bild nicht mehr gebraucht wird; "luecke", wenn etwas nicht zu laden war.
+  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null) {
+    const da = await blockdaten(dim, bx0, bz0, anzahl, s, stand, pause, mess);
+    if (!da || da === "luecke") return da === null ? true : da;
+    const { teil, luecke } = da, d = info(), stelle = platzIn;
+    const x1 = Math.floor(bx0), z1 = Math.floor(bz0), x2 = Math.ceil(bx0 + anzahl), z2 = Math.ceil(bz0 + anzahl);
+    const flz = new Uint8Array(65536).fill(255);
+    const fl = (n) => { const f = flz[n]; return f !== 255 ? f : (flz[n] = flagge(n)); };
     // Unter einem Bildpunkt je Block bekaeme nur jeder zweite, vierte ... Block ueberhaupt einen: die anderen gar nicht erst rechnen.
     const schritt = s < 1 ? Math.max(1, Math.floor(1 / s)) : 1;
     // Oberflaeche je Saeule: Wasser oben, sonst der unterste Block. Vergroebert (schritt > 1) zaehlen die Hoehen geteilt durch
     // die Wurzel des Schritts, dann stimmt dieselbe Rechnung in Bildpunkten.
-    const wurzel = Math.sqrt(schritt), umlauf = rand(d.shadowLength);
+    const wurzel = Math.sqrt(schritt), umlauf = S26Licht.rand(d.shadowLength);
     const nx = Math.ceil((x2 - x1) / schritt), nz = Math.ceil((z2 - z1) / schritt);
     const hw = nx + 2 * umlauf, hh = nz + 2 * umlauf;
     const hoehen = new Float32Array(hw * hh);
     for (let j = 0; j < hh; j++) {
       const z = z1 + (j - umlauf) * schritt;
       for (let i = 0; i < hw; i++) {
-        const x = x1 + (i - umlauf) * schritt, t = teil(x, z);
-        let h = null;
-        if (t) {
-          const q = stelle(x, z);
-          if (t.id[q] && fl(t.id[q]) & WASSER) h = t.h[q];
-          else for (let e = 2; e >= 0; e--) if (t.id[e * EBENE + q]) { h = t.h[e * EBENE + q]; break; }
-        }
-        hoehen[j * hw + i] = h === null ? H_NULL : h / wurzel;
+        hoehen[j * hw + i] = oberflaeche(teil, x1 + (i - umlauf) * schritt, z) / wurzel;
       }
     }
-    const platz = (x, z) => ((z - z1) / schritt + umlauf) * hw + (x - x1) / schritt + umlauf;
-    const licht = beleuchtung(hoehen, hw, d.shadow, d.shadowLength);
-    // Bildpunkte der Beleuchtung je Block (bei einem entfallen Kanten und weiche Raender).
-    const fein = s < 1.5 ? 1 : Math.min(16, Math.round(s)), kante = fein > 1 ? Math.max(1 / fein, 0.09) : 0;
-    const anteile = [0, 0, 0];
-    const punktLicht = (a, b) => {
-      const u = (a + 0.5) / fein, v = (b + 0.5) / fein, f = licht.licht(u, v, kante), sch = licht.schatten(u, v), mehr = Math.max(0, f - 1);
-      anteile[0] = (f + mehr * 0.15) * (1 - sch * 1.12);
-      anteile[1] = f * (1 - sch);
-      anteile[2] = (f - mehr * 0.25) * (1 - sch * 0.72);
+    // Gezeichnet wird in ein Feld aus ganzen Bloecken mit k Bildpunkten je Block (bzw. je Schritt), am Ende auf die Leinwand.
+    const k = Math.max(1, Math.round(s * schritt)), breite = nx * k, zielbild = new ImageData(breite, nz * k), ziel = zielbild.data;
+    const ziel32 = new Uint32Array(ziel.buffer, ziel.byteOffset, ziel.length / 4);
+    const licht = S26Licht.beleuchtung(hoehen, hw, d.shadow, d.shadowLength, schritt, k), kante = k > 1 ? Math.max(1 / k, 0.09) : 0;
+    const anteile = [1, 1, 1], treffer = [0, 0, 0, 0, 0], mitSeiten = k >= S26Licht.SEITEN_AB;
+    const nah = k > 2;   // bis 2 Bildpunkte sehen die fertigen Uebersichtsbilder daneben genauso aus
+    const lochen = new Map(), fuellen = new Map();
+    // Um wie viel die feste Oberflaeche dort hoeher liegt; 0: nicht, unbekannt oder unter Wasser (Wasser hat keine Seite).
+    const hoeher = (x, z, h0) => {
+      const h = hoehen[(z - z1 + umlauf) * hw + x - x1 + umlauf];
+      if (!(h > h0)) return 0;
+      const id = teil(x, z).id[stelle(x, z)];
+      return id && fl(id) & WASSER ? 0 : h - h0;
     };
-    g.imageSmoothingEnabled = s < d.cell;
-    // Unter einem Bildpunkt je Block bekaeme nur jeder zweite, vierte ... Block ueberhaupt einen: die anderen gar nicht erst rechnen.
-    const lochen = new Map(), passende = new Map(), fuellen = new Map();
-    const direkt = schritt === 1 && Number.isInteger(s) && Number.isInteger(bx0) && Number.isInteger(bz0) &&
-      s >= 4 && s <= 8 && (s & (s - 1)) === 0;
-    const zielbild = direkt ? g.createImageData(g.canvas.width, g.canvas.height) : null;
-    const ziel = zielbild ? zielbild.data : null, zielbreite = g.canvas.width;
-    const ziel32 = zielbild ? new Uint32Array(zielbild.data.buffer, zielbild.data.byteOffset, zielbild.data.length / 4) : null;
-    const lb = nx * fein, lh = nz * fein;
-    const ab = ziel ? null : new Uint8ClampedArray(lb * lh * 4);   // abdunkeln
-    let auf = null;                                                // aufhellen, erst wenn etwas heller wird
 
     let naechstePause = 0;
-    for (let z = z1; z < z2; z += schritt) {
-      if (pause && performance.now() >= naechstePause) {
+    for (let j = 0; j < nz; j++) {
+      const z = z1 + j * schritt, py = j * k;
+      if (performance.now() >= naechstePause) {
         if (!(await pause())) return false;
         naechstePause = performance.now() + 25;
       }
-      const py = Math.floor((z - bz0) * s), hoch = Math.floor((z + schritt - bz0) * s) - py;
-      for (let x = x1; x < x2; x += schritt) {
-        const t = teil(x, z);
+      for (let n = 0; n < nx; n++) {
+        const x = x1 + n * schritt, px = n * k, t = teil(x, z);
         if (!t) continue;
-        const i = stelle(x, z);
+        const i = stelle(x, z), q = (j + umlauf) * hw + n + umlauf, h0 = hoehen[q];
         // Der Nether der Karte ist immer die Decke (oberste Schicht von oben). Alte Staende aus einer Ebene darunter (Boden ab Y) liegen tief: weglassen.
-        const q = platz(x, z);
-        if (istNether(dim) && !stand) { const oben = hoehen[q]; if (oben !== H_NULL && oben * wurzel < NETHER_DECKE) continue; }
-        const px = Math.floor((x - bx0) * s), breit = Math.floor((x + schritt - bx0) * s) - px;
-        const kmax = Math.max(breit, hoch), nah = s > 2;   // bis 2 Bildpunkte sehen die fertigen Uebersichtsbilder daneben genauso aus
-        const flach = kmax <= 2 || (nah && kmax <= FLACH_BIS && gleichfoermig(teil, x, z));
+        if (istNether(dim) && !stand && h0 * wurzel < NETHER_DECKE) continue;
+        const flach = k <= 2 || (k <= FLACH_BIS && gleichfoermig(teil, x, z));
         let gezeichnet = false;
         for (let e = 2; e >= 0; e--) {
           const nummer = t.id[e * EBENE + i];
           if (!nummer) continue;
+          let deckt = 1;
           if (fl(nummer) & WASSER) {
+            // Bis zum Grund, nicht nur bis zur Pflanze im Wasser: sonst waere das Wasser dort heller als ringsum.
             let tiefe = 6;
-            for (let u = e + 1; u < 3; u++) {
+            for (let u = 2; u > e; u--) {
               if (t.id[u * EBENE + i]) { tiefe = Math.max(1, t.h[e * EBENE + i] - t.h[u * EBENE + i]); break; }
             }
-            if (gezeichnet) {
-              const schatten = 1 - Math.max(0.4, Math.pow(0.94, tiefe));
-              if (ziel) farbeLegen(ziel, zielbreite, px, py, breit, 0, 0, 0, schatten);
-              else {
-                g.fillStyle = `rgba(0,0,0,${schatten})`;
-                g.fillRect(px, py, breit, hoch);
-              }
-            }
-            g.globalAlpha = 0.55 + (0.37 * Math.min(tiefe, 16)) / 16;
+            if (gezeichnet) farbeLegen(ziel, breite, px, py, k, 0, 0, 0, 1 - Math.max(0.4, Math.pow(0.94, tiefe)));
+            deckt = 0.85 + (0.1 * Math.min(tiefe, 16)) / 16;   // wie in der Mod (core/ImageRenderer.java): auch flaches Wasser ist kraeftig blau
           }
           const roh = laubfarbe(nummer, t.c[e * EBENE + i]), farbe = nah ? gemischt(teil, x, z, e, nummer, roh) : roh;
           if (e === 2 && !(fl(nummer) & WASSER) && hatLoecher(nummer)) {
@@ -1007,101 +929,95 @@
             let grund = lochen.get(lk);
             if (grund === undefined) lochen.set(lk, (grund = lochfarbe(nummer, farbe)));
             if (grund) {
-              if (ziel) {
-                const [r, gr, b] = rgbZerlegen(grund);
-                farbeLegen(ziel, zielbreite, px, py, breit, r, gr, b, 1);
-              } else {
-                g.fillStyle = grund;
-                g.fillRect(px, py, breit, hoch);
-              }
+              const [r, gr, b] = rgbZerlegen(grund);
+              farbeLegen(ziel, breite, px, py, k, r, gr, b, 1);
             }
           }
           if (flach) {   // ein, zwei Bildpunkte je Block oder eine grosse gleiche Flaeche: Durchschnittsfarbe statt Textur
             const fk = nummer * 0x1000000 + farbe;
-            let st = fuellen.get(fk);
-            if (st === undefined) {
-              const m = nah ? null : mittel(nummer), tc = farbe;
-              const teile = (nah ? flachton(nummer, farbe) : [m[0] * ((tc >> 16) & 255), m[1] * ((tc >> 8) & 255), m[2] * (tc & 255), m[3]]);
-              st = { teile, text: `rgba(${teile.slice(0, 3).map(Math.round).join(",")},${teile[3].toFixed(3)})` };
-              fuellen.set(fk, st);
+            let f = fuellen.get(fk);
+            if (f === undefined) {
+              if (nah) f = flachton(nummer, farbe);
+              else {
+                const m = mittel(nummer);
+                f = [m[0] * ((farbe >> 16) & 255), m[1] * ((farbe >> 8) & 255), m[2] * (farbe & 255), m[3]];
+              }
+              fuellen.set(fk, f);
             }
-            if (ziel) farbeLegen(ziel, zielbreite, px, py, breit, st.teile[0], st.teile[1], st.teile[2], st.teile[3] * g.globalAlpha);
-            else {
-              g.fillStyle = st.text;
-              g.fillRect(px, py, breit, hoch);
-            }
-            g.globalAlpha = 1;
-            gezeichnet = true;
-            continue;
-          }
-          if (ziel) bildLegen(ziel, ziel32, zielbreite, px, py, breit, pixelTextur(nummer, farbe, breit), g.globalAlpha);
-          else {
-            const pk = (nummer * 0x1000000 + farbe) * 64 + (kmax < 64 ? kmax : 63);
-            let pa = passende.get(pk);
-            if (pa === undefined) passende.set(pk, (pa = passend(nummer, farbe, kmax)));
-            const [quelle, qx, qy, kante] = pa;
-            g.drawImage(quelle, qx, qy, kante, kante, px, py, breit, hoch);
-          }
-          g.globalAlpha = 1;
+            farbeLegen(ziel, breite, px, py, k, f[0], f[1], f[2], f[3] * deckt);
+          } else bildLegen(ziel, ziel32, breite, px, py, k, pixelTextur(nummer, farbe, k), deckt);
           gezeichnet = true;
         }
-        if (!gezeichnet || hoehen[q] === H_NULL) continue;
-        licht.at(q, !!(t.id[i] && fl(t.id[i]) & WASSER), fein > 1);
-        if (ziel) {
-          // Ganzzahlig 4 oder 8 Bildpunkte je Block: fein ist genau die Kantenlaenge des Blocks im Bild.
-          for (let b = 0; b < hoch; b++) {
-            const zy = py + b;
-            if (zy < 0 || zy >= g.canvas.height) continue;
-            for (let a = 0; a < breit; a++) {
-              const zx = px + a;
-              if (zx < 0 || zx >= zielbreite) continue;
-              punktLicht(a, b);
-              const o = (zy * zielbreite + zx) * 4;
-              ziel[o] *= anteile[0];   // das Feld klemmt selbst auf 0 bis 255
-              ziel[o + 1] *= anteile[1];
-              ziel[o + 2] *= anteile[2];
+        if (!gezeichnet || h0 !== h0) continue;
+        licht.at(q, !!(t.id[i] && fl(t.id[i]) & WASSER), k > 1);
+        const gleich = k === 1 || licht.gleich();
+        if (gleich) S26Licht.anteile(licht.licht(0.5, 0.5, kante), licht.schatten(0.5, 0.5), anteile);
+        if (!gleich || Math.abs(anteile[0] - 1) > 0.002 || Math.abs(anteile[1] - 1) > 0.002 || Math.abs(anteile[2] - 1) > 0.002) {
+          for (let b = 0; b < k; b++) {
+            let o = ((py + b) * breite + px) * 4;
+            for (let a = 0; a < k; a++, o += 4) {
+              if (!gleich) {
+                const u = (a + 0.5) / k, v = (b + 0.5) / k;
+                S26Licht.anteile(licht.licht(u, v, kante), licht.schatten(u, v), anteile);
+              }
+              ziel[o] = S26Licht.beleuchtet(ziel[o], anteile[0]);
+              ziel[o + 1] = S26Licht.beleuchtet(ziel[o + 1], anteile[1]);
+              ziel[o + 2] = S26Licht.beleuchtet(ziel[o + 2], anteile[2]);
             }
           }
-          continue;
         }
-        const lx = ((x - x1) / schritt) * fein, lz = ((z - z1) / schritt) * fein;
-        for (let b = 0; b < fein; b++) {
-          for (let a = 0; a < fein; a++) {
-            punktLicht(a, b);
-            const [r, gr, bl] = anteile;
-            // Unveraendert bleibt durchsichtig: sonst schimmerte die Schicht durch halb durchsichtiges Wasser ohne Grund.
-            if (Math.abs(r - 1) < 0.004 && Math.abs(gr - 1) < 0.004 && Math.abs(bl - 1) < 0.004) continue;
-            const o = ((lz + b) * lb + lx + a) * 4;
-            ab[o] = r * 255; ab[o + 1] = gr * 255; ab[o + 2] = bl * 255; ab[o + 3] = 255;
-            if (r > 1 || gr > 1 || bl > 1) {
-              if (!auf) auf = new Uint8ClampedArray(lb * lh * 4);
-              auf[o] = 255 * (1 - 1 / r); auf[o + 1] = 255 * (1 - 1 / gr); auf[o + 2] = 255 * (1 - 1 / bl); auf[o + 3] = 255;
+        if (!mitSeiten) continue;
+        // Nah: die Sued- und Ostseiten hoeherer Nachbarn ueber dem Rand des Blocks. Gezeigt wird der unterste (feste) Block ihrer Saeule.
+        const nord = hoeher(x, z - 1, h0), west = hoeher(x - 1, z, h0), ecke = hoeher(x - 1, z - 1, h0);
+        if (!nord && !west && !ecke) continue;
+        let von = 9, seite = null, tr = 1, tg = 1, tb = 1;
+        for (let b = 0; b < k; b++) {
+          for (let a = 0; a < k; a++) {
+            if (!S26Licht.seite((a + 0.5) / k, (b + 0.5) / k, nord, west, ecke, treffer)) continue;
+            const [dx, dz, ost, tiefe, laengs] = treffer;
+            if (dx * 2 + dz !== von) {
+              von = dx * 2 + dz;
+              const nt = teil(x + dx, z + dz), ni = stelle(x + dx, z + dz);
+              let e = 2;
+              while (!nt.id[e * EBENE + ni]) e--;
+              const nummer = nt.id[e * EBENE + ni], farbe = gemischt(teil, x + dx, z + dz, e, nummer, laubfarbe(nummer, nt.c[e * EBENE + ni]));
+              seite = seitentextur(nummer, k);
+              tr = ((farbe >> 16) & 255) / 255; tg = ((farbe >> 8) & 255) / 255; tb = (farbe & 255) / 255;
             }
+            const block = Math.floor(tiefe);
+            let zeile = tiefe - block;
+            if (seite.erde && block > 0) zeile = 0.5 + zeile / 2;   // unter dem Grasrand nur noch Erde
+            // Die Ostseite laeuft von Sueden nach Norden, wie im Spiel.
+            const w = Math.min(k - 1, Math.floor(zeile * k)) * k + Math.min(k - 1, Math.floor((ost ? 1 - laengs : laengs) * k));
+            const hell = S26Licht.seitenlicht(ost, tiefe), an = seite.anteil[w], o = ((py + b) * breite + px + a) * 4;
+            ziel[o] = seite.farben[w * 4] * hell * (1 - an + an * tr);
+            ziel[o + 1] = seite.farben[w * 4 + 1] * hell * (1 - an + an * tg);
+            ziel[o + 2] = seite.farben[w * 4 + 2] * hell * (1 - an + an * tb);
+            ziel[o + 3] = 255;
           }
         }
       }
     }
-    if (ab) {
-      // Nicht glaetten: jeder Bildpunkt der Schicht gehoert genau zu seinem Block.
-      const glatt = g.imageSmoothingEnabled, x = (x1 - bx0) * s, y = (z1 - bz0) * s, zb = nx * schritt * s, zh = nz * schritt * s;
-      g.imageSmoothingEnabled = false;
-      lichtLegen(g, ab, lb, lh, "multiply", x, y, zb, zh);
-      if (auf) lichtLegen(g, auf, lb, lh, "color-dodge", x, y, zb, zh);
-      g.imageSmoothingEnabled = glatt;
-    }
-    if (zielbild) g.putImageData(zielbild, 0, 0);
+    g.putImageData(zielbild, Math.round((x1 - bx0) * s), Math.round((z1 - bz0) * s));
     return luecke() ? "luecke" : true;
   }
 
   // Vorgerenderte Bilder mit dem Eingebauten (tools/vorrendern, Verzeichnis unter hd/vor/). Hat der Betreiber seither etwas
   // zurueckgenommen (e oder r), gelten sie nicht mehr.
+  const vorGilt = { m: null, grund: null, dims: {} };
   function vorFuer(dim) {
     const m = ARBEITER ? vorab : window.S26_VOR;
     // Eigene Karten (gemeinsam) haben nichts Vorgerendertes: das Verzeichnis gehoert zur Hauptwelt.
     if (istNether(dim) || !m || info().gemeinsam || (gk.e && (gk.e !== m.e || (gk.r || 0) !== m.r))) return null;
-    const d = m.dims[dim];
+    let d = m.dims[dim];
+    // Ab rv 5 stehen in den Bildern alle Bloecke, auch die der Grundkarte (g: deren Fassung). Kam seither eine neue, gilt wieder das Grundbild.
+    if (d && m.rv >= 5) {
+      const grund = verzeichnis(dim).u || {};
+      if (vorGilt.m !== m || vorGilt.grund !== grund) { vorGilt.m = m; vorGilt.grund = grund; vorGilt.dims = {}; }
+      d = vorGilt.dims[dim] || (vorGilt.dims[dim] = { ...d, voll: true, u: Object.fromEntries(Object.entries(d.u).filter(([name, e]) => (e.g || 0) === (grund[name] || 0))) });
+    }
     // weit: Die ganz weiten Bilder enthalten die Grundbilder ihres Laufs. Sie gelten nur, solange seither keine neue Grundkarte kam.
-    return d ? { u: d.u, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
+    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
   }
 
   // Die Uebersichtsbilder unter einer Flaeche holen: je Platz das Versprechen auf die Bilder uebereinander.
@@ -1115,12 +1031,11 @@
     for (let uz = Math.floor(bz0 / kante); uz * kante < bz0 + anzahl; uz++) {
       for (let ux = Math.floor(bx0 / kante); ux * kante < bx0 + anzahl; ux++) {
         const name = `${ux}_${uz}`, v = da[name], neu = vor && !weit && vor.u[name];
-        // Reihenfolge: erst das Grundbild, dann (durchsichtig) das Vorgerenderte mit dem Eingebauten darueber.
-        // Das Grundbild gehoert immer darunter: Auch ein Vorrenderer ohne rv 2 zeichnet mit dem Code dieser Seite, also durchsichtig.
+        // Das Vorgerenderte zeigt alles (ab rv 5). Aeltere Bilder zeigen nur das Eingebaute: Dann gehoert das Grundbild darunter.
         const adressen = [];
         if (weit) { if (vor.w[name]) adressen.push(`../vor/${dim}/w/${name}-${vor.w[name]}.webp`); }
         else {
-          if (v) adressen.push(stand ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
+          if (v && !(neu && neu.f && vor.voll)) adressen.push(stand ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
           if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
         }
         if (!adressen.length) continue;
@@ -1149,12 +1064,86 @@
     return luecke ? "luecke" : true;
   }
 
+  // ---------- Nacht: womit die Karte malgenommen wird (dunkel und blaeulich, neben Fackeln und Laternen hell) ----------
+  // Nah aus den Blockdaten, ab ein Bildpunkt je Block; weiter draussen aus den vorgerenderten Lichtbildern (hd/vor/<dim>/n, 256
+  // Bildpunkte je 512 Bloecke, grau = Helligkeit). Gleiche Rechnung wie die Mod (core/Glow.java).
+  let nachtfarben = null;
+  function nachtLegen(g, hell, breite, hoch) {   // hell: Helligkeit 0 bis 255 je Bildpunkt
+    if (!nachtfarben) nachtfarben = Array.from({ length: 256 }, (_, i) => S26Licht.nachtfarbe(i / 255));
+    const bild = new ImageData(breite, hoch);
+    for (let i = 0; i < hell.length; i++) {
+      const f = nachtfarben[hell[i]], o = i * 4;
+      bild.data[o] = f[0]; bild.data[o + 1] = f[1]; bild.data[o + 2] = f[2]; bild.data[o + 3] = 255;
+    }
+    g.putImageData(bild, 0, 0);
+  }
+  // Helligkeit (0 bis 255) je Feld einer Flaeche ab x0, z0, oder null, wenn dort nichts leuchtet.
+  function helligkeiten(teil, x0, z0, breit, hoch, zelle) {
+    const hoehe = (x, z) => oberflaeche(teil, x, z);
+    const quelle = (x, z) => {
+      const t = teil(x, z);
+      if (!t) return 0;
+      const q = platzIn(x, z);
+      let beste = 0, y = 0;
+      for (let e = 0; e < 3; e++) {
+        const nummer = t.id[e * EBENE + q], stufe = nummer ? leuchtet(nummer) : 0;
+        if (stufe > beste) { beste = stufe; y = t.h[e * EBENE + q]; }
+      }
+      return beste ? beste * 4096 + y + 2048 : 0;
+    };
+    const stufen = S26Licht.lichtstufen(hoehe, quelle, x0, z0, breit, hoch, zelle);
+    return stufen && Uint8Array.from(stufen, (l) => Math.round(255 * S26Licht.helligkeit(l)));
+  }
+  const nachtbilder = (a) => {
+    const vor = !a.stand && vorFuer(a.dim), da = [];
+    if (!vor || !vor.n) return da;
+    for (let uz = Math.floor(a.bz0 / 512); uz * 512 < a.bz0 + a.anzahl; uz++) {
+      for (let ux = Math.floor(a.bx0 / 512); ux * 512 < a.bx0 + a.anzahl; ux++) {
+        const f = vor.n[`${ux}_${uz}`];
+        if (f) da.push({ ux, uz, bild: uebersichtsbild(`../vor/${a.dim}/n/${ux}_${uz}-${f}.webp`, 0) });
+      }
+    }
+    return da;
+  };
+  async function nachtMalen(g, a, pause = async () => true) {
+    await lichtHolen();
+    const breite = g.canvas.width;
+    if (a.fern) {
+      const c = leinwand(breite), h = c.getContext("2d", { willReadFrequently: true });
+      h.fillStyle = "#000";
+      h.fillRect(0, 0, breite, breite);
+      h.imageSmoothingQuality = "high";
+      let luecke = false;
+      for (const { ux, uz, bild: warten } of nachtbilder(a)) {
+        const b = await warten;
+        if (b) h.drawImage(b, (ux * 512 - a.bx0) * a.s, (uz * 512 - a.bz0) * a.s, 512 * a.s, 512 * a.s);
+        else luecke = true;
+        if (!(await pause())) return false;
+      }
+      const p = h.getImageData(0, 0, breite, breite).data, hell = new Uint8Array(breite * breite);
+      for (let i = 0; i < hell.length; i++) hell[i] = p[i * 4];
+      nachtLegen(g, hell, breite, breite);
+      return luecke ? "luecke" : true;
+    }
+    const da = await blockdaten(a.dim, a.bx0, a.bz0, a.anzahl, 1, a.stand, pause, null);
+    if (da === false) return false;
+    // Ein Feld je Block mit einem Rand, weich vergroessert: so gehen die Kacheln nahtlos ineinander ueber.
+    const x0 = Math.floor(a.bx0) - 1, z0 = Math.floor(a.bz0) - 1, n = Math.ceil(a.anzahl) + 3;
+    const hell = (da && da !== "luecke" && helligkeiten(da.teil, x0, z0, n, n, 1)) || new Uint8Array(n * n);
+    const c = leinwand(n);
+    nachtLegen(c.getContext("2d"), hell, n, n);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(c, (x0 - a.bx0) * a.s, (z0 - a.bz0) * a.s, n * a.s, n * a.s);
+    return da === "luecke" || (da && da.luecke()) ? "luecke" : true;
+  }
+
   // Eine Kachel zeichnen. Bis 2 Bildschirmpunkte je Block sind die fertigen Uebersichtsbilder (2 Pixel je Block) scharf.
   // Die fertigen Bilder des Nethers enthalten noch alte Staende aus einer Ebene unter der Decke. Er wird darum auch herausgezoomt aus den
   // Blockdaten gezeichnet (wenige Kacheln), wo diese Staende wegfallen.
-  const mitUebersicht = (a) => a.fern && (a.dim !== "nether" || !!a.stand) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
+  const mitUebersicht = (a) => !a.nacht && a.fern && (a.dim !== "nether" || !!a.stand) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
 
   async function malen(g, a) {
+    if (a.nacht) return void await nachtMalen(g, a);
     if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand);
     if (mitUebersicht(a) && !a.stand) await geaendertes(g, a);
   }
@@ -1253,10 +1242,11 @@
     const wach = () => { if (wecken) { wecken(); wecken = null; } };
     function vorladen(a) {
       if (a.nurNeues) return [];
+      if (a.nacht && a.fern) return nachtbilder(a).map((p) => p.bild);
       if (mitUebersicht(a)) return uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand).map((p) => p.bilder);
       atlasHolen();   // einmal je Helfer, zaehlt nicht mit
       bloeckeHolen();
-      return dateienHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.stand).laden;
+      return dateienHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.stand, a.nacht ? 1 : a.s).laden;
     }
     function vorbereiten() {
       let laedtSchon = false;
@@ -1320,7 +1310,8 @@
         const grundT = Date.now();
         let grund = true;
         if (!a.nurNeues) {
-          if (mitUebersicht(a)) grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
+          if (a.nacht) grund = await nachtMalen(g, a, pause);
+          else if (mitUebersicht(a)) grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
           else grund = await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, pause, dauern);
         }
         if (grund === "luecke") a.luecke = true;
@@ -1476,12 +1467,16 @@
   const vorausGeholt = new Set();
   let vorausListe = [], vorausOffen = 0, ruhigeTakte = 0;
   const belegt = () => [...auslastung.values()].reduce((a, b) => a + b, 0);
-  const aufloesung = (punkte) => (punkte >= 32 ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  // Bildpunkte der Kachel je Bildschirmpunkt. Immer zwei, auch auf einfachen Bildschirmen: Der Zoom ist stufenlos, und mit nur einem
+  // waere die Karte zwischen zwei Stufen unscharf. Ganz nah genuegt einer (dort sind die Texturen selbst nur 32 Punkte gross).
+  const aufloesung = (punkte) => (punkte >= 32 ? 1 : 2);
+  // Welche Kachelstufe zu einem Zoom gehoert: lieber eine feinere verkleinern als eine grobe vergroessern (hoechstens um ein Fuenftel).
+  const kachelstufe = (zoom, hoechste) => Math.min(Math.round(zoom + 0.25), hoechste);
 
   function vorausPlan(ebene) {
     const map = ebene._map, d = window.S26_BLOCKS, { dim, einheit, meta } = ebene;
-    if (!map || ebene.stand || !d || d.gemeinsam || !d.dims[dim]) return [];
-    const punkte = 2 ** Math.min(Math.round(map.getZoom()), ebene.options.maxZoom) * einheit, s = punkte * aufloesung(punkte);
+    if (!map || ebene.stand || ebene.nacht || !d || d.gemeinsam || !d.dims[dim]) return [];
+    const punkte = 2 ** kachelstufe(map.getZoom(), ebene.options.maxZoom) * einheit, s = punkte * aufloesung(punkte);
     const g = map.getBounds(), vor = vorFuer(dim), adressen = [];
     const links = (g.getWest() + meta.x0) / einheit, rechts = (g.getEast() + meta.x0) / einheit;
     const oben = (meta.height + meta.z0 - g.getNorth()) / einheit, unten = (meta.height + meta.z0 - g.getSouth()) / einheit;
@@ -1497,7 +1492,7 @@
     const bilder = (namen) => {
       for (const name of namen) {
         const v = d.dims[dim].u[name], neu = vor && vor.u[name];
-        if (v) adressen.push(`${dim}/u/${name}.webp?v=${v}`);
+        if (v && !(neu && neu.f && vor.voll)) adressen.push(`${dim}/u/${name}.webp?v=${v}`);
         if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
       }
     };
@@ -1564,7 +1559,7 @@
           if (mess) {
             // neu = Neuzeichnung nach einer Aenderung: dort zaehlt der Weg von der Leitung bis hierher.
             if (neu) { if (marke && !marke.gemessen) { marke.gemessen = true; mess.live(performance.now() - marke.t); } }
-            else mess.kachel(a.z, performance.now() - t0, !!a.fern);
+            else if (!a.nacht) mess.kachel(a.z, performance.now() - t0, !!a.fern);
           }
         }
       }
@@ -2031,6 +2026,55 @@
   document.addEventListener("visibilitychange", leitungProbe);
   window.addEventListener("online", leitungProbe);
 
+  // ---------- Nacht auf der Seite: eine Ebene ueber den Kartenbildern, mit der sie malgenommen werden (Marker bleiben hell) ----------
+  // In der Ebene liegt zuunterst die gleichmaessige Nachtfarbe (wo noch keine Kachel da ist oder nichts leuchtet), darueber die Kacheln
+  // mit dem Licht. Ganz unten, unter den Kartenbildern, liegt der Grund der Karte: Ohne ihn wuerde aus Leere ein graues Feld.
+  let dunkelheit = 0;
+  function nachtFlaechen(map) {
+    if (map._s26Nacht) return map._s26Nacht;
+    const pane = map.createPane("nacht"), grund = map.createPane("nachtgrund"), flaeche = document.createElement("div"), leer = document.createElement("div");
+    pane.style.zIndex = 250;
+    grund.style.zIndex = 100;
+    flaeche.style.cssText = `position:absolute;background:rgb(${S26Licht.nachtfarbe(0).join(",")})`;
+    leer.style.cssText = `position:absolute;background:${getComputedStyle(map.getContainer()).backgroundColor}`;
+    pane.prepend(flaeche);
+    grund.append(leer);
+    // Beide bedecken den Ausschnitt mit viel Rand und wandern mit.
+    const legen = () => {
+      const g = map.getSize(), ecke = map.containerPointToLayerPoint([-g.x, -g.y]);
+      for (const e of [flaeche, leer]) { L.DomUtil.setPosition(e, ecke); e.style.width = 3 * g.x + "px"; e.style.height = 3 * g.y + "px"; }
+    };
+    map.on("move zoom resize viewreset moveend zoomend", legen);
+    legen();
+    return (map._s26Nacht = { pane, grund, legen });
+  }
+  async function nachtPflegen(ebene) {
+    if (!ebene._map || (!dunkelheit && !ebene.nachts)) return;
+    if (dunkelheit && !ebene.nachts) {
+      await lichtHolen();
+      if (!ebene._map || !dunkelheit) return;
+      const da = nachtFlaechen(ebene._map);
+      if (!ebene.nachts) (ebene.nachts = ebene.nachtebene()).addTo(ebene._map);
+      da.legen();
+      void da.pane.offsetWidth;   // sonst blendet der Browser nicht ueber
+    }
+    ebene._map.getPane("nacht").style.opacity = dunkelheit;
+    if (dunkelheit) {
+      clearTimeout(ebene.nachtWeg);
+      ebene.nachtWeg = 0;
+    } else if (!ebene.nachtWeg) {   // am Tag keine Kacheln fuer die Nacht nachladen (erst nach dem Ausblenden)
+      ebene.nachtWeg = setTimeout(() => { ebene.nachtWeg = 0; if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } }, 1000);
+    }
+  }
+  function kachelWeg({ tile }) {
+    clearTimeout(tile.wartet);
+    clearTimeout(tile.nachlegen);
+    tile.nochmal = false;
+    absagen(tile);
+    // iOS Safari zaehlt auch entfernte Leinwaende mit, bis es irgendwann aufraeumt: den Speicher sofort freigeben.
+    tile.width = tile.height = 0;
+  }
+
   window.S26Bloecke = {
     geschuetzt: geschuetzteSchicht,
     zusehenAusweis(t) {
@@ -2068,25 +2112,42 @@
     },
     // Gibt es auch fuer ganz weit draussen ein aktuelles Bild?
     vorgerendert: (dim) => !!(vorFuer(dim) || {}).w,
-    // Nur fuer tools/vorrendern: ein Uebersichtsbild (512 x 512 Bloecke) mit allem Eingebauten. Wirft, wenn etwas fehlt:
-    // ein unvollstaendiges Bild darf nie als aktuell gelten. stand: { adresse, e, r, k } vom Kartenserver.
+    // Nur fuer tools/vorrendern: ein Uebersichtsbild (512 x 512 Bloecke) ganz aus den Blockdaten, Grundkarte und Eingebautes.
+    // Wirft, wenn etwas fehlt: ein unvollstaendiges Bild darf nie als aktuell gelten. stand: { adresse, e, r, k } vom Kartenserver.
     async uebersichtMalen(dim, ux, uz, stand) {
       gk = { adresse: stand.adresse, e: stand.e, r: stand.r, dims: stand.k };
       const c = leinwand(1024), g = c.getContext("2d");
-      // Nur das Eingebaute, sonst durchsichtig: Das Grundbild (hd/daten/.../u) liegt beim Anzeigen darunter.
       for (let tz = uz * 2; tz < uz * 2 + 2; tz++) {
         for (let tx = ux * 2; tx < ux * 2 + 2; tx++) {
           const name = `${tx}_${tz}`, stempel = (gk.dims[dim] || {})[name];
-          if (!stempel) continue;
-          const t = (await glieder(dim, name, stempel)) && (await datei(dim, tx, tz, null));
+          if (!stempel && !verzeichnis(dim).t[name]) continue;
+          const t = (!stempel || await glieder(dim, name, stempel)) && (await datei(dim, tx, tz, null));
           if (!t || t.fehlt) throw new Error(`Kachel ${dim} ${name} fehlt`);
-          const k = leinwand(512), x = (tx - ux * 2) * 512, y = (tz - uz * 2) * 512;
+          const k = leinwand(512);
           if ((await ausBloecken(k.getContext("2d"), dim, tx * KANTE, tz * KANTE, KANTE, 2, null)) === "luecke") throw new Error(`Kachel ${dim} ${name} unvollstaendig`);
-          g.clearRect(x, y, 512, 512);
-          g.drawImage(k, x, y);
+          g.drawImage(k, (tx - ux * 2) * 512, (tz - uz * 2) * 512);
         }
       }
       return c;
+    },
+    // Dazu das Lichtbild fuer die Nacht (256 Bildpunkte je 512 Bloecke, grau = Helligkeit), null, wenn dort nichts leuchtet.
+    async lichtMalen(dim, ux, uz, stand) {
+      gk = { adresse: stand.adresse, e: stand.e, r: stand.r, dims: stand.k };
+      const da = await blockdaten(dim, ux * 512, uz * 512, 512, 1, null, async () => true, null);
+      if (da === "luecke") throw new Error(`Licht ${dim} ${ux}_${uz} unvollstaendig`);
+      const hell = da && helligkeiten(da.teil, ux * 512, uz * 512, 256, 256, 2);
+      if (!hell) return null;
+      const c = leinwand(256), bild = new ImageData(256, 256);
+      hell.forEach((h, i) => { bild.data.fill(h, i * 4, i * 4 + 3); bild.data[i * 4 + 3] = 255; });
+      c.getContext("2d").putImageData(bild, 0, 0);
+      return c;
+    },
+    // Wie dunkel die Karten sind (0 Tag bis 1 Nacht). false: Hier liegt keine Blockkarte.
+    nacht(anteil) {
+      dunkelheit = anteil;
+      let da = false;
+      for (const e of ebenen) if (!e.nacht) { nachtPflegen(e); da = true; }
+      return da;
     },
     // Liegen fuer jede Stelle dieser Karte Blockdaten vor?
     vollstaendig(meta, dim) {
@@ -2106,12 +2167,26 @@
       if (!d || (!unterErde && !d.dims[dim]) || !window.DecompressionStream || (stand && !(staende[stand] && staende[stand].dims[dim]))) return null;
       const einheit = istNether(dim) ? 8 : 1;
       const Ebene = L.GridLayer.extend({
+        // Wie in Leaflet, nur die Kachelstufe waehlen wir selbst (kachelstufe).
+        _setView(mitte, zoom, ohneRaeumen, ohneNeues) {
+          const gewaehlt = kachelstufe(zoom, this.options.maxZoom), stufe = gewaehlt < this.options.minZoom ? undefined : this._clampZoom(gewaehlt);
+          if (!ohneNeues || (this.options.updateWhenZooming && stufe !== this._tileZoom)) {
+            this._tileZoom = stufe;
+            if (this._abortLoading) this._abortLoading();
+            this._updateLevels();
+            this._resetGrid();
+            if (stufe !== undefined) this._update(mitte);
+            if (!ohneRaeumen) this._pruneTiles();
+            this._noPrune = !!ohneRaeumen;
+          }
+          this._setZoomTransforms(mitte, zoom);
+        },
         createTile(wo, fertig) {
           const feld = document.createElement("canvas");
           const massstab = 2 ** wo.z;
           const punkte = massstab * einheit;                        // Bildschirmpunkte je Block
           // Ganz nah sind es grosse, glatte Flaechen: da genuegt die einfache Aufloesung.
-          const dpr = aufloesung(punkte);
+          const nacht = !!this.options.nacht, dpr = nacht ? 1 : aufloesung(punkte);
           feld.width = feld.height = Math.round(256 * dpr);
           const auftrag = {
             dim, stand, breite: feld.width, s: punkte * dpr, fern: punkte * dpr <= 2, anzahl: 256 / punkte, z: wo.z,
@@ -2120,7 +2195,8 @@
             bx0: ((wo.x * 256) / massstab + meta.x0) / einheit,
             bz0: ((wo.y * 256) / massstab + meta.height + meta.z0) / einheit
           };
-          if (punkte >= d.cell / 2) feld.style.imageRendering = "pixelated";
+          if (nacht) Object.assign(auftrag, { nacht, fern: punkte < 1 });
+          else if (punkte >= d.cell / 2) feld.style.imageRendering = "pixelated";
           feld.malauftrag = Object.assign({}, auftrag);
           const g = feld.getContext("2d");
           const alle = helfer();
@@ -2171,8 +2247,11 @@
       const nachfuehren = () => {
         const alt = ebene.options.bounds, neu = bereich();
         if (neu.equals(alt)) return;
-        ebene.options.bounds = neu;
-        if (ebene._map) { if (neu.contains(alt)) ebene._update(); else ebene.redraw(); }
+        for (const e of [ebene, ebene.nachts]) {
+          if (!e) continue;
+          e.options.bounds = neu;
+          if (e._map) { if (neu.contains(alt)) e._update(); else e.redraw(); }
+        }
         window.dispatchEvent(new Event("s26bereich"));
       };
       const meldungen = ["s26geschuetzt", "s26-kacheln-stand"];
@@ -2180,26 +2259,33 @@
       const glaetten = () => {
         const map = ebene._map, feld = map && ebene.getContainer();
         if (!feld) return;
-        const zoom = map.getZoom(), stufe = Math.min(Math.round(zoom), maxZoom);
+        const zoom = map.getZoom(), stufe = kachelstufe(zoom, maxZoom);
         feld.classList.toggle("glatt", (window.devicePixelRatio || 1) * 2 ** (zoom - stufe) < aufloesung(2 ** stufe * einheit) * 0.99);
       };
       if (!document.getElementById("block-glatt")) {
         const stil = document.createElement("style");
         stil.id = "block-glatt";
-        stil.textContent = ".block-kacheln.glatt .leaflet-tile { image-rendering: auto !important; }";
+        stil.textContent = ".block-kacheln.glatt .leaflet-tile, .nacht-kacheln .leaflet-tile { image-rendering: auto !important; }" +
+          ".leaflet-nacht-pane { mix-blend-mode: multiply; pointer-events: none; opacity: 0; transition: opacity .6s linear; }" +
+          "@media (prefers-reduced-motion: reduce) { .leaflet-nacht-pane { transition: none; } }";
         document.head.append(stil);
       }
-      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); setTimeout(livePruefen); setTimeout(leitungPruefen); });
-      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); setTimeout(leitungPruefen); });
+      // Die Nacht-Ebene dazu, erst wenn es zum ersten Mal dunkel wird. Nur die Oberwelt hat Tag und Nacht.
+      ebene.nachtebene = () => {
+        const n = new Ebene({
+          tileSize: 256, minZoom: unterste - 4, maxZoom, maxNativeZoom: maxZoom, noWrap: true, keepBuffer: 1, bounds: ebene.options.bounds,
+          updateWhenZooming: false, pane: "nacht", className: "nacht-kacheln", nacht: true
+        });
+        Object.assign(n, { stand, dim, einheit, meta, nacht: true });
+        n.on("add", () => ebenen.add(n));
+        n.on("remove", () => ebenen.delete(n));
+        n.on("tileunload", kachelWeg);
+        return n;
+      };
+      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); nachtPflegen(ebene); setTimeout(livePruefen); setTimeout(leitungPruefen); });
+      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } setTimeout(leitungPruefen); });
       // Was nicht mehr gebraucht wird, muss der Helfer nicht mehr zeichnen.
-      ebene.on("tileunload", ({ tile }) => {
-        clearTimeout(tile.wartet);
-        clearTimeout(tile.nachlegen);
-        tile.nochmal = false;
-        absagen(tile);
-        // iOS Safari zaehlt auch entfernte Leinwaende mit, bis es irgendwann aufraeumt: den Speicher sofort freigeben.
-        tile.width = tile.height = 0;
-      });
+      ebene.on("tileunload", kachelWeg);
       return ebene;
     }
   };

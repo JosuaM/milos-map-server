@@ -15,7 +15,7 @@
   const VERWALTUNG = document.documentElement.classList.contains("verwaltung");   // dort stehen die Koordinaten schon oben
   let uhr = null, ort = null, wort = null, zeit = null, takt = 0, maus = null;
   let gezeigt = null, stand = 0;        // angezeigte Ticks und wann sie galten
-  let dunkel = 0;
+  let dunkel = 0, licht = false;
   let fest = null;
   try {
     const w = localStorage.getItem(SCHLUESSEL);
@@ -28,14 +28,18 @@
     zeige();
   }
 
-  // Abdunkeln: nur die Kartenbilder, Marker und Koepfe bleiben hell. Daemmerung wie im Spiel (12000 bis 13800, 22200 bis 24000).
+  // Abdunkeln: nur die Kartenbilder, Marker und Koepfe bleiben hell. Die Blockkarte legt eine Nacht mit dem Licht von Fackeln und
+  // Laternen darueber (blockkacheln.js, nacht); alte Kartenbilder ohne Blockdaten werden nur dunkler. Daemmerung wie im Spiel (12000 bis 13800, 22200 bis 24000).
   const nachtAnteil = (t) => (t < 12000 ? 0 : t < 13800 ? (t - 12000) / 1800 : t < 22200 ? 1 : (TAG - t) / 1800);
   function abdunkeln(anteil) {
     const stufe = Math.round(anteil * 50) / 50;
-    if (stufe === dunkel) return;
+    // Jedes Mal melden: Eine neue Blockkarte (andere Karte, alter Stand) soll die Nacht gleich mitbekommen.
+    const mitLicht = !!window.S26Bloecke?.nacht?.(stufe);
+    if (stufe === dunkel && mitLicht === licht) return;
     dunkel = stufe;
+    licht = mitLicht;
     const bilder = R.app?.map.getPane("tilePane");
-    if (bilder) bilder.style.filter = stufe ? "brightness(" + (1 - 0.42 * stufe).toFixed(3) + ") saturate(" + (1 - 0.22 * stufe).toFixed(3) + ")" : "";
+    if (bilder) bilder.style.filter = stufe && !licht ? "brightness(" + (1 - 0.42 * stufe).toFixed(3) + ") saturate(" + (1 - 0.22 * stufe).toFixed(3) + ")" : "";
   }
 
   function weg() {
@@ -116,17 +120,17 @@
     const oberwelt = R.app.lage().basis === "overworld";
     const o = meldung(), alt = !!o && Date.now() - o.daten.gemeldetAm >= FRISCH;
     if (!o || alt) gezeigt = null;
-    // t: die gemeldete Spielzeit. Ist die Meldung alt, wird nur weitergerechnet (ungefaehr) und die Karte nicht abgedunkelt.
+    // t: die gemeldete Spielzeit. Ist die Meldung alt, wird von ihr weitergerechnet (ungefaehr); die Karte folgt auch dann.
     const t = o && !alt ? ticks(o) : null;
     const etwa = alt ? (((o.daten.ticks + (Date.now() - o.daten.gemeldetAm) / 50) % TAG) + TAG) % TAG : t;
     const nacht = etwa !== null && etwa >= 12542 && etwa < 23460;   // wie in der Mod: solange man schlafen kann
-    abdunkeln(!oberwelt ? 0 : fest !== null ? fest : t !== null ? nachtAnteil(t) : 0);
+    abdunkeln(!oberwelt ? 0 : fest !== null ? fest : etwa !== null ? nachtAnteil(etwa) : 0);
     const gewaehlt = fest !== null ? fest >= 0.5 : nacht;
     wort.hidden = !oberwelt;
     zeit.hidden = !oberwelt || etwa === null;
     uhr.hidden = !ort.isConnected && wort.hidden && zeit.hidden;
     wort.textContent = gewaehlt ? "Nacht" : "Tag";
-    wort.classList.toggle("tz-ab", t !== null && gewaehlt !== nacht);
+    wort.classList.toggle("tz-ab", etwa !== null && gewaehlt !== nacht);
     wort.title = "Ansicht der Karte: " + wort.textContent + ". Klick schaltet um und hält die Ansicht fest.";
     if (etwa !== null) {
       const minuten = Math.floor((etwa * 0.06 + 360) % 1440);   // Tick 0 ist 06:00
