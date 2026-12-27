@@ -21,6 +21,7 @@ export class Blobs {
   constructor(teile) {
     Object.assign(this, teile);
     this.jetzt ??= () => Date.now();
+    this.unterwegs = new Set();              // Freigaben, deren Bild gerade abgelegt wird: Zwischen Pruefen und Eintragen liegt R2
     this.sql.exec("CREATE TABLE IF NOT EXISTS blobs (id TEXT PRIMARY KEY, uploader TEXT NOT NULL, bytes INTEGER NOT NULL, zeit INTEGER NOT NULL, nonce TEXT NOT NULL, daten TEXT NOT NULL) WITHOUT ROWID");
   }
 
@@ -134,10 +135,16 @@ export class Blobs {
       if (mime !== t.mime || !koerper || koerper.length !== t.bytes) throw new Fehler("ungueltig", "Groesse oder Art");
       if (bildArt(koerper) !== t.mime) throw new Fehler("ungueltig", "kein Bild dieser Art");
       if (hex(await crypto.subtle.digest("SHA-256", koerper)) !== t.sha) throw new Fehler("ungueltig", "Pruefsumme");
-      const k = await this.kleiner(koerper, t.mime);
-      if (this.sql.exec("SELECT 1 FROM blobs WHERE nonce = ?", t.nonce).toArray().length) throw new Fehler("abgelaufen", "Freigabe schon benutzt");
-      await this.aufraeumen();
-      const blob = await this.ablegen(k.inhalt, k.mime, t.wer, t.nonce, undefined, t.zweck);
+      if (this.unterwegs.has(t.nonce) || this.sql.exec("SELECT 1 FROM blobs WHERE nonce = ?", t.nonce).toArray().length) throw new Fehler("abgelaufen", "Freigabe schon benutzt");
+      this.unterwegs.add(t.nonce);
+      let blob;
+      try {
+        const k = await this.kleiner(koerper, t.mime);
+        await this.aufraeumen();
+        blob = await this.ablegen(k.inhalt, k.mime, t.wer, t.nonce, undefined, t.zweck);
+      } finally {
+        this.unterwegs.delete(t.nonce);
+      }
       await this.nachholen().catch((e) => console.error("WebP nachholen:", e?.message || e));
       return { status: 200, daten: { ok: true, blob } };
     } catch (e) {
@@ -207,7 +214,7 @@ export class Blobs {
 
   async leeren() {
     const alle = this.sql.exec("SELECT id FROM blobs").toArray().map((z) => this.schluessel(z.id));
-    if (alle.length) await this.r2()?.delete(alle);
+    for (let i = 0; i < alle.length; i += 1000) await this.r2()?.delete(alle.slice(i, i + 1000));   // mehr nimmt R2 nicht auf einmal
     this.sql.exec("DELETE FROM blobs");
   }
 }

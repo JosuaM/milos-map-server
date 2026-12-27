@@ -4,9 +4,13 @@
 (() => {
   const ARBEITER = typeof window === "undefined";
   const SELBST = !ARBEITER && document.currentScript ? document.currentScript.src : "";
+  // Was diese Datei nachlaedt, liegt daneben und bekommt ihren eigenen Stand mit (?v=, siehe functions/_buendel.js): nie eine alte
+  // Rechnung zu neuem Code. Ohne Versionsnummern von Hand.
+  const ICH = new URL((ARBEITER ? self.location.href : SELBST) || location.href);
+  const daneben = (name) => new URL(name + ICH.search, ICH).href;
   // Beleuchtung, Blockseiten und Nachtlicht (licht.js) rechnen dasselbe wie die Mod. Der Helfer holt die Datei selbst; die Seite nur,
   // wenn sie ohne Helfer zeichnet (lichtHolen).
-  const LICHT = new URL("licht.js?v=2", (ARBEITER ? self.location.href : SELBST) || location.href).href;
+  const LICHT = daneben("licht.js");
   if (ARBEITER) importScripts(LICHT);
   let lichtLaeuft = null;
   const lichtHolen = () => (globalThis.S26Licht ? null : lichtLaeuft || (lichtLaeuft = new Promise((ok, fehler) => {
@@ -21,7 +25,7 @@
     if (ARBEITER || !SELBST || window.S26Raum !== undefined) return;
     window.S26Raum = null;
     const s = document.createElement("script");
-    s.src = new URL("raum.js?v=1", SELBST).href;
+    s.src = daneben("raum.js");
     s.onload = () => { for (const e of [...ebenen]) if (!e.nacht && !e.raum) raumPflegen(e); };
     document.head.append(s);
   };
