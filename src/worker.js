@@ -1548,8 +1548,13 @@ export class Karte extends DurableObject {
     this.schreiben();
     this.kanal.objekte.haltenAlle();
     this.kanal.ablauf();
-    // Ticketmeldungen verschwinden nach ihren 7 Tagen auch dann, wenn nichts Neues kommt.
-    if (naechsterAblauf(this.kanal) <= Date.now()) this.kanal.objekte.noticesAufraeumen([]);
+    // Ticketmeldungen und befristete Wegpunkt-Sets verschwinden auch dann, wenn nichts Neues kommt.
+    if (naechsterAblauf(this.kanal) <= Date.now()) {
+      const ereignisse = [];
+      this.kanal.objekte.noticesAufraeumen(ereignisse);
+      this.kanal.objekte.setsAufraeumen(ereignisse);
+      this.kanal.verteilen(ereignisse);
+    }
     await this.verw.weiter();
     await this.einbau.wennFaellig();
     // Nie neben der oeffentlichen Schicht: beide teilen sich den Abgleich und die Aufrufe je Wecken.

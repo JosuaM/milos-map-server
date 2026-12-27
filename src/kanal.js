@@ -248,6 +248,7 @@ export class Kanal {
     const r = await this.objekte.ausfuehren(a, m);
     this.k.mess.objekte++;
     this.k.mess.objektZeilen += this.ablage.geschrieben - vorher;
+    if (m?.typ === "waypoint_set" && r.antwort.ok) await this.k.wecker();   // ein Ablaufdatum braucht den Wecker
     return r;
   }
 

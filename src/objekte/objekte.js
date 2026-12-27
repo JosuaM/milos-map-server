@@ -28,7 +28,7 @@ export const SYSTEM = { art: "system", name: "Server" };
 // Was ein Client bekommt: die Huelle aus dem Vertrag, ohne die inneren Felder.
 export function ausgabe(o) {
   const { war, geloescht, aenderung, ...rumpf } = o;
-  const aus = { ...rumpf, aufbewahrung: o.typ === "notice" ? { art: "bis", bis: o.daten.bis } : o.typ === "death" || o.typ === "trace" ? { art: "kontingent" } : { art: "manuell" } };
+  const aus = { ...rumpf, aufbewahrung: o.typ === "notice" || o.daten.bis ? { art: "bis", bis: o.daten.bis } : o.typ === "death" || o.typ === "trace" ? { art: "kontingent" } : { art: "manuell" } };
   if (o.typ === "drawing") {
     const { p, ...daten } = o.daten;
     aus.daten = { ...daten, punkte: entpackenPunkte(p) };
@@ -300,6 +300,9 @@ export class Objekte {
     const lebende = this.ablage.lebende(typ);
     switch (typ) {
       case "waypoint_set": {
+        this.setsAufraeumen(ereignisse);
+        if (o.daten.bis === null) delete o.daten.bis;
+        else if (o.daten.bis !== undefined) this.setBis(o.daten.bis);
         o.welt = this.welt(daten.welt, true);
         o.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit);
         this.grenze(lebende.length, GRENZEN.waypoint_set.karte, "Sets je Karte");
@@ -437,6 +440,20 @@ export class Objekte {
     const bis = Date.parse(felder.bis), jetzt = this.jetzt();
     if (bis <= jetzt || bis > jetzt + GRENZEN.notice.tage[felder.art] * TAG) throw new Fehler("ungueltig", "bis");
   }
+  setBis(wert) {
+    const bis = Date.parse(wert), jetzt = this.jetzt();
+    // Eine Viertelstunde Spielraum fuer falsch gehende Uhren.
+    if (bis <= jetzt || bis > jetzt + GRENZEN.waypoint_set.tage * TAG + 900000) throw new Fehler("ungueltig", "bis");
+  }
+  // Abgelaufene Wegpunkt-Sets gehen samt ihren Punkten.
+  setsAufraeumen(ereignisse) {
+    const jetzt = this.jetzt();
+    for (const set of [...this.ablage.lebende("waypoint_set")]) {
+      if (!abgelaufen(set, jetzt)) continue;
+      for (const w of [...this.ablage.lebende("waypoint")]) if (w.daten.set === set.id) this.entfernen(w, SYSTEM, ereignisse, "Set abgelaufen");
+      this.entfernen(set, SYSTEM, ereignisse, "abgelaufen");
+    }
+  }
   noticesAufraeumen(ereignisse) {
     const jetzt = this.jetzt();
     for (const n of this.ablage.lebende("notice")) if (abgelaufen(n, jetzt)) this.entfernen(n, SYSTEM, ereignisse, "abgelaufen");
@@ -562,6 +579,8 @@ export class Objekte {
     switch (typ) {
       case "waypoint_set": {
         if (daten.welt !== undefined && daten.welt !== alt.welt) throw new Fehler("ungueltig", "Welt ist fest");
+        if (neu.daten.bis === null) delete neu.daten.bis;
+        else if (felder.bis !== undefined) this.setBis(felder.bis);
         if (neu.sichtbarkeit !== alt.sichtbarkeit) {
           for (const w of this.ablage.lebende("waypoint")) {
             if (w.daten.set !== alt.id) continue;

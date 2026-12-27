@@ -50,8 +50,9 @@ function ausListe(kanal, discordId) {
 
 const meldungen = (kanal) => kanal.ablage.lebende("notice").filter((n) => n.daten.ticket);
 
-// Wann die naechste Ticketmeldung ablaeuft (fuer den Wecker).
-export const naechsterAblauf = (kanal) => meldungen(kanal).reduce((z, n) => Math.min(z, Date.parse(n.daten.bis)), Infinity);
+// Wann die naechste Ticketmeldung oder das naechste befristete Wegpunkt-Set ablaeuft (fuer den Wecker).
+export const naechsterAblauf = (kanal) => [...meldungen(kanal), ...kanal.ablage.lebende("waypoint_set").filter((s) => s.daten.bis)]
+  .reduce((z, n) => Math.min(z, Date.parse(n.daten.bis)), Infinity);
 
 export async function ticket(kanal, m, jetzt = Date.now()) {
   let t;

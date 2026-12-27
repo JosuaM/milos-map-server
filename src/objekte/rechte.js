@@ -17,7 +17,7 @@ export const OEFFENTLICH = ["waypoint_set", "waypoint", "task", "notice", "time"
 // Auch geschuetzt nur fuer Mitglieder, nie fuer reine Webleser.
 const NUR_MITGLIEDER = ["inbox", "trace", "zone"];
 
-export const abgelaufen = (o, jetzt = Date.now()) => o.typ === "notice" && !!o.daten?.bis && Date.parse(o.daten.bis) <= jetzt;
+export const abgelaufen = (o, jetzt = Date.now()) => (o.typ === "notice" || o.typ === "waypoint_set") && !!o.daten?.bis && Date.parse(o.daten.bis) <= jetzt;
 
 const beteiligt = (a, o) => !!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid);
 

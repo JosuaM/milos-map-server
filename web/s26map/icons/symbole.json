@@ -1,0 +1,17 @@
+{
+  "symbole": {
+    "farm_auto": {"bild": "farm_auto.png"},
+    "mob": {"bild": "zombie_head.png"},
+    "rakete": {"bild": "firework_rocket.png"},
+    "gold": {"bild": "gold_ingot.png"},
+    "schaufel": {"bild": "shovel.png"},
+    "kaktus": {"bild": "cactus.png"},
+    "farm": {"bild": "hoe_shovel.png"},
+    "dorf": {"bild": "village.png"},
+    "schloss": {"bild": "schloss.png"},
+    "eis": {"bild": "ice.png"},
+    "skandinavien": {"bild": "skandinavien.png"},
+    "end": {"bild": "ender_eye.png"},
+    "fallschaden": {"bild": "fallschaden.png"}
+  }
+}

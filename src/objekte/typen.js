@@ -5,7 +5,7 @@ export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "ev
 export const SICHTEN = ["oeffentlich", "geschuetzt", "teamintern"];
 
 export const GRENZEN = {
-  waypoint_set: { karte: 100, welt: 30 },
+  waypoint_set: { karte: 100, welt: 30, tage: 3 },
   waypoint: { karte: 2000, set: 300, bytes: 4096, fotos: 8 },
   task: { karte: 1000, bereich: 400, bytes: 12 * 1024, material: 60, bilder: 8 },
   death: { karte: 500, spieler: 25 },
@@ -98,6 +98,8 @@ const FELDER = {
     ordnung: (v) => (Number.isInteger(v) && Math.abs(v) < 100000 ? v : falsch("Ordnung")),
     beschreibung: (v) => absatz(v, 500),
     herkunft: (v) => wahl(v, ["migration", "system"], "Herkunft"),
+    // Ablauf (ISO-Zeitpunkt, hoechstens 3 Tage voraus): danach verschwindet das Set samt Punkten. null = dauerhaft.
+    bis: (v) => (v === null ? null : typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("bis")),
   },
   waypoint: {
     set: (v) => kennung(v, "Set"),
