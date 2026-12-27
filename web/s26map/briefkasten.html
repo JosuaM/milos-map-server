@@ -14,9 +14,9 @@
     html { background: #1b1f27; }
     body { margin: 0; min-height: 100vh; color: #fff; font-family: "Roboto", system-ui, Arial, sans-serif; }
     #wallpaper { position: fixed; inset: 0; z-index: -1; }
-    #wallpaper .wp-bild { position: absolute; inset: 0; background: center/cover no-repeat; opacity: 0; transition: opacity 1.2s ease; }
-    #wallpaper .wp-bild.sichtbar { opacity: 1; }
-    #wallpaper::after { content: ""; position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+    #wallpaper .wp-bild { position: absolute; inset: 0; background: center/cover no-repeat; opacity: 0; transition: opacity 0s 1.2s; }
+    #wallpaper .wp-bild.sichtbar { z-index: 1; opacity: 1; transition: opacity 1.2s ease; }
+    #wallpaper::after { content: ""; position: absolute; inset: 0; z-index: 2; background: rgba(0,0,0,.45); }
     main { box-sizing: border-box; width: min(720px, 100%); margin: 0 auto; padding: 18px 12px 40px; }
     #kasten { padding: 16px; border-radius: 16px; background: rgba(46,54,70,.84); border: 1px solid rgba(255,255,255,.16); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
     #kasten h1 { margin: 0 0 12px; font-size: 24px; }
