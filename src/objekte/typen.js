@@ -159,6 +159,7 @@ const FELDER = {
       return von !== null && bis !== null && von <= bis ? { von, bis } : falsch("Hoehe");
     },
     aktiv: (v) => (typeof v === "boolean" ? v : falsch("aktiv")),
+    oberflaeche: (v) => (typeof v === "boolean" ? v : falsch("oberflaeche")),
   },
 };
 

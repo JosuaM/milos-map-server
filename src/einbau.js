@@ -16,7 +16,7 @@
 // unveraenderten Kacheln. Der Einbau bleibt nie dauerhaft stehen.
 // Milo darf 450.000 Aufrufe im Monat und 9 GB (discord-bewerbung/dienst/src/r2.rs), frei sind 1 Million und 10 GB.
 import { filtern } from "./verwaltung.js";
-import { istHoehle } from "./hoehlen.js";
+import { istHoehle, ohneHoehle, trifft, imBereich } from "./hoehlen.js";
 import { GRENZEN as ALTER } from "./alter.js";
 import { auspacken, hex, packen, verbinden } from "./bytes.js";
 const ALTER_MS = ALTER.buendelMs;
@@ -183,7 +183,7 @@ async function gliederBauen(spalten, texturen) {
 }
 
 // Eine Kachel wieder in Spalten zerlegen (zum Zusammenfassen). wer: je Glied [UUID, Zeit]. Mit passt(UUID, Stelle) bleiben
-// Spalten weg, und zwar bevor spaetere Glieder ueber fruehere gelegt werden.
+// Spalten weg (false) oder verlieren nur die Boeden in diesen Hoehen (Liste [von, bis]), und zwar bevor spaetere Glieder ueber fruehere gelegt werden.
 async function gliederLesen(bytes, wer, texturen, passt = null) {
   const spalten = new Map();
   let o = 0;
@@ -202,7 +202,9 @@ async function gliederLesen(bytes, wer, texturen, passt = null) {
         w[3 + e] = r.getInt16(q + 12 * k + 2 * (e * k + j), true);
         w[6 + e] = r.getUint32(q + 18 * k + 4 * (e * k + j), true);
       }
-      if (passt && !passt(wer[nr][0], r.getUint16(q + 2 * j, true))) continue;
+      const bleibt = passt ? passt(wer[nr][0], r.getUint16(q + 2 * j, true)) : true;
+      if (!bleibt) continue;
+      if (bleibt !== true) for (let e = 0; e < 3; e++) if (w[e] && imBereich(bleibt, w[3 + e])) w[e] = w[3 + e] = w[6 + e] = 0;
       spalten.set(r.getUint16(q + 2 * j, true), { uuid: wer[nr][0], zeit: wer[nr][1], w, grund: r.getUint32(q + 2 * k + 4 * j, true) });
     }
     o += 4 + laenge;
@@ -751,7 +753,7 @@ export class Einbau {
     const passt = (z, ...wer) => {
       if (!g) return wer.some((w) => w && w.includes(`"${auftrag.uuid}"`));
       const [tx, tz] = z.name.split("_").map(Number);
-      return z.dim === g.dim && tx * 256 <= g.x2 && tx * 256 + 255 >= g.x1 && tz * 256 <= g.z2 && tz * 256 + 255 >= g.z1;
+      return ohneHoehle(z.dim) === g.dim && !!trifft(g, z.dim) && tx * 256 <= g.x2 && tx * 256 + 255 >= g.x1 && tz * 256 <= g.z2 && tz * 256 + 255 >= g.z1;
     };
     for (const z of this.sql.exec("SELECT dim, name, wer, neuWer FROM kacheln").toArray()) if (passt(z, z.wer, z.neuWer)) treffer.add(`${z.dim}/${z.name}`);
     for (const z of this.sql.exec("SELECT dim, name, wer FROM alt").toArray()) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
@@ -781,7 +783,10 @@ export class Einbau {
     const frei = fassungen.reduce((n, f) => n + f.bytes, 0) + (da ? da.bytes + da.vorherBytes + da.neuBytes : 0);
     if (da?.v) fassungen.push({ v: da.v, wer: da.wer });
     const spalten = new Map(), texturen = new Map();
-    const passt = (uuid, stelle) => !weg(uuid, dim, tx * 256 + (stelle & 255), tz * 256 + (stelle >> 8));
+    const passt = (uuid, stelle) => {
+      const t = weg(uuid, dim, tx * 256 + (stelle & 255), tz * 256 + (stelle >> 8));
+      return t === true ? false : t || true;
+    };
     for (const f of fassungen) {
       const objekt = await R2.get(this.schluessel(e, dim, name, f.v));
       if (!objekt) continue;

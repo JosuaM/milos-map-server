@@ -38,7 +38,7 @@ import { migrieren } from "./migration.js";
 import { zeile } from "./objekte/typen.js";
 import { Voll } from "./einbau.js";
 import { abdruck, auspacken, hex, packen, verbinden } from "./bytes.js";
-import { ohneHoehle } from "./hoehlen.js";
+import { ohneHoehle, trifft, zusammen, imBereich } from "./hoehlen.js";
 import { finden, lobbyEingabe, ohnePort, pruefen as weltenPruefen, wirksam, zielDim } from "./welten.js";
 
 const GRENZEN = { verlauf: 300, spieler: 2000, gebiete: 200, kachelnJeSchritt: 4, team: 25, zugaenge: 1000, zugaengeJeSpieler: 3, mitglieder: 500, helfer: 100 };
@@ -85,16 +85,32 @@ export const KOPFZEILEN = {
 };
 export const antwort = (daten, status = 200) => new Response(JSON.stringify(daten), { status, headers: { ...KOPFZEILEN, "Content-Type": "application/json" } });
 
-// Nimmt aus dem Koerper eines Teils alle Spalten heraus, fuer die weg(dim, x, z) gilt. Zurueck: null, wenn keine darunter ist.
+// Nimmt aus dem Koerper eines Teils heraus, was weg(dim, x, z) nennt: true = die ganze Spalte, eine Liste [von, bis] = nur die
+// Boeden in diesen Hoehen (die Spalte bleibt und ueberschreibt so auch den Bestand). Zurueck: null, wenn nichts darunter ist.
 export function ohne(dims, koerper, weg) {
+  const geleert = koerper.slice();
+  let boeden = false;
   const sicht = new DataView(koerper.buffer, koerper.byteOffset);
   const stuecke = [], neueDims = [];
   let o = 0, anders = false;
   for (const [dim, k] of dims) {
     const bleibt = [];
-    for (let j = 0; j < k; j++) if (!weg(dim, sicht.getInt32(o + 4 * j, true), sicht.getInt32(o + 4 * (k + j), true))) bleibt.push(j);
+    for (let j = 0; j < k; j++) {
+      const t = weg(dim, sicht.getInt32(o + 4 * j, true), sicht.getInt32(o + 4 * (k + j), true));
+      if (t === true) continue;
+      bleibt.push(j);
+      if (!t) continue;
+      for (let e = 0; e < 3; e++) {
+        const nr = o + 8 * k + 2 * (e * k + j), y = o + 14 * k + 2 * (e * k + j), farbe = o + 20 * k + 4 * (e * k + j);
+        if (!sicht.getUint16(nr, true) || !imBereich(t, sicht.getInt16(y, true))) continue;
+        geleert.fill(0, nr, nr + 2);
+        geleert.fill(0, y, y + 2);
+        geleert.fill(0, farbe, farbe + 4);
+        boeden = true;
+      }
+    }
     const m = bleibt.length;
-    if (m === k) stuecke.push(koerper.subarray(o, o + 32 * k));
+    if (m === k) stuecke.push(geleert.subarray(o, o + 32 * k));
     else {
       anders = true;
       const aus = new Uint8Array(32 * m);
@@ -103,7 +119,7 @@ export function ohne(dims, koerper, weg) {
         for (let e = 0; e < ebenen; e++) {
           for (let i = 0; i < m; i++) {
             const von = o + ab * k + breite * (e * k + bleibt[i]);
-            aus.set(koerper.subarray(von, von + breite), ab * m + breite * (e * m + i));
+            aus.set(geleert.subarray(von, von + breite), ab * m + breite * (e * m + i));
           }
         }
       }
@@ -112,7 +128,7 @@ export function ohne(dims, koerper, weg) {
     if (m) neueDims.push([dim, m]);
     o += 32 * k;
   }
-  return anders ? { dims: neueDims, koerper: verbinden(stuecke) } : null;
+  return anders || boeden ? { dims: neueDims, koerper: verbinden(stuecke) } : null;
 }
 
 export function benutzteTexturen(tex, dims, koerper) {
@@ -175,7 +191,8 @@ export async function filtern(daten, weg, bisNr = Infinity) {
   return { daten: anders ? verbinden(stuecke) : alle, anders, bytes, raus, erste };
 }
 
-const darin = (g, dim, x, z) => ohneHoehle(dim) === g.dim && x >= g.x1 && x <= g.x2 && z >= g.z1 && z <= g.z2;
+const imRechteck = (g, dim, x, z) => ohneHoehle(dim) === g.dim && x >= g.x1 && x <= g.x2 && z >= g.z1 && z <= g.z2;
+const darin = (g, dim, x, z) => imRechteck(g, dim, x, z) && trifft(g, dim);
 const wegFuer = (auftrag) => auftrag.gebiet
   ? (uuid, dim, x, z) => darin(auftrag.gebiet, dim, x, z)
   : (uuid) => uuid === auftrag.uuid;
@@ -196,6 +213,11 @@ export class Verwaltung {
     this.p = lesen("protokoll") || { spieler: {}, verlauf: [] };
     this.protokollNeu = false;
     this.lauf = null;
+    // Bis 0.43.0 blieben beim Ausblenden die Hoehlen stehen: die vorhandenen Gebiete einmal nachraeumen.
+    if (!this.v.hoehlenNach) {
+      this.v.hoehlenNach = true;
+      for (const gebiet of this.v.gebiete) this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
+    }
   }
 
   speichern() {
@@ -411,14 +433,14 @@ export class Verwaltung {
   }
 
   verborgen(dim, x, z) {
-    return this.v.gebiete.some((g) => darin(g, dim, x, z));
+    return this.v.gebiete.some((g) => imRechteck(g, dim, x, z));   // Orte und Biome: jede Zone ganz
   }
 
   // Ein angenommenes Teil ohne alles aus ausgeblendeten Gebieten. null: Es bleibt nichts uebrig.
   sichtbar(tex, dims, koerper) {
     const gebiete = this.v.gebiete;
     if (!gebiete.length) return { tex, dims, koerper };
-    const r = ohne(dims, koerper, (dim, x, z) => gebiete.some((g) => darin(g, dim, x, z)));
+    const r = ohne(dims, koerper, (dim, x, z) => zusammen(gebiete.map((g) => darin(g, dim, x, z))));
     if (!r) return { tex, dims, koerper };
     return r.dims.length ? { tex: benutzteTexturen(tex, r.dims, r.koerper), ...r } : null;
   }
@@ -815,10 +837,12 @@ export class Verwaltung {
       case "ausblenden": {
         const zahlen = [m.x1, m.z1, m.x2, m.z2];
         if (typeof m.dim !== "string" || !/^[a-z_]{1,32}$/.test(m.dim) || !zahlen.every((n) => Number.isInteger(n) && Math.abs(n) <= 30000000)) return ungueltig;
+        if (m.hoehe != null && !([m.hoehe.von, m.hoehe.bis].every((n) => Number.isInteger(n) && Math.abs(n) <= 4096) && m.hoehe.von <= m.hoehe.bis)) return ungueltig;
         if (this.v.gebiete.length >= GRENZEN.gebiete) return { status: 400, daten: { fehler: "zu viele Gebiete" } };
         await reihe(() => {
           const gebiet = { id: this.v.naechste++, name: String(m.name || "").trim().slice(0, 60), dim: m.dim,
-            x1: Math.min(m.x1, m.x2), z1: Math.min(m.z1, m.z2), x2: Math.max(m.x1, m.x2), z2: Math.max(m.z1, m.z2) };
+            x1: Math.min(m.x1, m.x2), z1: Math.min(m.z1, m.z2), x2: Math.max(m.x1, m.x2), z2: Math.max(m.z1, m.z2),
+            ...(m.oberflaeche === false ? { oberflaeche: false } : {}), ...(m.hoehe ? { hoehe: { von: m.hoehe.von, bis: m.hoehe.bis } } : {}) };
           this.v.gebiete.push(gebiet);
           this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
           this.speichern();

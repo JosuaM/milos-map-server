@@ -347,7 +347,54 @@
     return (d && d[dim]) || { t: {}, u: {} };   // Unbekannte Dimension (z. B. neue Weltdimension): nur Gemeinschaftsdaten
   };
 
+  // ---------- Hoehlenkarte: eine gedachte Dimension "…overworld_h@Y" aus den Abschnitten auf dem Kartenserver ----------
+  // Jeder Abschnitt (server-karte/src/hoehlen.js, in der Mod share/core/Caves.java) traegt je Spalte bis zu drei Boeden, den
+  // hoechsten zuerst. Gezeigt wird je Spalte der hoechste Boden unter Y, samt dem, was darueber durchsichtig ist (Wasser).
+  const HOEHLE = /(^|_)overworld_h@(-?\d+)$/;
+  const ABSCHNITTE = [["d", 60], ["a", 20], ["b", -20], ["c", -64]];   // Name und unterste Hoehe, der oberste zuerst
+  function hoehle(dim) {
+    const m = HOEHLE.exec(dim);
+    if (!m) return null;
+    const y = Number(m[2]), stamm = dim.slice(0, dim.lastIndexOf("@"));
+    return { y, dims: ABSCHNITTE.filter(([, ab]) => ab <= y).map(([name]) => stamm + name) };
+  }
+  const echteDims = (dim) => hoehle(dim)?.dims || [dim];
+
+  function hoehlendatei({ y, dims }, dim, tx, tz) {
+    const name = `${tx}_${tz}`;
+    const marken = dims.map((d) => `${ueber.dims[d]?.get(name)?.rev || 0}.${gk.dims[d]?.[name] || 0}.${geschuetztStand(d, name)}`);
+    if (marken.every((m) => m === "0.0.0")) return Promise.resolve(null);
+    const schluessel = `${dim}/${name}#${gk.e}.${gs?.e || 0}#${marken}`;
+    return merken(dateien, schluessel, grenzen.dateien, async () => {
+      // Ob ein Block durchsichtig ist, steht in den Blocklisten: erst sie, dann zusammensetzen.
+      await Promise.all([atlasHolen(), bloeckeHolen()]);
+      const teile = await Promise.all(dims.map((d) => datei(d, tx, tz, null)));
+      const E = KANTE * KANTE, neu = { id: new Uint16Array(3 * E), h: new Int16Array(3 * E), c: new Uint32Array(3 * E) };
+      if (teile.some((t) => t && t.fehlt)) { dateien.delete(schluessel); neu.fehlt = true; }
+      for (let i = 0; i < E; i++) {
+        let durchsichtig = 0, boden = false;
+        for (const t of teile) {
+          if (!t) continue;
+          for (let e = 0; e < 3 && !boden; e++) {
+            const q = e * E + i, nummer = t.id[q];
+            if (!nummer || t.h[q] > y) continue;
+            boden = !!(flagge(nummer) & 1);
+            if (!boden && durchsichtig === 2) continue;
+            const ziel = (boden ? 2 : durchsichtig++) * E + i;
+            neu.id[ziel] = nummer;
+            neu.h[ziel] = t.h[q];
+            neu.c[ziel] = t.c[q];
+          }
+          if (boden) break;
+        }
+      }
+      return neu;
+    });
+  }
+
   function datei(dim, tx, tz, stand) {
+    const unterErde = !stand && hoehle(dim);
+    if (unterErde) return hoehlendatei(unterErde, dim, tx, tz);
     const v = verzeichnis(dim, stand).t[`${tx}_${tz}`];
     if (stand && staende[stand] && staende[stand].history) {
       if (!v) return Promise.resolve(null);   // gab es damals nicht: gar nicht erst fragen
@@ -734,7 +781,7 @@
     for (let tz = (z1 - RAND) >> 8; tz <= (z2 + RING) >> 8; tz++) {   // nach Osten und Sueden braucht nur das Licht ein paar Bloecke
       for (let tx = (x1 - RAND) >> 8; tx <= (x2 + RING) >> 8; tx++) {
         const name = `${tx}_${tz}`;
-        const erwartet = !stand && !!(verzeichnis(dim).t[name] || (gk.dims[dim] && gk.dims[dim][name]) || geschuetztStand(dim, name));
+        const erwartet = !stand && echteDims(dim).some((d) => verzeichnis(d).t[name] || (gk.dims[d] && gk.dims[d][name]) || geschuetztStand(d, name));
         laden.push(datei(dim, tx, tz, stand).then((t) => {
           if (t) da.set(name, t);
           if (erwartet && (!t || t.fehlt)) fehlt = true;
@@ -1627,9 +1674,10 @@
       if (ebene.stand) continue;
       for (const k in ebene._tiles) {
         const feld = ebene._tiles[k].el, a = feld.malauftrag;
-        if (!a || !zellen[a.dim]) continue;
+        if (!a) continue;
+        const namen = echteDims(a.dim).flatMap((d) => [...(zellen[d] || [])]);
         const rand = a.fern ? 0 : RAND;
-        for (const name of zellen[a.dim]) {
+        for (const name of namen) {
           const [cx, cz] = name.split("_").map(Number);
           if (cx * 16 < a.bx0 + a.anzahl + rand && cx * 16 + 16 > a.bx0 - rand && cz * 16 < a.bz0 + a.anzahl + rand && cz * 16 + 16 > a.bz0 - rand) {
             if (marke) feld.marke = marke;
@@ -2053,9 +2101,9 @@
     // meta: die Grundkarte (x0, z0, Breite, Hoehe in Karteneinheiten); im Nether sind 8 Einheiten ein Block.
     ebene(meta, dim, { maxZoom = 7, stand = null } = {}) {
       const d = info();
-      // Hoehlenstufen (karte/hoehlen.js) haben keine Grundkarte: Sie kommen nur aus der geschuetzten Schicht.
-      const hoehle = !stand && /(^|_)overworld_h[abc]$/.test(dim);
-      if (!d || (!hoehle && !d.dims[dim]) || !window.DecompressionStream || (stand && !(staende[stand] && staende[stand].dims[dim]))) return null;
+      // Die Hoehlenkarte (karte/hoehlen.js) hat keine Grundkarte: Sie kommt nur aus der geschuetzten Schicht.
+      const unterErde = !stand && !!hoehle(dim);
+      if (!d || (!unterErde && !d.dims[dim]) || !window.DecompressionStream || (stand && !(staende[stand] && staende[stand].dims[dim]))) return null;
       const einheit = istNether(dim) ? 8 : 1;
       const Ebene = L.GridLayer.extend({
         createTile(wo, fertig) {

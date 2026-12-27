@@ -487,7 +487,7 @@
     for (const z of zonen) {
       const d = z.daten, name = d.name || "Sperrzone";
       const w = weltZu(z.welt), ort = [welten.length > 1 && w ? w.name : "", z.dimension === "overworld" ? "" : dimName(z.dimension), d.aktiv ? "" : "aus"].filter(Boolean).join(" · ");
-      sperr.append(gebietZeile(name, ort, flaechenText(d),
+      sperr.append(gebietZeile(name, ort, flaechenText(d) + grenzenText(d),
         knopf("Ansehen", "", () => zeige(zoneDim(z), d.x1, d.z1, d.x2, d.z2)),
         knopf("Aufheben", "", async () => {
           if (await ja(`„${name}“ aufheben?`, "Von dort wird wieder aufgezeichnet.", "Aufheben")) zoneSchreiben({ aktion: "loeschen", objektId: z.id, rev: z.rev });
@@ -499,7 +499,7 @@
     gebiete.replaceChildren();
     for (const g of stand.gebiete) {
       const name = g.name || "Gebiet " + g.id;
-      gebiete.append(gebietZeile(name, g.dim === "overworld" ? "" : dimKurz(g.dim), flaechenText(g),
+      gebiete.append(gebietZeile(name, g.dim === "overworld" ? "" : dimKurz(g.dim), flaechenText(g) + grenzenText(g),
         knopf("Ansehen", "", () => zeige(g.dim, g.x1, g.z1, g.x2, g.z2)),
         knopf("Wieder zeigen", "", async () => {
           if (await ja(`„${name}“ wieder zeigen?`, "Zu sehen ist, was ab jetzt dort gesendet wird.", "Wieder zeigen")) tue({ was: "einblenden", id: g.id }).then(zonenLaden);
@@ -1026,8 +1026,21 @@
     return hier.dimension;
   }
 
+  // Was eine Sperr- oder Loeschzone trifft (Dialoge und Listen). Leere Hoehe: alles unter der Erde.
+  function grenzenLeeren(p) {
+    el(p + "Ober").checked = true;
+    el(p + "YVon").value = el(p + "YBis").value = "";
+  }
+  function grenzen(p) {
+    const hoehe = hoeheAusFeldern(p + "YVon", p + "YBis");
+    if (hoehe === false) { melde("Höhe: beide Zahlen oder keine.", true); return null; }
+    return { ...(el(p + "Ober").checked ? {} : { oberflaeche: false }), ...(hoehe ? { hoehe } : {}) };
+  }
+  const grenzenText = (g) => (g.hoehe ? `, Y ${g.hoehe.von} bis ${g.hoehe.bis}` : "") + (g.oberflaeche === false ? ", ohne Oberfläche" : "");
+
   function loeschFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
     el("gName").value = "";
+    grenzenLeeren("g");
     [el("gX1").value, el("gZ1").value, el("gX2").value, el("gZ2").value] = [x1, z1, x2, z2];
     el("gebietDialog").showModal();
   }
@@ -1035,12 +1048,15 @@
   el("gebietForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const zahl = (id) => Math.round(Number(el(id).value));
+    const wahl = grenzen("g");
+    if (!wahl) return;
     el("gebietDialog").close();
-    tue({ was: "ausblenden", dim, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2") });
+    tue({ was: "ausblenden", dim, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2"), ...wahl });
   });
 
   function sperrFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
     el("sName").value = "";
+    grenzenLeeren("s");
     el("sDim").value = weltenWahl(el("sWelt"), (w) => w.id);
     [el("sX1").value, el("sZ1").value, el("sX2").value, el("sZ2").value] = [x1, z1, x2, z2];
     el("sperrDialog").showModal();
@@ -1051,6 +1067,9 @@
     const welt = el("sWelt").value;
     const daten = { name: el("sName").value.trim(), dimension: el("sDim").value, x1: zahl("sX1"), z1: zahl("sZ1"), x2: zahl("sX2"), z2: zahl("sZ2") };
     if (welt) daten.welt = Number(welt);
+    const wahl = grenzen("s");
+    if (!wahl) return;
+    Object.assign(daten, wahl);
     el("sperrDialog").close();
     await zoneSchreiben({ aktion: "anlegen", daten });
   });

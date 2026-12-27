@@ -394,7 +394,7 @@ export class Objekte {
       case "zone": {
         o.welt = this.welt(daten.welt, true);
         o.dimension = dimension(daten.dimension);
-        Object.assign(felder, { zweck: "sperre", modus: "einfrieren", name: felder.name ?? "", hoehe: felder.hoehe ?? null, aktiv: felder.aktiv ?? true });
+        Object.assign(felder, { zweck: "sperre", modus: "einfrieren", name: felder.name ?? "", hoehe: felder.hoehe ?? null, aktiv: felder.aktiv ?? true, oberflaeche: felder.oberflaeche ?? true });
         this.zoneRichten(o);
         this.zonenGrenze(o);
         this.ablage.audit("zone.anlegen", alsAkteur(a), { id: o.id }, jetzt);

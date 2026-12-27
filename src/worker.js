@@ -66,7 +66,7 @@ import { DurableObject } from "cloudflare:workers";
 import MOJANG from "./mojang.json";
 import { Einbau, FEGEN, ausZwischenspeicher, kachelAntwort, zweiteSchicht } from "./einbau.js";
 import { Kanal, zufallHex } from "./kanal.js";
-import { gesperrt, chunkOeffentlich, abgleichErlaubt } from "./zonen.js";
+import { gesperrt, kartenSperre, chunkOeffentlich, abgleichErlaubt } from "./zonen.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { Abgleich } from "./abgleich.js";
 import { Alter } from "./alter.js";
@@ -1345,7 +1345,7 @@ export class Karte extends DurableObject {
       // Unter dem Namen, den die Dimension dieser Welt auf dem Server hat; ohne Sperrzonen.
       let dims = teil.dims.map(([dim, k]) => [ziel(dim), k]), koerper = teil.koerper, tex = teil.tex;
       if (zonen.length) {
-        const r = ohne(dims, koerper, (dim, x, z) => gesperrt(zonen, dim, x, z));
+        const r = ohne(dims, koerper, (dim, x, z) => kartenSperre(zonen, dim, x, z));
         if (r) { tex = benutzteTexturen(tex, r.dims, r.koerper); ({ dims, koerper } = r); }
         if (!dims.length) continue;
       }
