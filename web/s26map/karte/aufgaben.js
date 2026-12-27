@@ -9,6 +9,10 @@
 
   const FILTER = [["offen", "Offen"], ["uebernommen", "Übernommen"], ["erledigt", "Erledigt"]];
   const BEREICH = { karte: "Karte", dorf: "Dorf", schloss: "Schloss", event: "Event" };
+  const KATEGORIE = { "": "Ohne", ressourcen: "Ressourcen farmen", bauen: "Bauen" };
+  const BAUART = { "": "Offen", frei: "Frei", vorlage: "Vorlage", schematic: "Schematic" };
+  const uebernehmer = (d) => d.uebernommen ?? (d.uebernommenVon ? [d.uebernommenVon] : []);
+  const namen = (d) => uebernehmer(d).map((p) => p.name || "?").join(", ");
   const FEHLER = {
     kein_recht: "Dafür fehlt dir das Recht.", konflikt: "Inzwischen geändert. Bitte noch einmal.", limit: "Es sind zu viele Aufgaben.",
     rate: "Zu viele Änderungen auf einmal. Kurz warten.", nicht_gefunden: "Die Aufgabe gibt es nicht mehr.",
@@ -139,11 +143,12 @@
     const a = app();
     if (x === undefined) [x, z] = a.block(a.map.getCenter());
     meldung = ""; gewaehlt = "";
-    form = { id: "", titel: "", beschreibung: "", material: "", bereich: laufend() ? "event" : "karte", x, z, offen: false, dimension: a.lage().basis };
+    form = { id: "", titel: "", beschreibung: "", material: "", kategorie: "", bauart: "", vorlage: "", notizen: "", plaetze: 1, bereich: laufend() ? "event" : "karte", x, z, offen: false, dimension: a.lage().basis };
   }
   function bearbeiten(o) {
     meldung = "";
     form = { id: o.id, rev: o.rev, titel: o.daten.titel, beschreibung: o.daten.beschreibung || "", material: materialText(o.daten.material),
+      kategorie: o.daten.kategorie || "", bauart: o.daten.bauart || "", vorlage: o.daten.vorlage || "", notizen: o.daten.notizen || "", plaetze: o.daten.plaetze ?? 1,
       bereich: o.daten.bereich, x: o.ort?.x ?? "", z: o.ort?.z ?? "", offen: o.sichtbarkeit === "oeffentlich", vorher: o, dimension: o.dimension };
     zeichne();
   }
@@ -156,6 +161,10 @@
     const x = Math.round(Number(f.x)), z = Math.round(Number(f.z));
     if (!ohneOrt && (f.x === "" || f.z === "" || !Number.isFinite(x) || !Number.isFinite(z))) return scheiter("Bitte X und Z als Zahlen angeben.");
     const daten = { titel: f.titel.trim(), beschreibung: f.beschreibung.trim(), material: materialAus(f.material, alt?.daten.material), bereich: f.bereich };
+    const plaetze = Math.round(Number(f.plaetze));
+    Object.assign(daten, { kategorie: f.kategorie || null, bauart: f.kategorie === "bauen" ? f.bauart || null : null,
+      vorlage: f.kategorie === "bauen" && f.vorlage.trim() ? f.vorlage.trim() : null, notizen: f.notizen.trim() || null,
+      plaetze: f.plaetze === "" || !(plaetze >= 0 && plaetze <= 20) ? 1 : plaetze });
     if (f.bereich === "event") daten.event = alt?.daten.event || ev?.id || null;
     else if (alt?.daten.event) daten.event = null;
     if (!ohneOrt && (!alt || x !== alt.ort?.x || z !== alt.ort?.z)) daten.ort = { x, y: null, z };
@@ -196,10 +205,29 @@
     }
     bereich.value = f.bereich;
     bereich.addEventListener("change", () => { f.bereich = bereich.value; });
+    const wahl = (schluessel, liste) => {
+      const s = el("select");
+      for (const [wert, name] of Object.entries(liste)) {
+        const o = el("option", "", name);
+        o.value = wert;
+        s.append(o);
+      }
+      s.value = f[schluessel];
+      return s;
+    };
+    const kategorie = wahl("kategorie", KATEGORIE), bauart = wahl("bauart", BAUART), bauen = el("div");
+    bauen.append(reihe("Bauart", bauart), reihe("Vorlage oder Schematic", eingabe("vorlage", "text", 80)));
+    bauen.hidden = f.kategorie !== "bauen";
+    kategorie.addEventListener("change", () => { f.kategorie = kategorie.value; bauen.hidden = f.kategorie !== "bauen"; });
+    bauart.addEventListener("change", () => { f.bauart = bauart.value; });
+    const plaetze = eingabe("plaetze", "number");
+    plaetze.min = "0";
+    plaetze.max = "20";
     const orte = el("div", "au-ort");
     orte.append(reihe("X", eingabe("x", "number")), reihe("Z", eingabe("z", "number")));
     box.append(reihe("Titel", eingabe("titel", "text", 80)), reihe("Beschreibung", eingabe("beschreibung", "area", 2000)),
-      reihe("Material (je Zeile eines, z. B. „64 Stein“)", eingabe("material", "area", 4000)), reihe("Bereich", bereich), orte);
+      reihe("Material (je Zeile eines, z. B. „64 Stein“)", eingabe("material", "area", 4000)), reihe("Bereich", bereich), reihe("Art", kategorie), bauen,
+      reihe("Personen (0 = beliebig viele)", plaetze), reihe("Notizen", eingabe("notizen", "area", 500)), orte);
     if (team()) {
       const l = el("label", "kr-schalter"), k = el("input");
       k.type = "checkbox";
@@ -335,10 +363,13 @@
     box.append(taste("‹ Zurück zur Liste", () => { gewaehlt = ""; meldung = ""; zeichne(); }, "au-klein"), el("h3", "au-titel", d.titel));
     const info = [BEREICH[d.bereich] || d.bereich];
     if (o.ort) info.push(`X ${o.ort.x}, Z ${o.ort.z}`);
-    if (d.status === "uebernommen" && nimmt) info.push("übernommen von " + (nimmt.name || "?"));
+    if (d.kategorie) info.push(KATEGORIE[d.kategorie] + (d.bauart ? " (" + BAUART[d.bauart] + ")" : "") + (d.vorlage ? ": " + d.vorlage : ""));
+    if (d.status === "uebernommen" && nimmt) info.push("übernommen von " + namen(d));
+    if (d.plaetze !== undefined && d.plaetze !== 1) info.push(d.plaetze === 0 ? "beliebig viele Personen" : `${uebernehmer(d).length}/${d.plaetze} Personen`);
     if (d.status === "erledigt") info.push("erledigt" + (d.erledigtVon?.name ? " von " + d.erledigtVon.name : ""));
     box.append(el("div", "au-info", info.join(" · ")));
     if (d.beschreibung) box.append(el("p", "au-text", d.beschreibung));
+    if (d.notizen) box.append(el("p", "au-text", d.notizen));
     for (const id of d.bilder || []) box.append(bild(id));
     if (helfer() && !app().lage().alt && (d.bilder?.length || 0) < 8) box.append(bildWahl(o));
     if (d.material?.length) {
@@ -356,9 +387,10 @@
       box.append(liste);
     }
     if (mitmachen()) {
-      const mein = d.status === "uebernommen" && nimmt?.id === ich();
-      if (d.status === "offen") box.append(taste("Ich mach das", () => tun(o, "uebernehmen"), "kr-knopf au-haupt"));
-      else if (mein || (d.status === "uebernommen" && team())) box.append(taste("Freigeben", () => tun(o, "freigeben")));
+      const mein = d.status === "uebernommen" && uebernehmer(d).some((p) => p.id === ich());
+      const platz = (d.plaetze ?? 1) === 0 || uebernehmer(d).length < (d.plaetze ?? 1);
+      if (d.status === "offen" || (d.status === "uebernommen" && !mein && platz)) box.append(taste("Ich mach das", () => tun(o, "uebernehmen"), "kr-knopf au-haupt"));
+      if (mein || (d.status === "uebernommen" && team())) box.append(taste("Freigeben", () => tun(o, "freigeben")));
       box.append(taste(d.status === "erledigt" ? "Wieder offen" : "Abhaken", () => tun(o, "abhaken", { erledigt: d.status !== "erledigt" })));
     }
     if (o.ort) box.append(taste("Auf der Karte zeigen", () => zeigeAufKarte(o.dimension, o.ort.x, o.ort.z)));
@@ -380,7 +412,7 @@
       if (o.ort && o.dimension === app().lage().basis) zeigeAufKarte(o.dimension, o.ort.x, o.ort.z);
     }, "au-zeile");
     const unten = [];
-    if (d.status === "uebernommen" && d.uebernommenVon) unten.push(d.uebernommenVon.name || "?");
+    if (d.status === "uebernommen" && d.uebernommenVon) unten.push(namen(d));
     if (d.material?.length) unten.push(`Material ${d.material.filter((m) => m.done).length}/${d.material.length}`);
     else if (o.ort) unten.push(`${o.ort.x} ${o.ort.z}`);
     if (d.bereich !== "karte") unten.push(BEREICH[d.bereich] || d.bereich);
@@ -410,6 +442,23 @@
     for (const x of liste) feld.append(zeile(x));
     if (!liste.length) feld.append(el("div", "au-leer", "Keine Aufgaben."));
   }
+
+  window.S26Aufgaben = { oeffne: oeffneAufgabe };
+
+  // Schalter "Aufgaben" neben Marker und Bereichen (rechts in der Mitte); die Leiste von karte.example.org hat ihren eigenen.
+  const spalte = document.getElementById("layer-toggle");
+  const schalter = el("button", "layer-btn tasks-btn");
+  schalter.type = "button";
+  schalter.id = "toggle-tasks";
+  schalter.title = "Aufgaben";
+  schalter.setAttribute("aria-label", "Aufgaben ein oder aus");
+  schalter.innerHTML = '<span class="icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="#fff" aria-hidden="true">' + SYMBOL.replace(/^<svg[^>]*>|<\/svg>$/g, "") + "</svg></span>";
+  const stand = () => R.schalter("aufgaben").find((e) => e.id === "aufgaben");
+  const schalterZeigen = () => { const s = stand(); schalter.hidden = !s; schalter.classList.toggle("off", !!s && !s.an); };
+  schalter.addEventListener("click", () => { const s = stand(); if (s) R.schalten("aufgaben", !s.an); schalterZeigen(); });
+  if (spalte) spalte.append(schalter);
+  schalterZeigen();
+  V.beiAenderung(() => queueMicrotask(schalterZeigen));
 
   R.bereich({
     id: "aufgaben", name: "Aufgaben", platz: 20, sichtbar: () => V.zustand.angemeldet || V.objekte("task").length > 0,

@@ -592,7 +592,7 @@
     // Auf der Webseite steht hier etwas anderes: functions/_buendel.js liest diese Liste und setzt zwei Buendel ein.
     (function () {
       var r = Math.floor(Date.now() / 60000);
-      /*SKRIPTE*/["config.js", "messung.js", "zoomconfig.js", "planfenster.js", "tiles/meta.js", "tiles_nether/meta.js", "tiles_lule/meta.js", "tiles_lule_nether/meta.js", "detail/index.js", "/kacheln/hd/daten/index.js", "/kacheln/hd/vor/index.js", "blockkacheln.js", "archiv/versions.js", "markers.js", "areas.js", "markers_lule.js", "areas_lule.js", "markers_lotterkiwi.js", "areas_lotterkiwi.js", "members_map.js", "tilelayer.js", "kartenmodul.js", "mapstyle.js", "account.js", "zusehen.js", "spielersuche.js", "timeline.js", "karte/verbindung.js", "karte/rahmen.js", "karte/wegpunkte.js", "karte/suche.js", "karte/biome.js", "karte/aufgaben.js", "karte/postfach.js", "karte/zeichnen.js", "karte/zeit.js", "karte/verlauf.js", "karte/hoehlen.js"].forEach(function (u) { document.write('<script src="' + u + '?r=' + r + '"><\/script>'); });
+      /*SKRIPTE*/["config.js", "messung.js", "zoomconfig.js", "planfenster.js", "tiles/meta.js", "tiles_nether/meta.js", "tiles_lule/meta.js", "tiles_lule_nether/meta.js", "detail/index.js", "/kacheln/hd/daten/index.js", "/kacheln/hd/vor/index.js", "blockkacheln.js", "archiv/versions.js", "markers.js", "areas.js", "markers_lule.js", "areas_lule.js", "markers_lotterkiwi.js", "areas_lotterkiwi.js", "members_map.js", "tilelayer.js", "kartenmodul.js", "mapstyle.js", "account.js", "zusehen.js", "spielersuche.js", "timeline.js", "karte/verbindung.js", "karte/rahmen.js", "karte/wegpunkte.js", "karte/suche.js", "karte/biome.js", "karte/orte.js", "karte/aufgaben.js", "karte/postfach.js", "karte/zeichnen.js", "karte/zeit.js", "karte/verlauf.js", "karte/hoehlen.js"].forEach(function (u) { document.write('<script src="' + u + '?r=' + r + '"><\/script>'); });
     })();
   </script>
   <script>
@@ -789,7 +789,9 @@
     // Marker stehen als Pixel der aktuellen Oberwelt in den Dateien. Hat die gezeigte Ebene einen anderen Ausschnitt
     // (alte Version, noch nicht neu gebauter Nether), wird umgerechnet. Nether-Hoehen sind auf 8 Bloecke aufgerundet.
     const sameCrop = (a, b) => a.x0 === b.x0 && a.z0 === b.z0 && (a.height === b.height || (!!(a.nether || b.nether) && Math.abs(a.height - b.height) < 8));
-    const currentDimension = () => eventDimension || (inNether ? 'nether' : 'overworld');
+    // Die End-Dimension sieht im Web nur, wer angemeldet ist.
+    const endErlaubt = (d) => !/(^|_)end$/.test(d) || !!window.S26Account?.me;
+    const currentDimension = () => (eventDimension && endErlaubt(eventDimension) ? eventDimension : inNether ? 'nether' : 'overworld');
     const dimensionNether = (d) => /(?:^|_)nether$/.test(d || '');
     function shownMeta() {
       const cfg = MAPS[mapKey], world = cfg.world;
@@ -1129,7 +1131,9 @@
         if (marker.options.photos) { openLightbox(marker.options.photos, marker.options.photoTitle); return; }
         const wasOpen = openMarker === marker;
         closeOpenMarker();
+        window.S26Orte?.zu();
         if (wasOpen) return;
+        if (marker.options.wp) window.S26Orte?.oeffne(marker.options.wp);
         openMarker = marker;
         setMarkerState(marker, "open", true);
         marker.setZIndexOffset(1000);
@@ -1471,7 +1475,7 @@
     document.addEventListener('click', () => { mapMenu.hidden = true; histMenu.hidden = true; });
     dimBtn.addEventListener('click', () => {
       if (KARTE_ID) {
-        const dims = MAPS[mapKey].dimensionen || [], i = dims.findIndex((d) => d.key === currentDimension());
+        const dims = (MAPS[mapKey].dimensionen || []).filter((d) => endErlaubt(d.key)), i = dims.findIndex((d) => d.key === currentDimension());
         if (dims.length) eventDimension = dims[(i + 1) % dims.length].key;
         inNether = dimensionNether(eventDimension);
         version = null;

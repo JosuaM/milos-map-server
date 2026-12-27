@@ -41,3 +41,4 @@
 .au-tod { background: #7a2130; }
 .au-tod-info { display: flex; flex-direction: column; gap: 4px; }
 .au-tod-info .au-klein { margin-top: 4px; background: rgba(0,0,0,.75); }
+.tasks-btn[hidden] { display: none !important; }

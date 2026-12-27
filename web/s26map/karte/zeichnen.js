@@ -4,9 +4,10 @@
   const V = window.S26Verbindung, R = window.S26Rahmen;
   if (!V || !R) return;
 
-  const FARBEN = [["#e04a4a", "Rot"], ["#ffaa00", "Orange"], ["#ffff55", "Gelb"], ["#55ff55", "Grün"], ["#55ffff", "Türkis"], ["#5555ff", "Blau"], ["#ff55ff", "Pink"], ["#ffffff", "Weiß"]];
+  const FARBEN = [["#ff5555", "Rot"], ["#ffaa00", "Orange"], ["#ffff55", "Gelb"], ["#55ff55", "Grün"], ["#55ffff", "Türkis"], ["#5599ff", "Blau"], ["#ff55ff", "Pink"], ["#ffffff", "Weiß"]];
   const WERKZEUGE = [["freihand", "Stift"], ["linie", "Linie"], ["rechteck", "Rechteck"], ["loeschen", "Löschen"]];
-  const BREITE = 4, HOECHSTENS = 500;
+  // Wie in der Mod: gespeichert wird 2, 4 oder 6; auf der Karte ist die Linie dreimal so breit.
+  const BREITEN = [[2, "Dünn"], [4, "Mittel"], [6, "Dick"]], FAKTOR = 3, HOECHSTENS = 500;
   const TAKT = 400, JE_STRICH = 1800;   // so oft gehen neue Punkte hinaus; der Server nimmt 2000 je Zeichnung
   const app = () => R.app;
   const el = (art, klasse, text) => {
@@ -24,6 +25,15 @@
 
   let werkzeug = "", farbe = FARBEN[0][0], leiste = null, flaeche = null, gewaehlt = "", meldung = "";
   let strich = null, vorschau = null;
+  let breite = BREITEN[0][0], gruppeWahl = "", fremde = false;
+  const gruppen = () => V.objekte("board").filter((b) => welt() === null || b.welt === welt());
+  const meine = (b) => !!V.zustand.uuid && (b.daten.leiter?.id === V.zustand.uuid || (b.daten.mitglieder || []).some((m) => m.id === V.zustand.uuid));
+  // Fremde Gruppen sieht auch das Team erst, wenn es sie einschaltet.
+  const gezeigt = (o) => {
+    if (!o.daten.board) return true;
+    const b = V.objekt(o.daten.board);
+    return !!b && (meine(b) || (fremde && V.darf("team")));
+  };
   const darfLoeschen = (o) => V.darf("team") || (!!V.zustand.uuid && o.erstelltVon?.id === V.zustand.uuid);
   const welt = () => (window.S26Wegpunkte ? window.S26Wegpunkte.weltId() : null);
 
@@ -42,11 +52,11 @@
       const w = welt(), dim = app().lage().basis;
       if (w === undefined) return;
       for (const o of V.objekte("drawing")) {
-        if (o.dimension !== dim || (w !== null && o.welt !== w)) continue;
+        if (o.dimension !== dim || (w !== null && o.welt !== w) || !gezeigt(o)) continue;
         const linie = punkteLatLng(o);
         if (!linie.length) continue;
         const wahl = werkzeug === "loeschen" && darfLoeschen(o);
-        L.polyline(linie, { color: o.daten.farbe, weight: (o.daten.breite || BREITE) + (o.id === gewaehlt ? 5 : 0), opacity: 0.9,
+        L.polyline(linie, { color: o.daten.farbe, weight: (o.daten.breite || BREITEN[0][0]) * FAKTOR + (o.id === gewaehlt ? 5 : 0), opacity: 0.9,
           dashArray: o.id === gewaehlt ? "8 8" : null, interactive: false }).addTo(gruppe);
         if (!wahl) continue;
         // Breite unsichtbare Linie darueber: auch mit dem Finger zu treffen.
@@ -61,7 +71,7 @@
     const w = welt();
     if (w === undefined || w === -1) return Promise.reject(new Error("Auf dieser Karte geht das gerade nicht."));
     return V.anfrage({ aktion: "anlegen", typ: "drawing", daten: {
-      ...(w === null ? {} : { welt: w }), dimension: app().lage().basis, form, farbe, breite: BREITE, punkte, zustand } });
+      ...(w === null ? {} : { welt: w }), dimension: app().lage().basis, form, farbe, breite, punkte, zustand, ...(gruppeWahl && V.objekt(gruppeWahl) ? { board: gruppeWahl } : {}) } });
   };
 
   // Stift: sobald zwei Punkte da sind, gibt es die Zeichnung als "offen" beim Server, neue Punkte gehen im Takt hinterher.
@@ -102,7 +112,7 @@
     e.preventDefault();
     flaeche.setPointerCapture?.(e.pointerId);
     strich = { id: e.pointerId, form: werkzeug, punkte: [bild(e)] };
-    vorschau = L.polyline([], { color: farbe, weight: BREITE, interactive: false }).addTo(app().map);
+    vorschau = L.polyline([], { color: farbe, weight: breite * FAKTOR, interactive: false }).addTo(app().map);
   }
   function ziehen(e) {
     if (!strich || e.pointerId !== strich.id) return;
@@ -178,7 +188,35 @@
       b.title = name;
       farben.append(b);
     }
-    leiste.append(farben, taste("Fertig", ende, "zn-taste zn-fertig"));
+    const dicken = el("div", "zn-farben");
+    for (const [wert, name] of BREITEN) {
+      const b = taste("", () => { breite = wert; bauen(); }, "zn-dicke" + (breite === wert ? " an" : ""));
+      b.setAttribute("aria-label", name);
+      b.title = name;
+      const linie = el("i");
+      linie.style.height = wert * FAKTOR / 2 + 1 + "px";
+      b.append(linie);
+      dicken.append(b);
+    }
+    leiste.append(farben, dicken);
+    const eigene = gruppen().filter((b) => meine(b) || (fremde && V.darf("team")));
+    if (gruppeWahl && !eigene.some((b) => b.id === gruppeWahl)) gruppeWahl = "";
+    if (eigene.length) {
+      const wahl = el("select", "zn-gruppe");
+      wahl.setAttribute("aria-label", "Für wen");
+      for (const [wert, name] of [["", "Für alle"], ...eigene.map((b) => [b.id, "Gruppe: " + b.daten.name])]) {
+        const o = el("option", "", name);
+        o.value = wert;
+        wahl.append(o);
+      }
+      wahl.value = gruppeWahl;
+      wahl.addEventListener("change", () => { gruppeWahl = wahl.value; });
+      leiste.append(wahl);
+    }
+    if (V.darf("team") && gruppen().some((b) => !meine(b))) {
+      leiste.append(taste("Fremde Gruppen", () => { fremde = !fremde; bauen(); ebene.neu(); }, "zn-taste" + (fremde ? " an" : "")));
+    }
+    leiste.append(taste("Fertig", ende, "zn-taste zn-fertig"));
     if (gewaehlt) leiste.append(taste("Markierte löschen", loesche, "zn-taste zn-rot"));
     if (meldung) leiste.append(el("span", "zn-meldung", meldung));
     else if (werkzeug === "loeschen" && !gewaehlt) leiste.append(el("span", "zn-meldung", "Zeichnung antippen"));
@@ -222,6 +260,7 @@
   V.beiAenderung((was) => {
     if (was !== "objekte" && !(V.kannSchreiben && V.sicht !== "oeffentlich")) ende();
     else if (gewaehlt && !V.objekt(gewaehlt)) { gewaehlt = ""; bauen(); }
+    if (was !== "objekte" && !V.zustand.angemeldet) { fremde = false; gruppeWahl = ""; }
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") ende(); });
 })();
