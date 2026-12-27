@@ -14,7 +14,7 @@
 
   const stil = document.createElement("link");
   stil.rel = "stylesheet";
-  stil.href = wurzel + "assets/konto.css?v=4";
+  stil.href = wurzel + "assets/konto.css?v=5";
   document.head.append(stil);
 
   const neu = (art, klasse, text) => {
@@ -52,6 +52,22 @@
     return i;
   };
   const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
+  const VERWALTUNG = wurzel + "s26map/verwalten.html";
+  const TEAM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3 7.8-7.5 9.5-4.5-1.7-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>';
+  // Wer zum Team gehoert, hat links neben dem Konto den Weg zur Verwaltung (dort ist man schon angemeldet).
+  function team(el, me) {
+    let a = el.previousElementSibling?.classList.contains("sk-team") ? el.previousElementSibling : null;
+    if (!a) {
+      a = neu("a", "sk-team");
+      a.href = VERWALTUNG;
+      a.target = "_top";
+      a.title = "Verwaltung (Team)";
+      a.setAttribute("aria-label", a.title);
+      a.innerHTML = TEAM;
+      el.before(a);
+    }
+    a.hidden = !me?.stab || installation;
+  }
   // Inhalt eines Konto-Knopfes: Minecraft-Kopf, wenn angemeldet, sonst das Mensch-Zeichen.
   function zeichen(el) {
     const me = konto().me, bild = me && kopfbild(me, 64);
@@ -60,6 +76,7 @@
     else el.innerHTML = MENSCH;   // feste Zeichnung von oben
     el.title = me ? "Dein Konto (" + (me.mc || me.name) + ")" : "Anmelden";
     el.setAttribute("aria-label", el.title);
+    if (el.classList.contains("top-konto")) team(el, me);
   }
 
   const datum = (iso) => {
@@ -248,7 +265,7 @@
     }
 
     const fuss = neu("div", "sk-fuss");
-    if (me.stab && !installation) fuss.append(link("Verwaltung", wurzel + "s26map/verwalten.html", "sk-knopf"));
+    if (me.stab && !installation) fuss.append(link("Verwaltung", VERWALTUNG, "sk-knopf"));
     if (!installation) fuss.append(link("Deine Daten", wurzel + "seiten/daten.html", "sk-link"));
     fuss.append(knopf("Abmelden", "", () => { zeileMod = ""; konto().logout(); }));
     inhalt.push(fuss);

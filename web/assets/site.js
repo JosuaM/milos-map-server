@@ -37,7 +37,7 @@
   if (window.S26Konto) kontoDa();
   else {
     addEventListener('s26kontobereit', kontoDa, { once: true });
-    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=4'];
+    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=5'];
     for (const pfad of fehlt.filter(Boolean)) {
       const s = document.createElement('script');
       s.src = abs(pfad);
@@ -76,6 +76,9 @@
   const zeichen = (name) => ZEICHEN[name]
     ? '<svg class="tn-zeichen" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ZEICHEN[name] + '</svg>'
     : '';
+
+  // Unterseiten: das Bild der Seite bleibt beim Scrollen stehen (site.css), darunter erscheint nichts Graues.
+  if (/\/seiten\/(?!galerie)/.test(location.pathname)) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('festes-bild'));
 
   function buildTopbar(sideMenu) {
     const topnav = document.getElementById('topnav');
@@ -119,6 +122,8 @@
       if (!btn) return;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        // Mit der Maus klappt "Galerie" schon beim Drueberfahren auf, ein Klick fuehrt zur Uebersicht.
+        if (btn.textContent.trim() === 'Galerie' && matchMedia('(hover: hover)').matches) { location.href = abs('seiten/galerie.html'); return; }
         const open = !item.classList.contains('open');
         topnav.querySelectorAll('.tn-item.open').forEach(x => x.classList.remove('open'));
         item.classList.toggle('open', open);

@@ -71,3 +71,8 @@
 
 .sk-fenster .sk-rolle[title] { cursor: help; }
 .sk-fenster .sk-erklaerung:empty { display: none; }
+.sk-team { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; color: var(--team, #ffaa00); }
+.sk-team:hover { background: rgba(255,170,0,0.16); }
+.sk-team[hidden] { display: none; }
+.sk-team:not([hidden]) { margin-left: auto; margin-right: 6px; }
+.sk-team:not([hidden]) + .top-konto { margin-left: 0; }
