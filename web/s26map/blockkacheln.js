@@ -257,7 +257,17 @@
   const geschuetztStand = (dim, name) => (!geheimAus && gs && gs.dims[dim] && gs.dims[dim][name]) || 0;
 
   // Die Glieder einer eingebauten Kachel; null, wenn sie gerade nicht zu bekommen ist.
+  // Zeitstrahl (server-karte/src/zeitstrahl.js): Ein Stand ist der Grundstand der Woche und darueber die Stunden seither.
+  const zeitstand = (stand) => (stand && staende[stand] && staende[stand].zeit) || null;
   function glieder(dim, name, v, stand = null, geschuetzt = false) {
+    const z = zeitstand(stand);
+    if (z) {
+      const [w, ...stunden] = (z[dim] && z[dim][name]) || [0];
+      const basisAdresse = staende[stand].basis;
+      const wege = [...(w ? [`${basisAdresse}w/${dim}/${name}/${w}`] : []), ...stunden.map((h) => `${basisAdresse}s/${dim}/${name}/${h}`)];
+      return Promise.all(wege.map((adresse) => merken(gkGlieder, adresse, grenzen.glieder, () => gliederLaden(gkGlieder, adresse, {}))))
+        .then((listen) => (listen.every(Boolean) ? listen.flat() : null));
+    }
     const q = geschuetzt ? gs : gk;
     if (!q) return Promise.resolve(null);
     const speicher = geschuetzt ? gsGlieder : gkGlieder, neueste = geschuetzt ? gsNeueste : gkNeueste;
@@ -269,9 +279,13 @@
     const alt = neueste.get(`${dim}/${name}`);
     if (alt && alt !== adresse) speicher.delete(alt);
     neueste.set(`${dim}/${name}`, adresse);
-    return merken(speicher, adresse, grenzen.glieder, async () => {
+    return merken(speicher, adresse, grenzen.glieder, () =>
+      gliederLaden(speicher, adresse, geschuetzt ? { cache: "no-store", headers: { Authorization: "Bearer " + q.ausweis } } : q.ausweis ? { headers: { Authorization: "Bearer " + q.ausweis } } : {}));
+  }
+
+  async function gliederLaden(speicher, adresse, wie) {
       try {
-        const antwort = await holen(adresse, geschuetzt ? { cache: "no-store", headers: { Authorization: "Bearer " + q.ausweis } } : q.ausweis ? { headers: { Authorization: "Bearer " + q.ausweis } } : {});
+        const antwort = await holen(adresse, wie);
         if (!antwort.ok) throw new Error(antwort.status);
         const alles = await antwort.arrayBuffer();
         const liste = [], bilder = [];
@@ -298,7 +312,6 @@
         speicher.delete(adresse);
         return null;
       }
-    });
   }
 
   // Die eingebauten Spalten ueber die Datendatei legen. Eine Spalte gilt nur, solange die Grundkarte dort noch aussieht wie beim
@@ -411,7 +424,7 @@
   }
 
   const verzeichnis = (dim, stand) => {
-    const d = (stand ? staende[stand] : info()).dims;
+    const d = (stand && !zeitstand(stand) ? staende[stand] : info()).dims;
     return (d && d[dim]) || { t: {}, u: {} };   // Unbekannte Dimension (z. B. neue Weltdimension): nur Gemeinschaftsdaten
   };
 
@@ -587,6 +600,11 @@
     const unterErde = !stand && hoehle(dim);
     if (unterErde) return hoehlendatei(unterErde, dim, tx, tz, fein);
     const v = verzeichnis(dim, stand).t[`${tx}_${tz}`];
+    const z = zeitstand(stand);
+    if (z) {
+      const unten = v ? rohdatei(dim, tx, tz, null, v) : Promise.resolve(null);
+      return z[dim] && z[dim][`${tx}_${tz}`] ? eingebaut(dim, tx, tz, v, 1, unten, stand) : unten;
+    }
     if (stand && staende[stand] && staende[stand].history) {
       if (!v) return Promise.resolve(null);   // gab es damals nicht: gar nicht erst fragen
       return eingebaut(dim, tx, tz, null, 1, Promise.resolve(null), stand);
@@ -1333,7 +1351,7 @@
         const adressen = [];
         if (weit) { if (vor.w[name]) adressen.push(`../vor/${dim}/w/${name}-${vor.w[name]}.webp`); }
         else {
-          if (v && !(neu && neu.f && vor.voll)) adressen.push(stand ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
+          if (v && !(neu && neu.f && vor.voll)) adressen.push(stand && !zeitstand(stand) ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
           if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
         }
         if (!adressen.length) continue;
@@ -1438,19 +1456,21 @@
   // Eine Kachel zeichnen. Bis 2 Bildschirmpunkte je Block sind die fertigen Uebersichtsbilder (2 Pixel je Block) scharf.
   // Die fertigen Bilder des Nethers enthalten noch alte Staende aus einer Ebene unter der Decke. Er wird darum auch herausgezoomt aus den
   // Blockdaten gezeichnet (wenige Kacheln), wo diese Staende wegfallen.
-  const mitUebersicht = (a) => !a.nacht && a.fern && (a.dim !== "nether" || !!a.stand) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
+  const mitUebersicht = (a) => !a.nacht && a.fern && (a.dim !== "nether" || (!!a.stand && !zeitstand(a.stand))) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
 
   async function malen(g, a) {
+    // Ganz weit draussen sind die Aenderungen weniger Tage nicht zu sehen, und alle Kacheln dafuer zu laden waere zu viel.
+    if (zeitstand(a.stand) && a.s <= 0.25) a = { ...a, stand: null };
     if (a.nacht) return void await nachtMalen(g, a);
     if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, undefined, null, null, a.sonne);
-    if (mitUebersicht(a) && !a.stand) await geaendertes(g, a);
+    if (mitUebersicht(a) && (!a.stand || zeitstand(a.stand))) await geaendertes(g, a);
   }
 
   // Ein selbst gezeichnetes Stueck ferner Kacheln. null, wenn etwas fehlte: dann bleibt das Bild darunter stehen.
   async function zellbild(a, schluessel, x0, z0, anzahl, punkte) {
     const c = await merken(zellbilder, schluessel, grenzen.zellbilder, async () => {
       const c = leinwand(anzahl * punkte);
-      c.luecke = (await ausBloecken(c.getContext("2d"), a.dim, x0, z0, anzahl, punkte, null)) === "luecke";
+      c.luecke = (await ausBloecken(c.getContext("2d"), a.dim, x0, z0, anzahl, punkte, zeitstand(a.stand) ? a.stand : null)) === "luecke";
       return c;
     }, ARBEITER ? (alt) => alt.then((b) => abgelegt.push(b), () => {}) : null);
     if (!c.luecke) return c;
@@ -1462,12 +1482,13 @@
   // Herausgezoomt: Wo sich seit dem letzten Uebersichtsbild etwas getan hat, zeichnet der Browser den Chunk selbst darueber.
   // pause() laesst dringende Auftraege vor und sagt false, wenn dieses Bild nicht mehr gebraucht wird.
   async function geaendertes(g, a, pause = async () => true) {
-    const alle = new Map(ueber.zellen[a.dim] || []);
+    const z = zeitstand(a.stand);
+    const alle = new Map((!z && ueber.zellen[a.dim]) || []);
     // Ganz weit draussen waeren es zu viele Chunks: dann hat jede eingebaute Kachel (256 x 256 Bloecke) ein eigenes, einmal gezeichnetes Bild.
     const weit = a.anzahl > KANTE;
     // Eingebautes steckt nicht in den Uebersichtsbildern: auch diese Chunks selbst zeichnen.
     // Was schon im vorgerenderten Bild steckt, muss der Browser nicht noch einmal zeichnen.
-    const vor = vorFuer(a.dim);
+    const vor = z ? null : vorFuer(a.dim);
     const eingebaute = new Map();   // Kachel -> { teile: [[Stand, geschuetzt]], marke }
     const dazu = (name, v, geschuetzt, marke) => {
       const e = eingebaute.get(name) || { teile: [], marke: "" };
@@ -1475,12 +1496,13 @@
       e.marke += marke;
       eingebaute.set(name, e);
     };
-    for (const [name, v] of Object.entries(gk.dims[a.dim] || {})) {
+    if (z) for (const name of Object.keys(z[a.dim] || {})) dazu(name, 1, false, a.stand);
+    for (const [name, v] of Object.entries((!z && gk.dims[a.dim]) || {})) {
       const [tx, tz] = name.split("_").map(Number), u = vor && vor.u[`${tx >> 1}_${tz >> 1}`];
       if (!(u && u.k[name] === v)) dazu(name, v, false, `${gk.e}-${v}`);
     }
     // Die geschuetzte Schicht steckt nie in einem Uebersichtsbild.
-    for (const [name, v] of Object.entries((!geheimAus && gs && gs.dims[a.dim]) || {})) if (v) dazu(name, v, true, `+s${gs.e}-${v}`);
+    for (const [name, v] of Object.entries((!z && !geheimAus && gs && gs.dims[a.dim]) || {})) if (v) dazu(name, v, true, `+s${gs.e}-${v}`);
     for (const [name, { teile, marke }] of eingebaute) {
       const [tx, tz] = name.split("_").map(Number);
       if (tx * KANTE >= a.bx0 + a.anzahl || (tx + 1) * KANTE + 16 <= a.bx0 || tz * KANTE >= a.bz0 + a.anzahl || (tz + 1) * KANTE + 16 <= a.bz0) continue;
@@ -1498,7 +1520,7 @@
       }
       const zellen = new Set();
       for (const [v, geschuetzt] of teile) {
-        const liste = await glieder(a.dim, name, v, null, geschuetzt);
+        const liste = await glieder(a.dim, name, v, z ? a.stand : null, geschuetzt);
         if (!liste) { a.luecke = true; continue; }
         for (const { sicht, q, k } of liste) {
           for (let j = 0; j < k; j++) {
@@ -1683,7 +1705,7 @@
       else if (data.gs !== undefined) gs = data.gs;
       else if (data.sl !== undefined) sl = data.sl;
       else if (data.teil) aufnehmen(data.teil);
-      else if (data.stand && data.dims) staende[data.stand] = { dims: data.dims, history: !!data.history };
+      else if (data.eintrag) staende[data.stand] = data.eintrag;
       else if (data.absage) {
         const wartete = neue.delete(data.absage) || wieder.delete(data.absage);
         if (wartete) { self.postMessage({ nr: data.absage, abgesagt: true }); wach(); }
@@ -1709,7 +1731,7 @@
     arbeiter = [];
     if (!SELBST || !window.Worker || typeof OffscreenCanvas === "undefined") return arbeiter;
     const anzahl = Math.max(1, Math.min(grenzen.helfer, (navigator.hardwareConcurrency || 2) - 1));
-    const nachreichen = (w) => { for (const stand in staende) w.postMessage({ stand, dims: staende[stand].dims, history: staende[stand].history }); };
+    const nachreichen = (w) => { for (const stand in staende) w.postMessage({ stand, eintrag: staende[stand] }); };
     for (let i = 0; i < anzahl; i++) {
       const w = new Worker(SELBST);
       w.postMessage({ daten: window.S26_BLOCKS, pfad: new URL(basis(), location.href).href, zahl: anzahl, grenzen });
@@ -2537,6 +2559,15 @@
     versionen: () => (info() && info().versionen) || [],
     async lade(stand) {
       if (staende[stand]) return;
+      if (stand.startsWith("z:")) {
+        const server = window.S26_GEMEINSCHAFT.replace(/^ws/, "http").replace(/\/$/, "");
+        const antwort = await fetch(`${server}/geschichte/${stand.slice(2)}/index.json`);
+        if (!antwort.ok) return;
+        const data = await antwort.json();
+        staende[stand] = { zeit: data.dims, basis: `${server}/zeit/${data.e}/` };
+        for (const w of helfer()) w.postMessage({ stand, eintrag: staende[stand] });
+        return;
+      }
       const history = window.S26_GEMEINSCHAFT && window.S26_BLOCKS?.gemeinsam;
       const adresse = history
         ? window.S26_GEMEINSCHAFT.replace(/^ws/, "http").replace(/\/$/, "") + `/geschichte/${stand}/index.json`
@@ -2545,7 +2576,7 @@
       if (!antwort.ok) return;
       const data = await antwort.json();
       staende[stand] = { dims: data.dims, history };
-      for (const w of helfer()) w.postMessage({ stand, dims: staende[stand].dims, history });
+      for (const w of helfer()) w.postMessage({ stand, eintrag: staende[stand] });
     },
     // Gibt es auch fuer ganz weit draussen ein aktuelles Bild?
     vorgerendert: (dim) => !!(vorFuer(dim) || {}).w,
@@ -2642,7 +2673,7 @@
       const d = info();
       // Die Hoehlenkarte (karte/hoehlen.js) hat keine Grundkarte: Sie kommt nur aus der geschuetzten Schicht.
       const unterErde = !stand && !!hoehle(dim);
-      if (!d || (!unterErde && !d.dims[dim]) || !window.DecompressionStream || (stand && !(staende[stand] && staende[stand].dims[dim]))) return null;
+      if (!d || (!unterErde && !d.dims[dim]) || !window.DecompressionStream || (stand && !(staende[stand] && (zeitstand(stand) || staende[stand].dims[dim])))) return null;
       const einheit = istNether(dim) ? 8 : 1;
       const Ebene = L.GridLayer.extend({
         // Wie in Leaflet, nur die Kachelstufe waehlen wir selbst (kachelstufe).

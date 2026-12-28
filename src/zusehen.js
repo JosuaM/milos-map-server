@@ -18,8 +18,8 @@ export function nurAngemeldet(env, karte) {
 // Die Wege, die Kartenbild, Standorte, Gebiete oder oeffentliche Objekte zeigen. Zurueck: [karte, art] oder null.
 // Nicht dabei: /karten (nur Namen), /entdecken (Serveradressen fuer die Mod), alles mit eigenem Schluessel.
 export function leseweg(pfad) {
-  const t = /^\/([a-z0-9]{1,24})\/(zusehen|info|weltkarte|geschichte|kachel|blobs|biome|saeulen)(\/.*)?$/.exec(pfad);
-  if (!t || (t[2] === "blobs" && !t[3]) || (t[2] === "kachel" && !t[3])) return null;
+  const t = /^\/([a-z0-9]{1,24})\/(zusehen|info|weltkarte|geschichte|kachel|zeit|blobs|biome|saeulen)(\/.*)?$/.exec(pfad);
+  if (!t || (t[2] === "blobs" && !t[3]) || ((t[2] === "kachel" || t[2] === "zeit") && !t[3])) return null;
   return [t[1], t[2]];
 }
 

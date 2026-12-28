@@ -68,21 +68,22 @@
       const meta = nether ? k.nether : k.world;
       // Der aktuelle Stand besteht nur aus Blockdaten (Mod und Gemeinschaftskarte): Wo es keine gibt, bleibt die Karte schwarz.
       // Das alte, von Hand aus Xaero eingespielte Kartenbild und die feinen Ausschnitte daraus gibt es nur noch fuer alte Staende.
-      e.bild = v ? window.S26Tiles.create(v.meta, v.dir, 0, nether || !!o.hart) : null;
+      // Staende des Zeitstrahls (v.zeit) bestehen wie der heutige nur aus Blockdaten.
+      e.bild = v && !v.zeit ? window.S26Tiles.create(v.meta, v.dir, 0, nether || !!o.hart) : null;
       e.bild?.addTo(map);
 
       // Feine Ausschnitte nur bei alten Staenden (sie zeigen, wie es damals war)
       if (e.details) map.removeLayer(e.details);
-      e.details = v && v.nah && !v.bloecke ? window.S26Tiles.details(nether ? k.key + "_nether" : k.key, meta).addTo(map) : null;
+      e.details = v && v.nah && !v.bloecke && !v.zeit ? window.S26Tiles.details(nether ? k.key + "_nether" : k.key, meta).addTo(map) : null;
       e.details?.eachLayer((l) => { l.options.maxZoom = maxZoom; });
 
       // Alle Karten liegen in derselben Welt: die Blockkarte (und was Spieler mit der Mod live melden) gilt fuer jede.
       // Alte Staende aus Blockdaten gibt es nur fuer die Insel.
       if (e.bloecke) { map.removeLayer(e.bloecke); e.bloecke = null; }
-      if (window.S26Bloecke && (!v || (k.key === "insel" && v.bloecke) || !!v?.eventHistory)) {
+      if (window.S26Bloecke && (!v || (k.key === "insel" && v.bloecke) || !!v?.eventHistory || !!v?.zeit)) {
         // Hoehlenstufe statt Oberflaeche (karte/hoehlen.js), nur in der Oberwelt und nie bei alten Staenden.
         const hoehle = !v && window.S26Hoehle && /(^|_)overworld$/.test(dimension) ? "_" + window.S26Hoehle : "";
-        e.bloecke = window.S26Bloecke.ebene(meta, dimension + hoehle, { maxZoom, stand: v ? (v.eventHistory || v.bloecke) : null }) || null;
+        e.bloecke = window.S26Bloecke.ebene(meta, dimension + hoehle, { maxZoom, stand: v ? (v.eventHistory || v.zeit || v.bloecke) : null }) || null;
         e.bloecke?.addTo(map);
       }
 

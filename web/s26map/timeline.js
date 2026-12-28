@@ -12,6 +12,8 @@
 //   onSelect: (e) => {},                       // Version wechseln
 //   label: (text, size) => html,               // optional: eigene Schrift (map.html: Pixelschrift)
 //   keysActive: () => bool,                    // optional: Pfeiltasten gerade erlaubt?
+//   gruppe: (e) => "2026-12-29" | null,        // optional: Eintraege eines Tages teilen sich einen Strich, ihre Uhrzeiten
+//                                              //   stehen als Knoepfe ueber der Linie (Pfeile gehen weiter Eintrag fuer Eintrag)
 //   className: "..."                           // optional: zusaetzliche Klasse zum Gestalten
 // })  ->  { el, show(), hide(), toggle(), refresh(), step(dir), get visible() }
 (function () {
@@ -39,6 +41,13 @@
       box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       user-select: none; -webkit-user-select: none; pointer-events: none; }
     .s26-tl[hidden] { display: none; }
+    .s26-tl .tl-stunden { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; pointer-events: none; }
+    .s26-tl .tl-stunden:empty { display: none; }
+    .s26-tl .tl-stunden > * { pointer-events: auto; padding: 4px 8px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 0; background: rgba(17, 20, 27, 0.88); color: #fff; font: inherit; }
+    .s26-tl .tl-stunden button { cursor: pointer; }
+    .s26-tl .tl-stunden button:disabled { opacity: 0.3; cursor: default; }
+    .s26-tl .tl-stunden button:hover { background: rgba(60, 68, 84, 0.95); }
+    .s26-tl .tl-stunden button.sel { background: #ffe27a; color: #11141b; }
     .s26-tl > * { pointer-events: auto; }
     .s26-tl .tl-track { position: relative; flex: 1; min-width: 0; height: 84px; pointer-events: none; }
     .s26-tl .tl-lbl { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 3px; white-space: nowrap; }
@@ -93,7 +102,8 @@
     el.hidden = true;
     el.innerHTML = `<button type="button" class="tl-nav tl-prev" title="Ältere Version (Pfeil links)" aria-label="Ältere Version">${arrow(true)}</button>
       <div class="tl-track"><div class="tl-lbl tl-cur"></div><div class="tl-lbl tl-end tl-start"></div><div class="tl-lbl tl-end tl-stop"></div><div class="tl-bar"><div class="tl-line"></div></div></div>
-      <button type="button" class="tl-nav tl-next" title="Neuere Version (Pfeil rechts)" aria-label="Neuere Version">${arrow(false)}</button>`;
+      <button type="button" class="tl-nav tl-next" title="Neuere Version (Pfeil rechts)" aria-label="Neuere Version">${arrow(false)}</button>
+      <div class="tl-stunden"></div>`;
     (o.parent || document.body).appendChild(el);
     const track = el.querySelector(".tl-track"), bar = el.querySelector(".tl-bar");
     const curEl = el.querySelector(".tl-cur"), startEl = el.querySelector(".tl-start"), stopEl = el.querySelector(".tl-stop");
@@ -114,6 +124,40 @@
       lbl.style.left = Math.round(Math.max(lo, Math.min(hi, f * W - w / 2))) + "px";
     }
     let lastSel = -1;
+    const stunden = el.querySelector(".tl-stunden");
+    const gruppe = (x) => (o.gruppe && !x.e.current ? o.gruppe(x.e) : null);
+    // Die Uhrzeiten des gewaehlten Tags, bei "live" die des letzten Tags.
+    function stundenZeigen(l, si) {
+      const gewaehlt = l[si] && gruppe(l[si]);
+      const tag = gewaehlt || [...l].reverse().map(gruppe).find(Boolean);
+      stunden.textContent = "";
+      if (!tag || (l[si] && !l[si].e.current && !gewaehlt)) return;
+      // Tag davor und danach: auf der Linie liegen die Tage zu eng zum Treffen.
+      const tage = [...new Set(l.map(gruppe).filter(Boolean))], nr = tage.indexOf(tag);
+      const tagKnopf = (text, ziel) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.disabled = !ziel;
+        b.setAttribute("aria-label", text === "‹" ? "Tag davor" : "Tag danach");
+        b.addEventListener("click", (ev) => { ev.stopPropagation(); o.onSelect([...l].reverse().find((x) => gruppe(x) === ziel).e); });
+        stunden.appendChild(b);
+      };
+      tagKnopf("‹", tage[nr - 1]);
+      const titel = document.createElement("span");
+      titel.textContent = short(tag);
+      stunden.appendChild(titel);
+      tagKnopf("›", tage[nr + 1]);
+      l.forEach((x, i) => {
+        if (gruppe(x) !== tag) return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = i === si ? "sel" : "";
+        b.textContent = x.d.slice(11, 16);
+        b.addEventListener("click", (ev) => { ev.stopPropagation(); if (i !== selIndex(list())) o.onSelect(x.e); });
+        stunden.appendChild(b);
+      });
+    }
     function layout() {
       if (el.hidden) return;
       const l = list(), [t0, t1] = range(l), cur = l[lastSel];
@@ -134,6 +178,9 @@
       lastSel = si;
       bar.querySelectorAll(".tl-tick").forEach((b) => b.remove());
       l.forEach((x, i) => {
+        const g = gruppe(x), sel = l[si] && g && gruppe(l[si]) === g;
+        // Je Tag ein Strich: der gewaehlte Stand, sonst der letzte des Tages.
+        if (g && (sel ? i !== si : l[i + 1] && gruppe(l[i + 1]) === g)) return;
         const b = document.createElement("button");
         b.type = "button";
         b.className = "tl-tick" + (i === si ? " sel" : "") + (x.e.current ? " live" : "");
@@ -152,6 +199,7 @@
       stopEl.style.display = cur && cur.e.current ? "" : "none";
       el.querySelector(".tl-prev").disabled = si <= 0;
       el.querySelector(".tl-next").disabled = si < 0 || si >= l.length - 1;
+      stundenZeigen(l, si);
       layout();
     }
     addEventListener("resize", layout);

@@ -755,10 +755,17 @@ export class Karte extends DurableObject {
     if (request.method === "GET" && url.pathname === `/${karte}/geschichte`) {
       const liste = this.sql.exec("SELECT stempel, datum, dims FROM karten_historie ORDER BY stempel").toArray()
         .map((z) => ({ stempel: z.stempel, datum: z.datum, dims: JSON.parse(z.dims) }));
-      return antwort({ versionen: liste });
+      const zeit = this.einbau.zeit;
+      if (zeit) await this.einbau.wecker();     // der erste Grundstand braucht nur einen Anstoss
+      return antwort({ versionen: liste, ...(zeit ? { stunden: zeit.liste(), speicher: zeit.speicher() } : {}) });
     }
     const stand = new RegExp(`^/${karte}/geschichte/([0-9TZ-]+)/index\\.json$`).exec(url.pathname);
     if (request.method === "GET" && stand) {
+      if (this.einbau.zeit) {
+        const z = this.einbau.zeit.stand(stand[1]);
+        // Kurz gemerkt: Was die Verwaltung loescht, soll bald weg sein.
+        return z ? new Response(JSON.stringify(z), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60", "Access-Control-Allow-Origin": "*" } }) : antwort({ fehler: "nicht gefunden" }, 404);
+      }
       const objekt = this.env.KACHELN && await this.env.KACHELN.get(`gemeinschaft/${karte}/geschichte/${stand[1]}/index.json`);
       return objekt ? new Response(objekt.body, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" } }) : antwort({ fehler: "nicht gefunden" }, 404);
     }

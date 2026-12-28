@@ -19,6 +19,7 @@ import { filtern } from "./verwaltung.js";
 import { istHoehle, ohneHoehle, trifft, imBereich } from "./hoehlen.js";
 import { GRENZEN as ALTER } from "./alter.js";
 import { auspacken, hex, packen, verbinden } from "./bytes.js";
+import { Zeitstrahl, ZEIT } from "./zeitstrahl.js";
 const ALTER_MS = ALTER.buendelMs;
 
 export const R2_GRENZEN = {
@@ -65,7 +66,7 @@ export const zweiteSchicht = (sql) => ({ exec: (befehl, ...werte) => sql.exec(be
 
 // Oeffentliche Kacheln kommen beim zweiten Mal aus dem Zwischenspeicher von Cloudflare, nah beim Besucher und ohne Lesezugriff auf R2.
 // Nur eine Stunde lang: Was die Verwaltung loescht, soll auch dort bald weg sein. Karten nur fuer Angemeldete kommen nie hierher.
-const KACHELWEG = /^\/[a-z0-9]{1,24}\/(geschichte\/[0-9TZ-]+\/)?kachel\//;
+const KACHELWEG = /^\/[a-z0-9]{1,24}\/((geschichte\/[0-9TZ-]+\/)?kachel|zeit)\//;
 export async function ausZwischenspeicher(request, url, ctx, holen) {
   const lager = globalThis.caches?.default;
   if (!lager || !ctx || request.method !== "GET" || !KACHELWEG.test(url.pathname)) return holen();
@@ -89,6 +90,13 @@ export async function kachelAntwort(request, url, env, karten) {
   const h = /^\/([a-z0-9]{1,24})\/geschichte\/([0-9TZ-]+)\/kachel\/([a-z_]{1,32})\/(-?\d{1,7}_-?\d{1,7})$/.exec(url.pathname);
   if (h && request.method === "GET") {
     const objekt = env.KACHELN && Object.hasOwn(karten, h[1]) ? await env.KACHELN.get(`gemeinschaft/${h[1]}/geschichte/${h[2]}/kachel/${h[3]}/${h[4]}`) : null;
+    if (!objekt) return new Response("Nicht gefunden", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+    return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*" } });
+  }
+  // Zeitstrahl (zeitstrahl.js): GET /<karte>/zeit/<e>/(s|w)/<dim>/<x>_<z>/<Stunde oder Stand>
+  const z = /^\/([a-z0-9]{1,24})\/zeit\/(\d{1,10})\/([sw])\/([a-z_]{1,32})\/(-?\d{1,7}_-?\d{1,7})\/([0-9TZ-]{1,32})$/.exec(url.pathname);
+  if (z && request.method === "GET") {
+    const objekt = env.KACHELN && Object.hasOwn(karten, z[1]) ? await env.KACHELN.get(`gemeinschaft/${z[1]}/zeit/${z[2]}/${z[3]}/${z[4]}/${z[5]}/${z[6]}`) : null;
     if (!objekt) return new Response("Nicht gefunden", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
     return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*" } });
   }
@@ -146,7 +154,7 @@ async function zeileLesen(daten, kacheln, texturen, paket) {
 }
 
 // Spalten (Stelle -> {uuid, zeit, w, grund}) zu Gliedern, eines je Spieler.
-async function gliederBauen(spalten, texturen) {
+export async function gliederBauen(spalten, texturen) {
   const je = new Map();
   for (const [stelle, s] of spalten) {
     let g = je.get(s.uuid);
@@ -184,7 +192,7 @@ async function gliederBauen(spalten, texturen) {
 
 // Eine Kachel wieder in Spalten zerlegen (zum Zusammenfassen). wer: je Glied [UUID, Zeit]. Mit passt(UUID, Stelle) bleiben
 // Spalten weg (false) oder verlieren nur die Boeden in diesen Hoehen (Liste [von, bis]), und zwar bevor spaetere Glieder ueber fruehere gelegt werden.
-async function gliederLesen(bytes, wer, texturen, passt = null) {
+export async function gliederLesen(bytes, wer, texturen, passt = null) {
   const spalten = new Map();
   let o = 0;
   for (let nr = 0; o < bytes.length; nr++) {
@@ -310,12 +318,23 @@ export class Einbau {
     return { e: this.k.m.e, r: this.k.verw.v.r, b: this.s.b, k };
   }
 
+  // Stunde fuer Stunde zurueck (zeitstrahl.js), nur wo EINBAU es sagt, nur die oeffentliche Schicht.
+  get zeit() {
+    if (this.opt.ohneHistorie || !this.art?.zeitstrahl) return null;
+    return (this._zeit ??= new Zeitstrahl(this));
+  }
+
   historieIntervall() {
     if (this.karte === "s26" || this.opt.ohneHistorie) return 0; // S26 hat sein eigenes Archiv.
     return this.art?.historie === "stunde" ? 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
   }
 
   historieFaellig() {
+    const z = this.zeit;
+    if (z) {
+      const wann = z.faellig();
+      return wann ? Math.max(wann, z.pauseBis()) : 0;
+    }
     const intervall = this.historieIntervall();
     if (!intervall) return 0;
     const m = this.sql.exec("SELECT geaendert, letzter, warten FROM karten_historie_meta WHERE id = 1").one();
@@ -334,11 +353,13 @@ export class Einbau {
       await this.geschichteSchritt(jetzt);
     } catch (fehler) {
       console.error("Geschichte:", fehler);
+      if (this.zeit) return this.zeit.pause(jetzt + (fehler instanceof Voll ? WIEDER.voll : ZEIT.pauseMs), fehler);
       this.sql.exec("UPDATE karten_historie_meta SET warten = ? WHERE id = 1", jetzt + (fehler instanceof Voll ? WIEDER.voll : HISTORIE.pauseMs));
     }
   }
 
   async geschichteSchritt(jetzt) {
+    if (this.zeit) return this.zeit.schritt(jetzt);
     const karte = this.karte, e = this.k.m.e;
     let lauf = this.sql.exec("SELECT stempel, zeit, e, dims, bytes FROM karten_historie_lauf WHERE id = 1").toArray()[0];
     if (lauf && lauf.e !== e) lauf = null;                     // inzwischen geleert
@@ -421,6 +442,7 @@ export class Einbau {
 
   // Was die Verwaltung aus einer Kachel nimmt, darf auch in der Geschichte nicht mehr stehen: Die Kopien dieser Kachel gehen ganz.
   async geschichteOhne(dim, name) {
+    await this.zeit?.ohne(dim, name);
     if (!this.historieIntervall()) return;
     const weg = [], tun = [];
     for (const [tabelle, spalte] of [["karten_historie", "stempel"], ["karten_historie_lauf", "id"]]) {
@@ -645,6 +667,7 @@ export class Einbau {
     }
     let alt = objekt ? new Uint8Array(await objekt.arrayBuffer()) : new Uint8Array(0);
     let wer = da?.v && objekt ? JSON.parse(da.wer) : [];
+    const bisher = alt, bisherWer = wer;
     let neu = await gliederBauen(spalten, texturen), kompakt = 0;
     const g = this.grenzen, knapp = !!g && this.belegt() > g.bytes * SCHRITT.knapp;
     if (alt.length && (knapp || alt.length + neu.bytes.length > SCHRITT.kompaktBytes || wer.length + neu.wer.length > SCHRITT.kompaktGlieder)) {
@@ -661,6 +684,8 @@ export class Einbau {
     this.zaehlen(inhalt.length);
     await this.r2.put(this.schluessel(e, dim, name, s.bis), inhalt);
     if (this.k.mess) this.k.mess.einbauKacheln++;
+    // Der Zeitstrahl darf den Einbau nie aufhalten.
+    try { await this.zeit?.merken(dim, name, s.bis, spalten, bisher, bisherWer, texturen); } catch (fehler) { console.error("Zeitstrahl", key, fehler); }
     this.sql.exec(`INSERT INTO kacheln VALUES (?1, ?2, 0, 0, '[]', 0, 0, ?3, ?4, ?5, ?6)
       ON CONFLICT DO UPDATE SET neu = ?3, neuBytes = ?4, neuWer = ?5, neuKompakt = ?6`, dim, name, s.bis, inhalt.length, JSON.stringify(wer.concat(neu.wer)), kompakt);
   }
@@ -757,6 +782,7 @@ export class Einbau {
     };
     for (const z of this.sql.exec("SELECT dim, name, wer, neuWer FROM kacheln").toArray()) if (passt(z, z.wer, z.neuWer)) treffer.add(`${z.dim}/${z.name}`);
     for (const z of this.sql.exec("SELECT dim, name, wer FROM alt").toArray()) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
+    for (const z of this.zeit?.eintraege() || []) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
     // Kacheln, die es nur noch in der Geschichte gibt.
     if (g && this.historieIntervall()) {
       for (const z of this.sql.exec("SELECT dims FROM karten_historie UNION ALL SELECT dims FROM karten_historie_lauf").toArray()) {
@@ -839,6 +865,7 @@ export class Einbau {
       for (const z of this.sql.exec("SELECT dim, name, v FROM alt").toArray()) weg.push(this.schluessel(e, z.dim, z.name, z.v));
       if (this.env.KACHELN) for (let i = 0; i < weg.length; i += 1000) await this.r2.delete(weg.slice(i, i + 1000));
       this.staende = null;
+      await this.zeit?.leeren();
       this.sql.exec("DELETE FROM kacheln");
       this.sql.exec("DELETE FROM alt");
       this.sql.exec("UPDATE einbau SET faellig = 0, zu_id = 0, bis = 0, b = 0 WHERE id = 1");

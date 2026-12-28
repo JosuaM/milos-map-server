@@ -149,6 +149,10 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   die Cloudflare deinem ganzen Konto kostenlos gibt. Sind die 100 000 verbraucht, ruht die Karte bis Mitternacht (UTC).
   Teilst du das Konto mit anderem, stell den Wert niedriger.
 
+## Zeitstrahl (freiwillig)
+
+Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann man die Karte Stunde für Stunde zurückblättern. Gespeichert wird je Stunde nur, was sich geändert hat, höchstens 1 GiB (`zeitstrahlBytes`).
+
 ## Datenschutz
 
 - In Häuser und Höhlen sehen auf der Karte nur Mitglieder; nur sie haben den Höhenregler. Alle anderen sehen, was man draußen

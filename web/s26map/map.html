@@ -1296,8 +1296,23 @@
         S26Bloecke.versionen().filter(d => d !== stand).forEach(d => list.push({ date: d, dir, meta: cm, current: false, nah: true, bloecke: d }));
         list.push({ date: stand, dir, meta: cm, current: true });
       } else list.push({ date: cm.date || '9999', dir, meta: cm, current: true });
-      return list.sort((a, b) => (a.date < b.date ? 1 : -1));
+      if (!KARTE_ID && window.S26Bloecke) for (const e of zeitEintraege) list.push({ date: e.date, dir, meta: cm, current: false, nah: true, zeit: 'z:' + e.stempel });
+      return list.sort((a, b) => (!a.current === !b.current ? (a.date < b.date ? 1 : -1) : a.current ? -1 : 1));
     }
+    // Zeitstrahl des Kartenservers: jede Stunde, in der sich etwas geaendert hat (Zeiten hier in Ortszeit).
+    let zeitEintraege = [];
+    const zeitHolen = () => {
+      if (KARTE_ID || !window.S26_GEMEINSCHAFT) return;
+      fetch(window.S26_GEMEINSCHAFT.replace(/^ws/, 'http') + 'geschichte', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+        const zwei = (n) => String(n).padStart(2, '0');
+        zeitEintraege = ((d && d.stunden) || []).map((e) => {
+          const t = new Date(e.datum.replace(' ', 'T') + 'Z');
+          return { stempel: e.stempel, date: `${t.getFullYear()}-${zwei(t.getMonth() + 1)}-${zwei(t.getDate())} ${zwei(t.getHours())}:${zwei(t.getMinutes())}` };
+        });
+        if (ansicht) applyMap(false);
+      }).catch(() => {});
+    };
+    setInterval(() => { if (!document.hidden) zeitHolen(); }, 10 * 60 * 1000);
     // Datum der Blockkarte, wenn es fuer die gezeigte Karte eine gibt (nur die Insel)
     const blockStand = () => (mapKey === 'insel' && window.S26Bloecke?.datum(inNether ? 'nether' : 'overworld')) || null;
     const datumEl = document.querySelector('.update-date');
@@ -1377,6 +1392,7 @@
       if (!e.current) await loadSnapshot(e);
       if (e.bloecke) await S26Bloecke.lade(e.bloecke).catch(() => {});
       if (e.eventHistory) await S26Bloecke.lade(e.eventHistory).catch(() => {});
+      if (e.zeit) await S26Bloecke.lade(e.zeit).catch(() => {});
       if (my !== switching) return;   // inzwischen eine andere Version gewaehlt
       wantedVer = null;
       if (where !== dimKey()) return;   // inzwischen Karte gewechselt
@@ -1390,6 +1406,8 @@
       start: '2026-03-22',
       className: 'mc',
       entries: versionList,
+      // Die Staende des Zeitstrahls: auf der Linie ein Strich je Tag, darueber die Stunden des gewaehlten Tags.
+      gruppe: (e) => (e.zeit ? e.date.slice(0, 10) : null),
       isSelected: (e) => { const t = wantedVer || version; return t && !t.current ? t.date === e.date : e.current; },
       onSelect: selectVersion,
       keysActive: () => lb.hidden,
@@ -1412,7 +1430,8 @@
     // Liste hinter der Uhr: alle Versionen (neueste unten, auf Hoehe des Knopfes), darunter der Knopf "Timeline"
     function buildHistMenu() {
       histMenu.innerHTML = '';
-      versionList().reverse().forEach(e => {
+      // In der Liste vom Zeitstrahl nur der letzte Stand je Tag, die Stunden stehen in der Zeitleiste.
+      versionList().filter((e, i, l) => !e.zeit || !l.slice(0, i).some((x) => x.zeit && x.date.slice(0, 10) === e.date.slice(0, 10))).reverse().forEach(e => {
         const sel = version ? version.date === e.date : e.current;
         const b = document.createElement('button');
         b.type = 'button';
@@ -1548,6 +1567,7 @@
       }
     });
     applyMap(true);
+    zeitHolen();
 
     // Mausbewegungen kommen oft haeufiger als ein Bild pro Frame. Nur die letzte
     // Position anzeigen, damit das Koordinaten-SVG beim Ziehen/Zoomen nicht bremst.
