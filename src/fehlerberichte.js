@@ -1,5 +1,5 @@
 // Fehlerberichte der Mod, nur auf Knopfdruck. Gelesen werden sie mit SCHLUESSEL_FEHLERABHOLUNG (Home), vom Betreiber oder
-// von Owner und Team der Karte. Die Mod bereinigt das Log vor dem Senden; hier wird trotzdem noch einmal gefiltert.
+// vom Besitzer der Karte, nicht vom Team. Die Mod bereinigt das Log vor dem Senden; hier wird trotzdem noch einmal gefiltert.
 const TAGE = 7 * 24 * 60 * 60_000;
 export const BERICHT = {
   anfrage: 256 * 1024,      // Bytes je Meldung

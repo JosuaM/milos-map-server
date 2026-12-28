@@ -1032,7 +1032,8 @@ export class Karte extends DurableObject {
   async darfBerichteLesen(request, hat) {
     if (await bearerStimmt(request, this.env.SCHLUESSEL_FEHLERABHOLUNG) || await bearerStimmt(request, this.env.SCHLUESSEL_BETREIBER)) return true;
     const wer = await this.kanal.ausweisZu(hat);
-    return !!wer && istTeam(this.kanal.akteur(wer));
+    // Nur der Besitzer: Fehlerberichte gehen an den, der die Mod repariert, nicht an das Team.
+    return !!wer && this.kanal.akteur(wer).rolle === "besitzer";
   }
 
   async schluesselStimmt(karte, hat) {

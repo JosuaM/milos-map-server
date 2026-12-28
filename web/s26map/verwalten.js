@@ -923,7 +923,7 @@
       }
     } catch (e) {
       // Auch bei 401 etwas sagen: Fehlerberichte bekommt nur, wer im Team der Karte ist, sonst bliebe „Lade …“ stehen.
-      if (lauf === protokollLauf) liste.replaceChildren(neu("div", "nichts", e.status === 401 || e.status === 403 ? (art === "berichte" ? "Die Fehlerberichte sieht nur das Team der Karte." : "Dazu fehlt dir das Recht.") : "Nicht erreichbar."));
+      if (lauf === protokollLauf) liste.replaceChildren(neu("div", "nichts", e.status === 401 || e.status === 403 ? (art === "berichte" ? "Die Fehlerberichte sieht nur der Besitzer der Karte." : "Dazu fehlt dir das Recht.") : "Nicht erreichbar."));
       return;
     }
     if (lauf !== protokollLauf) return;
