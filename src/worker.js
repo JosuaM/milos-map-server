@@ -71,6 +71,7 @@ import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { Abgleich } from "./abgleich.js";
 import { Alter } from "./alter.js";
 import { Biome } from "./biome.js";
+import { Saeulen } from "./saeulen.js";
 import { BERICHT, Fehlerberichte } from "./fehlerberichte.js";
 import { istTeam, darfVoll } from "./objekte/rechte.js";
 import { Verwaltung, antwort, benutzteTexturen, ohne, KOPFZEILEN } from "./verwaltung.js";
@@ -302,6 +303,13 @@ export default {
       if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
       return env.RAUM.get(env.RAUM.idFromName(biome[1]), { locationHint: "weur" }).fetch(request);
     }
+    // Blocksaeulen (saeulen.js): ohne Ausweis nur die Aussenseiten in den Gebieten; das prueft das Durable Object.
+    const saeulen = /^\/([a-z0-9]{1,24})\/saeulen(?:\/[a-z_]{1,32}\/-?\d{1,6}_-?\d{1,6})?$/.exec(url.pathname);
+    if (saeulen && Object.hasOwn(kmap, saeulen[1])) {
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: PRIVATKOPF });
+      if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
+      return env.RAUM.get(env.RAUM.idFromName(saeulen[1]), { locationHint: "weur" }).fetch(request);
+    }
     // Eigener Stand fuer das Konto der Webseite: nur mit Ausweis, das prueft das Durable Object.
     const ich = /^\/([a-z0-9]{1,24})\/(?:ich|spielerbilder)$/.exec(url.pathname);
     if (ich && Object.hasOwn(kmap, ich[1])) {
@@ -454,6 +462,7 @@ export class Karte extends DurableObject {
     this.einbau = new Einbau(this);
     this.abgleich = new Abgleich(this);
     this.biome = new Biome(this);
+    this.saeulen = new Saeulen(this);
     this.alter = new Alter(this);
     this.puffer = [];               // angenommen und verteilt, aber noch nicht geschrieben
     this.pufferBytes = 0;
@@ -722,6 +731,7 @@ export class Karte extends DurableObject {
     }
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
+    if (was === "saeulen" && request.method === "GET") return this.saeulenLesen(request, url, karte);
     if (was === "galerie" && request.method === "GET") {
       // Eine Karte nur fuer Angemeldete zeigt auch ihre Galerie nicht oeffentlich.
       const ordner = nurAngemeldet(this.env, karte) ? [] : this.kanal.galerie.oeffentlich();
@@ -916,16 +926,25 @@ export class Karte extends DurableObject {
     return new Response(objekt.body, { headers: { ...PRIVATKOPF, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=31536000, immutable" } });
   }
 
-  // Biome lesen: ohne Ausweis nur, was ganz in einem Gebiet liegt, mit dem Ausweis eines Mitglieds alles; Sperrzonen nie.
-  async biomeLesen(request, url, karte) {
-    const token = ausweisAus(request);
-    const wer = token && !(await betreiberStimmt(request, this.env)) ? await this.kanal.ausweisZu(token) : null;
-    const mitglied = wer ? darfVoll(this.kanal.akteur(wer)) : !!token && await betreiberStimmt(request, this.env);
-    const welten = this.verw.welten(karte), zonen = this.kanal.zonen();
-    const gebiete = welten?.flatMap((w) => w.gebiete.map((g) => ({ ...g, dim: zielDim(w, g.dim) })));
-    const offen = (dim, x1, z1, x2, z2, ganz) => !gebiete || gebiete.some((g) => g.dim === dim
+  // Wer liest da? Ohne Ausweis nur, was in einem Gebiet liegt, mit dem Ausweis eines Mitglieds alles.
+  async leserecht(request, karte) {
+    const token = ausweisAus(request), betreiber = !!token && await betreiberStimmt(request, this.env);
+    const wer = token && !betreiber ? await this.kanal.ausweisZu(token) : null;
+    const mitglied = wer ? darfVoll(this.kanal.akteur(wer)) : betreiber;
+    return { mitglied, offen: this.offeneGebiete(karte), kopf: { ...PRIVATKOPF, "Cache-Control": mitglied ? "private, max-age=60" : "public, max-age=60", Vary: "Authorization" } };
+  }
+
+  // offen(dim, x1, z1, x2, z2, ganz): liegt das Rechteck (ganz) in einem oeffentlichen Gebiet?
+  offeneGebiete(karte) {
+    const gebiete = this.verw.welten(karte)?.flatMap((w) => w.gebiete.map((g) => ({ ...g, dim: zielDim(w, g.dim) })));
+    return (dim, x1, z1, x2, z2, ganz) => !gebiete || gebiete.some((g) => g.dim === dim
       && (ganz ? x1 >= g.x1 && x2 <= g.x2 && z1 >= g.z1 && z2 <= g.z2 : x1 <= g.x2 && x2 >= g.x1 && z1 <= g.z2 && z2 >= g.z1));
-    const kopf = { ...PRIVATKOPF, "Content-Type": "application/json", "Cache-Control": mitglied ? "private, max-age=60" : "public, max-age=60", Vary: "Authorization" };
+  }
+
+  // Biome lesen; Sperrzonen nie.
+  async biomeLesen(request, url, karte) {
+    const { mitglied, offen, kopf } = await this.leserecht(request, karte), zonen = this.kanal.zonen();
+    kopf["Content-Type"] = "application/json";
     const teile = url.pathname.split("/");
     if (teile.length === 3) {
       const aus = this.biome.uebersicht((dim, rx, rz) => mitglied || offen(dim, rx * 512, rz * 512, rx * 512 + 511, rz * 512 + 511, false));
@@ -935,6 +954,34 @@ export class Karte extends DurableObject {
     const kachel = this.biome.kachel(teile[3], rx, rz, (dim, x, z) => !gesperrt(zonen, dim, x, z) && !this.verw.verborgen(dim, x, z)
       && (mitglied || offen(dim, x, z, x + 15, z + 15, true)));
     return kachel ? new Response(JSON.stringify(kachel), { headers: kopf }) : antwort({ fehler: "nicht_gefunden" }, 404);
+  }
+
+  // Blocksaeulen lesen (saeulen.js). Innen (Raeume und Hoehlen) nur fuer Mitglieder. Wo nur die Hoehlen gesperrt oder
+  // ausgeblendet sind, bleibt die Aussenseite.
+  async saeulenLesen(request, url, karte) {
+    const { mitglied, offen, kopf } = await this.leserecht(request, karte), teile = url.pathname.split("/");
+    if (teile.length === 3) {
+      const aus = this.saeulen.uebersicht((dim, ...ecken) => mitglied || offen(dim, ...ecken, false), mitglied);
+      return new Response(JSON.stringify(aus), { headers: { ...kopf, "Content-Type": "application/json", "Cache-Control": mitglied ? "private, no-store" : "public, max-age=15" } });
+    }
+    const [rx, rz] = teile[4].split("_").map(Number), verboten = [...this.kanal.zonen(), ...this.verw.v.gebiete];
+    const zu = (art, dim, x, z) => verboten.some((g) => g.dim === dim && x <= g.x2 && x + 15 >= g.x1 && z <= g.z2 && z + 15 >= g.z1 && (art === "i" || g.oberflaeche !== false));
+    const daten = this.saeulen.gegend(teile[3], rx, rz, (art, dim, x, z) => !zu(art, dim, x, z) && (mitglied || (art === "a" && offen(dim, x, z, x + 15, z + 15, true))));
+    return daten ? new Response(daten, { headers: { ...kopf, "Content-Type": "application/octet-stream" } }) : antwort({ fehler: "nicht_gefunden" }, 404);
+  }
+
+  // Neue Staende an alle, die zusehen: innen nur an Mitglieder, sonst nur Gegenden, die ein Gebiet beruehren.
+  saeulenMelden(neu) {
+    if (!neu) return;
+    this.anMitglieder((ws) => json(ws, { saeulen: neu }), true);
+    const offen = this.offeneGebiete(this.einbau.karte), aus = {};
+    for (const [dim, r] of Object.entries(neu)) for (const [ab, [a]] of Object.entries(r)) {
+      const [rx, rz] = ab.split("_").map(Number);
+      if (offen(dim, rx * 128, rz * 128, rx * 128 + 127, rz * 128 + 127, false)) (aus[dim] ??= {})[ab] = [a, 0];
+    }
+    if (!Object.keys(aus).length) return;
+    for (const ws of this.zuseher()) json(ws, { saeulen: aus });
+    this.anMitglieder((ws, a) => { if (!this.vollDarf(a)) json(ws, { saeulen: aus }); });
   }
 
   // Wer sich nicht rechtzeitig ausweist, macht Platz; ohne Ausweis gibt es ueberhaupt nur wenige Plaetze. So kann niemand
@@ -1138,7 +1185,7 @@ export class Karte extends DurableObject {
         const ok = { ok: true, abgleich: true, orte: true, uuid, name, verwalten: this.verw.rolle(uuid) || (this.verw.istStab(uuid) ? "besitzer" : undefined), palette: JSON.parse(this.env.PALETTEN || "{}")[a.karte], mod: JSON.parse(this.env.MODS || "{}")[a.karte] };
         if (!(a.p >= 4)) return json(ws, ok);
         const { extra, ereignisse } = await this.kanal.angemeldetP4(ws, angemeldet);
-        json(ws, { ...ok, abgleichAlter: true, biome: true, ...extra });
+        json(ws, { ...ok, abgleichAlter: true, biome: true, saeulen: true, ...extra });
         this.kanal.verteilen(ereignisse);
         this.taktMelden();
         return;
@@ -1170,6 +1217,22 @@ export class Karte extends DurableObject {
         const erlaubt = abgleichErlaubt(welt, this.kanal.zonen(), a.p >= 4 && this.geschuetzt(welt));
         if (!this.biome.nachricht(a.uuid, m.biome, (d) => (welt ? zielDim(welt, d) : d), erlaubt)) return raus(4000, "ungueltig");
         if (this.biome.neu.size) await this.einbau.wecker();
+        return;
+      }
+      if (m.saeulen) {
+        this.messArt = "abgleich";
+        if (this.verw.gesperrt(a.uuid)) return raus(4002, "Ausweis ungueltig: gesperrt");
+        const welt = this.weltVon(a);
+        if (welt === undefined) return raus(1012, "Gebiete neu");
+        const geschuetzt = a.p >= 4 && this.geschuetzt(welt), zonen = this.kanal.zonen(), ziel = (d) => (welt ? zielDim(welt, d) : d);
+        const erlaubt = abgleichErlaubt(welt, zonen, geschuetzt);
+        // Innen nur, wo es die geschuetzte Schicht gibt, und nie in einer Sperrzone, auch wenn sie nur die Hoehlen meint.
+        const innen = (d, cx, cz) => geschuetzt && !gesperrt(zonen, ziel(d), cx * 16, cz * 16);
+        const verborgen = (art, d, cx, cz) => this.verw.v.gebiete.some((g) => g.dim === ziel(d) && cx * 16 <= g.x2 && cx * 16 + 15 >= g.x1
+          && cz * 16 <= g.z2 && cz * 16 + 15 >= g.z1 && (art === "i" || g.oberflaeche !== false));
+        const heil = await this.saeulen.nachricht(a.uuid, m.saeulen, ziel, (art, d, cx, cz) => erlaubt(d, cx, cz) && (art === "a" || innen(d, cx, cz)) && !verborgen(art, d, cx, cz));
+        if (!heil) return raus(4000, "ungueltig");
+        if (this.saeulen.neu.size) await this.einbau.wecker();
         return;
       }
       if (m.pruefen || m.fertig) {
@@ -1584,21 +1647,26 @@ export class Karte extends DurableObject {
   // Gebuendelt schreiben, beide Schichten in einem Zug.
   schreiben() {
     if (!this.puffer.length && !this.gpuffer.length) {
-      if (this.abgleich.neu.size || this.biome.neu.size || this.alter.faellig()) {
+      if (this.abgleich.neu.size || this.biome.neu.size || this.saeulen.neu.size || this.alter.faellig()) {
+        let neu = null;
         this.mess.sqlSchreiben++;
-        this.ctx.storage.transactionSync(() => { this.abgleich.speichern(); this.biome.speichern(); if (this.alter.faellig()) this.alter.speichern(); });
+        this.ctx.storage.transactionSync(() => { this.abgleich.speichern(); this.biome.speichern(); neu = this.saeulen.speichern(); if (this.alter.faellig()) this.alter.speichern(); });
+        this.saeulenMelden(neu);
       }
       return;
     }
     this.mess.sqlSchreiben++;
+    let neu = null;
     this.ctx.storage.transactionSync(() => {
       if (this.puffer.length) this.teileSchreiben(this.sql, this.m, this.puffer, this.einbau.s.zu_id);
       if (this.gpuffer.length) this.teileSchreiben(this.g.sql, this.gm, this.gpuffer, this.geinbau.s.zu_id);
       this.verw.protokollSpeichern();
       this.abgleich.speichern();
       this.biome.speichern();
+      neu = this.saeulen.speichern();
       if (this.alter.faellig()) this.alter.speichern();
     });
+    this.saeulenMelden(neu);
     this.puffer = [];
     this.gpuffer = [];
     this.pufferBytes = 0;
@@ -1652,6 +1720,7 @@ export class Karte extends DurableObject {
     await this.kanal.leeren();
     this.verw.leeren();
     this.biome.leeren();
+    this.saeulen.leeren();
     this.abgleich.vergessen();
     this.alter.leeren();
     this.puffer = [];

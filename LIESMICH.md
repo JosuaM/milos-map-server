@@ -141,9 +141,12 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   auf Dauer wachsen soll, brauchst du R2.
 - Mit dem Speicher R2 (dauerhafte Karte, ältere Stände, Bilder an Aufgaben) verlangt Cloudflare ein Zahlungsmittel.
   Der Server begrenzt sich selbst, prüfe trotzdem ab und zu den Verbrauch im Cloudflare-Dashboard.
+- Die echten Blöcke für die räumliche Karte (Wände, Fenster, Zimmer, Höhlen) liegen im Kartenserver selbst, höchstens 512 MB je
+  Karte. Ist das voll, geht zuerst, was am längsten niemand gemeldet hat, Zimmer und Höhlen vor der Oberfläche.
 
 ## Datenschutz
 
+- In Häuser und Höhlen sehen auf der Karte nur Mitglieder. Alle anderen sehen die Oberfläche.
 - Hochgeladene Bilder wandelt der Server in WebP um (Cloudflare Images, gratis bis 5.000 Umwandlungen im Monat; darüber
   bleibt das Original).
 - Die Karte in deinen Gebieten und die Standorte darin kann **jeder sehen, der die Adresse kennt**, außer du hast „Nur

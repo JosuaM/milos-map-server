@@ -459,7 +459,7 @@ export class Einbau {
   async wecker() {
     const k = this.k;
     if (this.art && !this.s.faellig && (k.puffer.length || this.sql.exec("SELECT 1 FROM teile LIMIT 1").toArray().length)) this.faellig(Date.now() + this.art.ms);
-    let zeit = Math.min(k.puffer.length || k.abgleich.neu.size || k.biome?.neu.size ? Date.now() + k.buendelMs : Infinity, k.verw.weckzeit());
+    let zeit = Math.min(k.puffer.length || k.abgleich.neu.size || k.biome?.neu.size || k.saeulen?.neu.size ? Date.now() + k.buendelMs : Infinity, k.verw.weckzeit());
     // Das Alter je Chunk darf laenger warten (alter.js).
     if (k.alter.neu.size) zeit = Math.min(zeit, Math.max(Date.now() + k.buendelMs, k.alter.seit + ALTER_MS));
     if (this.art && this.s.faellig) zeit = Math.min(zeit, this.s.faellig);

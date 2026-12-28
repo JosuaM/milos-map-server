@@ -851,6 +851,7 @@ export class Verwaltung {
         await reihe(() => {
           if (!this.v.auftraege.some((a) => a.uuid === uuid && a.teile)) {
             this.v.auftraege.push({ uuid, teile: true, offen: [], wartet: 0, fehler: "" });
+            this.k.saeulen?.loeschen({ uuid });
           }
           this.p.verlauf = this.p.verlauf.filter((e) => e[1] !== uuid);
           this.protokollNeu = true;
@@ -870,6 +871,7 @@ export class Verwaltung {
             x1: Math.min(m.x1, m.x2), z1: Math.min(m.z1, m.z2), x2: Math.max(m.x1, m.x2), z2: Math.max(m.z1, m.z2),
             ...(m.oberflaeche === false ? { oberflaeche: false } : {}), ...(m.hoehe ? { hoehe: { von: m.hoehe.von, bis: m.hoehe.bis } } : {}) };
           this.v.gebiete.push(gebiet);
+          this.k.saeulen?.loeschen({ gebiet });
           this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
           this.speichern();
         });

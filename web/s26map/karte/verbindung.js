@@ -242,6 +242,7 @@
       const g = m.kartenbestand.schichten?.geschuetzt;
       if (g) schicht()?.stand(g);
     } else if (m.kartenstand?.schicht === "geschuetzt") schicht()?.stand(m.kartenstand);
+    else if (m.saeulen) schicht()?.saeulen(m.saeulen);
   }
 
   function antwort(art, a) {

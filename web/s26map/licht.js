@@ -239,7 +239,7 @@
   const RAUM_BODEN = 6;                  // so weit wird der Boden unter einer Baumkrone gesucht
   const RAUM_KRONE = 2;                  // Umkreis, dessen niedrigstes Laub die Unterseite der Krone vorgibt
   const RAUM_TIEFSTES = 40;              // mehr Bloecke tief wird eine Wand nicht einzeln belegt
-  const RAUM_HELL_SUED = 0.80, RAUM_HELL_OST = 0.62, RAUM_TIEFER = 0.03, RAUM_SCHATTEN = 0.55;
+  const RAUM_HELL_SUED = 0.80, RAUM_HELL_OST = 0.62, RAUM_SCHATTEN = 0.55;
   const FEST = 0, LAUB = 1, NASS = 2;
   // Das Gelaende ohne Gebaeude und Baeume, weich, an den Blockecken (n + 1 je Achse) eines Stuecks. h: Hoehen der Breite n + 2 * RAUM_RAND.
   function grundhoehe(h, n) {
@@ -279,8 +279,9 @@
   // Vierecke zu je 13 Zahlen: x0, z0, x1, z1 (Kante bzw. Ecken), Hoehe oben und unten (Oberseiten: gleich), Kachel, Hoehe des Grunds an
   // den vier Ecken, Helligkeit, Blockzahl (nur Oberseiten: so viele Bloecke nach Osten). Kachel: -1 = das Bild des Stuecks selbst, sonst
   // kachel(x, z, welche, tiefe) fuer den Block x, z: "seite" (je Block tiefer), "boden" (unter der Krone), "stamm"; null laesst das Viereck weg.
-  function netz(h, art, n, kachel) {
-    const m = RAUM_RAND, w = n + 2 * m, ecken = grundhoehe(h, n), aus = [];
+  // Gilt nur noch, wo keine Blocksaeulen da sind (saeulen.js): ohne(x, z) laesst eine Saeule aus. ecken: der Grund, falls schon gerechnet.
+  function netz(h, art, n, kachel, ohne = null, ecken = grundhoehe(h, n)) {
+    const m = RAUM_RAND, w = n + 2 * m, aus = [];
     const an = (x, z) => (z + m) * w + x + m;
     const ecke = (x, z) => ecken[z * (n + 1) + x];
     // Unter einer Krone: Unterkante des Laubs, der Boden darunter und wo dessen Block liegt. Reicht das Laub bis auf den Boden, ist es ein Busch.
@@ -325,7 +326,7 @@
       for (let o = oben; o > bis;) {
         const tiefe = spitze - o, u = tiefe >= RAUM_TIEFSTES ? bis : Math.max(bis, o - 1);
         const k = kachel((wo % w) - m, Math.floor(wo / w) - m, welche, tiefe);
-        if (k !== null) legen(ax, az, bx, bz, o, u, k, g0, g1, g0, g1, licht * (1 - RAUM_TIEFER * Math.min(10, tiefe)), 0);
+        if (k !== null) legen(ax, az, bx, bz, o, u, k, g0, g1, g0, g1, licht, 0);
         o = u;
       }
     };
@@ -363,11 +364,11 @@
     for (let z = 0; z < n; z++) {
       for (let x = 0; x < n;) {
         const hier = h[an(x, z)], krone = unten[bei(x, z)] === unten[bei(x, z)];
-        if (hier !== hier) { x++; continue; }
+        if (hier !== hier || (ohne && ohne(x, z))) { x++; continue; }
         // Gleich hohe Nachbarn nach Osten teilen sich eine Oberseite, wenn der Grund darunter eben ist.
         let bis = x + 1;
         const eben = (a) => Math.abs(ecke(a, z) - ecke(x, z)) < 0.02 && Math.abs(ecke(a, z + 1) - ecke(x, z + 1)) < 0.02;
-        if (!krone && eben(bis)) while (bis < n && h[an(bis, z)] === hier && unten[bei(bis, z)] !== unten[bei(bis, z)] && eben(bis + 1)) bis++;
+        if (!krone && eben(bis)) while (bis < n && h[an(bis, z)] === hier && unten[bei(bis, z)] !== unten[bei(bis, z)] && !(ohne && ohne(bis, z)) && eben(bis + 1)) bis++;
         for (let a = x; a < bis; a++) {
           const i = an(a, z), q = bei(a, z), sockel = fest[q];
           for (const [dx, dz] of SEITEN) {

@@ -1,8 +1,9 @@
-// Hoehenregler der Hoehlenkarte: nur fuer angemeldete Mitglieder, denn nur sie bekommen die geschuetzte Schicht, in der die
-// Hoehlen liegen (server-karte/src/hoehlen.js). Ein Knopf unten links schaltet ihn ein und aus (gemerkt, anfangs aus). Ganz oben die Oberflaeche, darunter stufenlos jede Hoehe: Gezeigt wird je
-// Stelle der hoechste Hoehlenboden unter der Hoehe (blockkacheln.js). Nur in der Oberwelt.
+// Hoehenregler: schneidet die Karte auf einer Hoehe auf. Alles darueber ist weg, man sieht von oben in Haeuser, Keller und Hoehlen
+// (blockkacheln.js, hoehlendatei). Nur fuer angemeldete Mitglieder, denn nur sie bekommen Raeume und Hoehlen (server-karte/src/hoehlen.js
+// und saeulen.js). Ein Knopf unten links schaltet ihn ein und aus (gemerkt, anfangs aus). Ganz oben die Oberflaeche. Nur in der Oberwelt.
 (function () {
-  const TIEF = -60, HOCH = 99, OBEN = HOCH + 1;   // der oberste Anschlag ist die Oberflaeche
+  const TIEF = -60, HOCH = 160;
+  let oben = HOCH + 1;                            // der oberste Anschlag ist die Oberflaeche; er folgt der hoechsten Stelle im Blick
   const SCHLUESSEL = "s26_hoehle_regler";
   let app = null, kasten = null, knopf = null, regler = null, schild = null, warten = 0;
   let an = false;
@@ -14,12 +15,27 @@
     return l.basis === "overworld" && !l.alt;
   }
 
-  const name = (wert) => (wert === OBEN ? "Oben" : "Y " + wert);
+  const name = (wert) => (wert >= oben ? "Oben" : "Y " + wert);
 
   function zeigen(stufe) {
     if ((window.S26Hoehle || "") === stufe) return;
     window.S26Hoehle = stufe;
-    app.neuZeigen();
+    if (!window.S26Bloecke.schneiden(stufe ? Number(stufe.slice(2)) : null)) app.neuZeigen();
+  }
+  // Solange nichts abgeschnitten ist: oben endet der Regler knapp ueber dem Hoechsten im Blick, so ist jeder Block ein spuerbarer Weg.
+  function messen() {
+    if (kasten.hidden || Number(regler.value) < oben) return;
+    const h = window.S26Bloecke?.hoechste();
+    oben = (h === null || h === undefined ? HOCH : Math.max(70, Math.min(318, Math.ceil(h)))) + 1;
+    regler.max = oben;
+    regler.value = oben;
+  }
+  function setzen(wert) {
+    regler.value = wert;
+    wert = Number(regler.value);
+    schild.textContent = name(wert);
+    // Beim Ziehen hoechstens alle 80 ms, das Letzte immer.
+    if (!warten) warten = setTimeout(() => { warten = 0; const w = Number(regler.value); zeigen(w >= oben ? "" : "h@" + w); }, 80);
   }
 
   function stand() {
@@ -29,7 +45,8 @@
     knopf.classList.toggle("an", an);
     knopf.setAttribute("aria-pressed", String(an));
     kasten.hidden = !darf || !an;
-    if (!darf || !an) { clearTimeout(warten); regler.value = OBEN; schild.textContent = name(OBEN); zeigen(""); }
+    if (!darf || !an) { clearTimeout(warten); warten = 0; regler.value = oben; schild.textContent = name(oben); zeigen(""); }
+    else messen();
   }
 
   function bauen() {
@@ -51,7 +68,7 @@
     knopf.type = "button";
     knopf.id = "hoehle-knopf";
     knopf.hidden = true;
-    knopf.title = "Höhlenkarte: Höhenregler ein- oder ausschalten";
+    knopf.title = "Karte aufschneiden: Höhenregler ein- oder ausschalten";
     knopf.setAttribute("aria-label", knopf.title);
     knopf.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg>';
     knopf.addEventListener("click", () => {
@@ -62,23 +79,20 @@
     kasten = document.createElement("div");
     kasten.id = "hoehle";
     kasten.hidden = true;
-    kasten.title = "Höhlenkarte: Höhe wählen (nur für angemeldete Mitglieder)";
+    kasten.title = "Höhe wählen: Alles darüber ist weg (nur für angemeldete Mitglieder)";
     regler = document.createElement("input");
     regler.type = "range";
     regler.min = TIEF;
-    regler.max = OBEN;
+    regler.max = oben;
     regler.step = 1;
-    regler.value = OBEN;
-    regler.setAttribute("aria-label", "Höhlenkarte: Höhe");
+    regler.value = oben;
+    regler.setAttribute("aria-label", "Karte aufschneiden: Höhe");
     schild = document.createElement("span");
-    schild.textContent = name(OBEN);
-    regler.addEventListener("input", () => {
-      const wert = Number(regler.value);
-      schild.textContent = name(wert);
-      // Beim Ziehen nicht fuer jede Hoehe dazwischen die Karte neu aufbauen.
-      clearTimeout(warten);
-      warten = setTimeout(() => zeigen(wert === OBEN ? "" : "h@" + wert), 150);
-    });
+    schild.textContent = name(oben);
+    regler.addEventListener("input", () => setzen(Number(regler.value)));
+    kasten.addEventListener("pointerenter", messen);
+    // Mausrad ueber dem Regler: Block fuer Block.
+    kasten.addEventListener("wheel", (e) => { e.preventDefault(); setzen(Number(regler.value) + (e.deltaY < 0 ? 1 : -1)); }, { passive: false });
     kasten.append(schild, regler);
     document.head.append(stil);
     document.body.append(kasten, knopf);

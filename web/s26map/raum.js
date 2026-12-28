@@ -12,19 +12,35 @@
     return (t * t * (3 - 2 * t)) / Math.max(KAMERA_MIN, KAMERA_JE * halbeDiagonale);
   };
 
+  // Was unter dem Grund liegt (Keller, Hoehlen, Aufgeschnittenes), rueckt zur Bildmitte, und zwar wie bei einer echten Kamera: Es kann nie
+  // ueber die Mitte hinaus. Am Grund gehen beide Formeln glatt ineinander ueber.
+  const rueckt = (h, kipp) => (h < 0 ? 1 / (1 - h * kipp) : 1 + h * kipp);
+
+  // Je Ecke: ort (x, z, Hoehe ueber dem Grund), bildort (u, v in Bloecken, Kachel), hell (Helligkeit, Hoehe ueber dem Fuss der Wand).
+  // Kachel -1: das flache Bild des Stuecks, -2: der dunkle Hintergrund, vor dem steht, was niemand gesehen hat.
   const ECKEN = `#version 300 es
-    in vec3 ort; in vec2 bildort; in float hell;
-    uniform vec2 ecke, massstab; uniform float kippung; uniform vec2 bildmass;
-    out vec2 uv; out float licht;
+    in vec3 ort, bildort; in vec2 hell;
+    uniform vec2 ecke, massstab; uniform float kippung;
+    out vec2 uv; flat out float kachel; out vec2 licht;
     void main() {
-      vec2 p = (ort.xy + ecke) * (1.0 + ort.z * kippung);
-      gl_Position = vec4(p * massstab, -ort.z / 600.0, 1.0);
-      uv = bildort / bildmass; licht = hell;
+      float t = ort.z * kippung, w = ort.z < 0.0 ? 1.0 - t : 1.0;
+      vec2 p = (ort.xy + ecke) * (ort.z < 0.0 ? 1.0 : 1.0 + t);
+      gl_Position = vec4(p * massstab, (bildort.z < -1.5 ? 0.999 : -ort.z / 600.0) * w, w);
+      uv = bildort.xy; kachel = bildort.z; licht = hell;
     }`;
   const PUNKTE = `#version 300 es
-    precision mediump float;
-    in highp vec2 uv; in float licht; uniform sampler2D bild; out vec4 farbe;
-    void main() { farbe = vec4(texture(bild, uv).rgb * licht, 1.0); }`;
+    precision highp float; precision mediump sampler2DArray;
+    in vec2 uv; flat in float kachel; in vec2 licht;
+    uniform sampler2D bild; uniform sampler2DArray kacheln; uniform float kante; uniform bool klar;
+    out vec4 farbe;
+    void main() {
+      vec2 dx = dFdx(uv), dy = dFdy(uv);
+      if (kachel < -1.5) { farbe = vec4(0.075, 0.085, 0.11, 1.0); return; }
+      vec4 f = kachel < -0.5 ? textureGrad(bild, uv / kante, dx / kante, dy / kante) : textureGrad(kacheln, vec3(uv, kachel), dx, dy);
+      if (!klar) { if (f.a < 0.45) discard; f.a = 1.0; }
+      float fuss = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
+      farbe = vec4(f.rgb * licht.x * fuss * f.a, f.a);
+    }`;
 
   let kann = null;
   function moeglich() {
@@ -48,7 +64,7 @@
     g.attachShader(p, teil(g.FRAGMENT_SHADER, PUNKTE));
     g.linkProgram(p);
     if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.warn("raum.js:", g.getProgramInfoLog(p)); return null; }
-    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), bildmass: ort("bildmass") };
+    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), kante: ort("kante"), klar: ort("klar"), bild: ort("bild"), kacheln: ort("kacheln") };
     const an = ["ort", "bildort", "hell"].map((n) => g.getAttribLocation(p, n)), fein = g.getExtension("EXT_texture_filter_anisotropic");
     const reihe = g.createBuffer();
     let reicht = 0;
@@ -63,44 +79,70 @@
     }
     return {
       g,
-      stueck(bild, ecken, zahl) {
-        const textur = g.createTexture(), puffer = g.createBuffer(), feld = g.createVertexArray();
-        g.bindTexture(g.TEXTURE_2D, textur);
+      // kacheln: { daten, k, zahl } mit den Blockbildern uebereinander; durch: so viele Vierecke am Ende sind durchscheinend.
+      stueck({ bild, ecken, zahl, durch, kacheln, kante }) {
+        const puffer = g.createBuffer(), feld = g.createVertexArray(), flach = g.createTexture(), stapel = kacheln.zahl ? g.createTexture() : null;
+        const einstellen = (art, rand) => {
+          g.generateMipmap(art);
+          g.texParameteri(art, g.TEXTURE_MAG_FILTER, g.NEAREST);
+          g.texParameteri(art, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+          g.texParameteri(art, g.TEXTURE_WRAP_S, rand);
+          g.texParameteri(art, g.TEXTURE_WRAP_T, rand);
+          if (fein) g.texParameteri(art, fein.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+        };
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D, flach);
         g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, bild);
-        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAX_LEVEL, 2);   // gröber mischten sich Nachbarkacheln
-        g.generateMipmap(g.TEXTURE_2D);
-        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.NEAREST);
-        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
-        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE);
-        g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
-        if (fein) g.texParameteri(g.TEXTURE_2D, fein.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+        einstellen(g.TEXTURE_2D, g.CLAMP_TO_EDGE);
+        if (stapel) {   // jedes Blockbild fuer sich: Es wiederholt sich ohne Naht, und keins mischt sich verkleinert ins naechste
+          g.activeTexture(g.TEXTURE1);
+          g.bindTexture(g.TEXTURE_2D_ARRAY, stapel);
+          g.texImage3D(g.TEXTURE_2D_ARRAY, 0, g.RGBA, kacheln.k, kacheln.k, kacheln.zahl, 0, g.RGBA, g.UNSIGNED_BYTE, kacheln.daten);
+          einstellen(g.TEXTURE_2D_ARRAY, g.REPEAT);
+        }
         g.bindVertexArray(feld);
         g.bindBuffer(g.ARRAY_BUFFER, puffer);
         g.bufferData(g.ARRAY_BUFFER, ecken, g.STATIC_DRAW);
-        [[3, 0], [2, 3], [1, 5]].forEach(([n, ab], i) => { g.enableVertexAttribArray(an[i]); g.vertexAttribPointer(an[i], n, g.FLOAT, false, zahlen * 4, ab * 4); });
+        [[3, 0], [3, 3], [2, 6]].forEach(([n, ab], i) => { g.enableVertexAttribArray(an[i]); g.vertexAttribPointer(an[i], n, g.FLOAT, false, zahlen * 4, ab * 4); });
         reihenfolge(zahl);
         g.bindVertexArray(null);
-        return { textur, puffer, feld, zahl, breite: bild.width, hoehe: bild.height };
+        return { flach, stapel, puffer, feld, fest: zahl - durch, durch, kante };
       },
-      weg(s) { g.deleteTexture(s.textur); g.deleteBuffer(s.puffer); g.deleteVertexArray(s.feld); },
+      weg(s) { g.deleteTexture(s.flach); if (s.stapel) g.deleteTexture(s.stapel); g.deleteBuffer(s.puffer); g.deleteVertexArray(s.feld); },
       // stuecke: [Stueck, x, z] mit der Lage der Nordwestecke zur Bildmitte in Bloecken; punkte: Bildschirmpunkte je Block.
       malen(stuecke, punkte, breite, hoehe) {
         g.viewport(0, 0, leinwand.width, leinwand.height);
         g.clearColor(0, 0, 0, 0);
+        g.depthMask(true);
         g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
         g.enable(g.DEPTH_TEST);
         g.depthFunc(g.LEQUAL);
+        g.enable(g.CULL_FACE);
+        g.frontFace(g.CW);
         g.useProgram(p);
+        g.uniform1i(wo.bild, 0);
+        g.uniform1i(wo.kacheln, 1);
         g.uniform2f(wo.massstab, (2 * punkte) / breite, (-2 * punkte) / hoehe);
         g.uniform1f(wo.kippung, kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte));
-        for (const [s, x, z] of stuecke) {
-          g.bindVertexArray(s.feld);
-          g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, reihe);
-          g.bindTexture(g.TEXTURE_2D, s.textur);
-          g.uniform2f(wo.ecke, x, z);
-          g.uniform2f(wo.bildmass, s.breite, s.hoehe);
-          g.drawElements(g.TRIANGLES, s.zahl * 6, g.UNSIGNED_INT, 0);
+        // Erst alles Feste, dann Glas und Wasser darueber.
+        for (const klar of [false, true]) {
+          g.uniform1i(wo.klar, klar);
+          if (klar) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); } else g.disable(g.BLEND);
+          for (const [s, x, z] of stuecke) {
+            const zahl = klar ? s.durch : s.fest;
+            if (!zahl) continue;
+            g.bindVertexArray(s.feld);
+            g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, reihe);
+            g.activeTexture(g.TEXTURE1);
+            g.bindTexture(g.TEXTURE_2D_ARRAY, s.stapel);
+            g.activeTexture(g.TEXTURE0);
+            g.bindTexture(g.TEXTURE_2D, s.flach);
+            g.uniform2f(wo.ecke, x, z);
+            g.uniform1f(wo.kante, s.kante);
+            g.drawElements(g.TRIANGLES, zahl * 6, g.UNSIGNED_INT, klar ? s.fest * 24 : 0);
+          }
         }
+        g.depthMask(true);
         g.bindVertexArray(null);
       }
     };
@@ -109,7 +151,7 @@
   // Die Ebene haelt sich an Leaflets Kachelverwaltung: Eine Kachel ist ein Stueck, ihr Element bleibt leer und unsichtbar.
   // grund: die flache Blockkarte darunter. h: was blockkacheln.js dafuer hergibt.
   function ebene(grund, h) {
-    const { dim, stand, einheit, meta } = grund, ab = h.ab, n = 256 / (2 ** ab * einheit);
+    const { stand, einheit, meta } = grund, ab = h.ab, n = 256 / (2 ** ab * einheit);
     const dichte = () => Math.min(window.devicePixelRatio || 1, h.klein ? 1.5 : 2);
     const feinheit = (zoom) => (2 ** zoom * einheit * dichte() >= (h.klein ? 48 : 24) ? 32 : 16);
     const Ebene = L.GridLayer.extend({
@@ -125,6 +167,11 @@
           this._noPrune = !!ohneRaeumen;
         }
         this._setZoomTransforms(mitte, zoom);
+      },
+      // Aufgeschnitten rueckt Tiefes vom Rand herein: ein Stueck mehr ringsum.
+      _getTiledPixelBounds(mitte) {
+        const b = L.GridLayer.prototype._getTiledPixelBounds.call(this, mitte), rand = h.aufgeschnitten(this.dim) ? 256 : 0;
+        return L.bounds(b.min.subtract([rand, rand]), b.max.add([rand, rand]));
       },
       onAdd(map) {
         this._leinwand = document.createElement("canvas");
@@ -156,13 +203,14 @@
         const feld = document.createElement("div");
         feld.style.display = "none";
         const bx0 = Math.round((wo.x * 256 / 2 ** ab + meta.x0) / einheit), bz0 = Math.round((wo.y * 256 / 2 ** ab + meta.height + meta.z0) / einheit);
-        feld.malauftrag = { raum: true, dim, stand, anzahl: n, bx0, bz0, k: feinheit(this._map.getZoom()), z: wo.z, fern: false };
+        feld.malauftrag = { raum: true, dim: this.dim, stand, anzahl: n, bx0, bz0, k: feinheit(this._map.getZoom()), z: wo.z, fern: false };
         feld.helfer = h.helferFuer(bx0, bz0);
         feld.fertig = fertig;
-        feld.raum = ({ bild, ecken, zahl, ueberGrund }) => {
+        feld.raum = (da) => {
           this._stueckWeg(feld);
-          feld.ueberGrund = ueberGrund;
-          if (zahl && this._zeichner) feld.stueck = this._zeichner.stueck(bild, ecken, zahl);
+          feld.ueberGrund = da.ueberGrund;
+          feld.hoechste = da.hoechste;
+          if (da.zahl && this._zeichner) feld.stueck = this._zeichner.stueck({ ...da, kante: n });
           this._baldMalen();
         };
         h.auftragen(feld, false);
@@ -192,12 +240,13 @@
         const mitte = map.containerPointToLatLng([breite / 2, hoehe / 2]), weitX = latlng.lng - mitte.lng, weitY = latlng.lat - mitte.lat;
         const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
         const weit = Math.hypot(weitX, weitY) / einheit, schritt = 0.2 / Math.max(weit, 0.2), felder = new Map();
+        const ende = h.aufgeschnitten(this.dim) ? rueckt(200, kipp) : 1.05;   // Tiefes liegt weiter aussen, als es zu sehen ist
         const ox = Math.round(meta.x0 / einheit), oz = Math.round((meta.height + meta.z0) / einheit), ecke = (v, o) => Math.floor((v - o) / n) * n + o;
         for (const name in this._tiles) { const f = this._tiles[name].el; if (f.ueberGrund) felder.set(`${f.malauftrag.bx0}_${f.malauftrag.bz0}`, f.ueberGrund); }
-        for (let t = 1 / (1 + 200 * kipp); t < 1; t += schritt) {
+        for (let t = 1 / (1 + 200 * kipp); t < ende; t += schritt) {
           const x = Math.floor(mx + (weitX * t) / einheit), z = Math.floor(mz - (weitY * t) / einheit), x0 = ecke(x, ox), z0 = ecke(z, oz);
           const f = felder.get(`${x0}_${z0}`);
-          if (f && t * (1 + f[(z - z0) * n + x - x0] * kipp) >= 1) return L.latLng(mitte.lat + weitY * t, mitte.lng + weitX * t);
+          if (f && t * rueckt(f[(z - z0) * n + x - x0], kipp) >= 1) return L.latLng(mitte.lat + weitY * t, mitte.lng + weitX * t);
         }
         return latlng;
       },
@@ -222,10 +271,10 @@
     });
     const e = new Ebene({ tileSize: 256, minZoom: ab - 0.25, maxZoom: grund.options.maxZoom, minNativeZoom: ab, maxNativeZoom: ab, noWrap: true, keepBuffer: 1,
       bounds: grund.options.bounds, updateWhenZooming: false, updateInterval: 100, zIndex: 101, className: "raum-kacheln" });
-    Object.assign(e, { raum: true, dim, stand, einheit, meta });
+    Object.assign(e, { raum: true, dim: grund.dim, stand, einheit, meta });
     e.on("tileunload", (weg) => { e._stueckWeg(weg.tile); h.kachelWeg(weg); });
     return e;
   }
 
-  window.S26Raum = { moeglich, ebene, kippung };
+  window.S26Raum = { moeglich, ebene, kippung, rueckt };
 })();

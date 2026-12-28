@@ -37,14 +37,14 @@
   const schmal = () => window.matchMedia("(max-width: 700px)").matches;
 
   // ---------- Welten ----------
-  let welten, weltenVon = "";   // undefined: noch nicht bekannt, null: diese Karte nimmt jede Welt
+  let welten, weltenVon = "", weltenAb = 0;   // undefined: noch nicht bekannt, null: diese Karte nimmt jede Welt
   function weltenHolen() {
     const von = String(window.S26_GEMEINSCHAFT || "").replace(/^ws/, "http");
-    if (!von || von === weltenVon) return;
+    if (!von || von === weltenVon || Date.now() < weltenAb) return;
     weltenVon = von;
     (window.S26Zusehen ? window.S26Zusehen.kopf() : Promise.resolve(undefined)).then((kopf) => fetch(von + "weltkarte", kopf)).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
       .then((d) => { welten = d.welten ?? null; pruefen(); })
-      .catch(() => { weltenVon = ""; });
+      .catch(() => { weltenVon = ""; weltenAb = Date.now() + 20000; });   // die Karte fragt sehr oft: nach einem Fehler erst einmal warten
   }
   // Die gezeigte Welt. Ohne sicheres Wissen (undefined) zeigt die Seite keine Wegpunkte, sonst stuende Event auf der Insel.
   function weltId() {
