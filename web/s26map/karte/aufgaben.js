@@ -9,7 +9,7 @@
 
   const FILTER = [["offen", "Offen"], ["uebernommen", "Übernommen"], ["erledigt", "Erledigt"]];
   const BEREICH = { karte: "Karte", dorf: "Dorf", schloss: "Schloss", event: "Event" };
-  const KATEGORIE = { "": "Ohne", ressourcen: "Ressourcen farmen", bauen: "Bauen" };
+  const KATEGORIE = { "": "Ohne", ressourcen: "Ressourcen farmen", bauen: "Bauen", erkunden: "Erkunden", farm: "Farm" };
   const BAUART = { "": "Offen", frei: "Frei", vorlage: "Vorlage", schematic: "Schematic" };
   const uebernehmer = (d) => d.uebernommen ?? (d.uebernommenVon ? [d.uebernommenVon] : []);
   const namen = (d) => uebernehmer(d).map((p) => p.name || "?").join(", ");
@@ -106,7 +106,8 @@
       if (welt() === undefined) return;
       for (const o of aufgaben()) {
         if (o.daten.status === "erledigt" || !o.ort || o.dimension !== dim) continue;
-        L.marker(a.latlng(o.ort.x, o.ort.z), { icon: zeichen(o.daten.status === "uebernommen" ? "au-nimmt" : "au-offen", SYMBOL), zIndexOffset: 500, keyboard: false })
+        const eigen = o.daten.icon && S26Style.iconSvg(o.daten.icon, 18);   // eigenes Symbol: der Rahmen zeigt, dass es eine Aufgabe ist
+        L.marker(a.latlng(o.ort.x, o.ort.z), { icon: zeichen((o.daten.status === "uebernommen" ? "au-nimmt" : "au-offen") + (eigen ? " au-symbol" : ""), eigen || SYMBOL), zIndexOffset: 500, keyboard: false })
           .bindTooltip(el("span", "", o.daten.titel), { direction: "top", offset: [0, -14] })
           .on("click", (e) => { L.DomEvent.stopPropagation(e); oeffneAufgabe(o.id); })
           .addTo(gruppe);
@@ -167,7 +168,7 @@
       plaetze: f.plaetze === "" || !(plaetze >= 0 && plaetze <= 20) ? 1 : plaetze });
     if (f.bereich === "event") daten.event = alt?.daten.event || ev?.id || null;
     else if (alt?.daten.event) daten.event = null;
-    if (!ohneOrt && (!alt || x !== alt.ort?.x || z !== alt.ort?.z)) daten.ort = { x, y: null, z };
+    if (!ohneOrt && (!alt || x !== alt.ort?.x || z !== alt.ort?.z)) daten.ort = { x, y: alt?.ort?.y ?? null, z };
     // Teamintern bleibt teamintern; die Sichtbarkeit aendert nur das Team.
     if (team() && f.offen !== (alt?.sichtbarkeit === "oeffentlich")) daten.sichtbarkeit = f.offen ? "oeffentlich" : "geschuetzt";
     if (!alt) {

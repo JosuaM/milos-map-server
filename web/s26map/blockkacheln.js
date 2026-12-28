@@ -420,7 +420,6 @@
   let sl = null;
   const slGegenden = new Map(), slTex = new Map(), slNummern = new Map();
   const SAEULEN_TEX = 60000;             // Nummern fuer Bloecke, die nur in Saeulen stehen und nicht im Block-Atlas
-  const FELS = "minecraft:deepslate", FELSFARBE = 0x5c6270;   // womit Fels gezeigt wird, in den niemand gesehen hat
   function slNummer(art) {
     const i = bloecke ? bloecke.namen.get(art.name) : undefined;
     if (i !== undefined) return BLOCK_AB + i;
@@ -472,14 +471,17 @@
       return chunk;
     };
     return {
-      saeule(x, z) { const c = bei(x, z); return c ? S26Saeulen.zusammen(S26Saeulen.saeule(c[0], x, z), S26Saeulen.saeule(c[1], x, z)) : null; },
+      saeule(x, z) {
+        const c = bei(x, z), s = c ? S26Saeulen.zusammen(S26Saeulen.saeule(c[0], x, z), S26Saeulen.saeule(c[1], x, z)) : null;
+        return s && ausblenden.length ? s.filter((r) => !verborgen(r.art.name)) : s;
+      },
       innen: (x, z) => !!bei(x, z)?.[1], luecke: leer.luecke
     };
   }
 
   // ---------- Aufgeschnitten: eine gedachte Dimension "…overworld_h@Y" ----------
   // Je Spalte das Oberste auf oder unter der Hoehe Y: die Oberflaeche, wo sie tiefer liegt, sonst was die Blocksaeulen dort kennen (Wand,
-  // Zimmerboden, Hoehle), sonst die Boeden der Hoehlenkarte, sonst Fels. Deren Abschnitte (server-karte/src/hoehlen.js, in der Mod
+  // Zimmerboden, Hoehle), sonst die Boeden der Hoehlenkarte, sonst nichts (wie Unerforschtes). Deren Abschnitte (server-karte/src/hoehlen.js, in der Mod
   // share/core/Caves.java) tragen je Spalte bis zu drei Boeden, den hoechsten zuerst.
   const HOEHLE = /(^|_)overworld_h@(-?\d+)$/;
   const ABSCHNITTE = [["d", 60], ["a", 20], ["b", -20], ["c", -64]];   // Name und unterste Hoehe, der oberste zuerst
@@ -505,7 +507,7 @@
       const [oberst, saeulen, ...teile] = await Promise.all([datei(oben, tx, tz, null), gegenden.length ? saeulenHolen(oben, tx * KANTE, tz * KANTE, KANTE) : null, ...dims.map((d) => datei(d, tx, tz, null))]);
       const E = KANTE * KANTE, neu = { id: new Uint16Array(3 * E), h: new Int16Array(3 * E), c: new Uint32Array(3 * E) };
       if (saeulen?.luecke || [oberst, ...teile].some((t) => t && t.fehlt)) { dateien.delete(schluessel); neu.fehlt = true; }
-      const fels = slNummer({ name: FELS, flags: 1, farbe: 0x3a3d45 }), ungesehen = new Uint8Array(E);
+      const ungesehen = new Uint8Array(E);   // Fels, in den niemand gesehen hat: bleibt leer
       for (let i = 0; i < E; i++) {
         let durchsichtig = 0;
         const legen = (nummer, h, c, deckt) => {
@@ -540,10 +542,10 @@
               legen(slNummer(r.art), r.oben, r.ton < 0 ? 0xffffff : r.ton, deckt);
               if (deckt) { fertig = true; break; }
             }
-          } else if (saeulen.innen(x, z)) { legen(fels, y, FELSFARBE, true); fertig = true; ungesehen[i] = 1; }
+          } else if (saeulen.innen(x, z)) { fertig = true; ungesehen[i] = 1; }
         }
         if (!fertig) { durchsichtig = 0; for (let e = 0; e < 3; e++) neu.id[e * E + i] = 0; for (const t of teile) if (t && aus(t, false)) { fertig = true; break; } }
-        if (!fertig && oberst) { durchsichtig = 0; for (let e = 0; e < 2; e++) neu.id[e * E + i] = 0; legen(fels, y, FELSFARBE, true); ungesehen[i] = 1; }
+        if (!fertig && oberst) { for (let e = 0; e < 3; e++) neu.id[e * E + i] = 0; ungesehen[i] = 1; }
       }
       // Den Eckstein eines Zimmers sieht von innen niemand: Er ist, was die Waende daneben sind.
       const wandDa = (j) => !ungesehen[j] && neu.id[2 * E + j] && neu.h[2 * E + j] === y;
@@ -560,7 +562,28 @@
     });
   }
 
+  // ---------- Vom Kartenbesitzer ausgeblendete Blockgruppen (verwalten.html): nur das Bild, die Daten bleiben ----------
+  const GRUPPEN = {
+    chests: /(chest|barrel|shulker_box)$/, signs: /_sign$/, banners: /_banner$/, heads: /(?<!piston)(_head|_skull)$/,
+    switches: /(_button|_pressure_plate|:lever|tripwire|tripwire_hook)$/,
+  };
+  let ausblenden = [];
+  const verborgen = (name) => { const kurz = name && name.split("/")[0]; return !!kurz && ausblenden.some((r) => r.test(kurz)); };
+  const gruppenSetzen = (liste) => { ausblenden = (liste || []).map((g) => GRUPPEN[g]).filter(Boolean); };
+
   function datei(dim, tx, tz, stand, fein = true) {
+    const roh = dateiMitAllem(dim, tx, tz, stand, fein);
+    if (!ausblenden.length) return roh;
+    return roh.then(async (t) => {
+      if (!t) return t;
+      await bloeckeHolen();
+      const neu = { ...t, id: t.id.slice() };
+      for (let i = 0; i < neu.id.length; i++) if (neu.id[i] && verborgen(blockname(neu.id[i]))) neu.id[i] = 0;
+      return neu;
+    });
+  }
+
+  function dateiMitAllem(dim, tx, tz, stand, fein) {
     const unterErde = !stand && hoehle(dim);
     if (unterErde) return hoehlendatei(unterErde, dim, tx, tz, fein);
     const v = verzeichnis(dim, stand).t[`${tx}_${tz}`];
@@ -697,7 +720,9 @@
       if (farbe !== 0xffffff) {
         const r = (farbe >> 16) & 255, gr = (farbe >> 8) & 255, b = farbe & 255;
         for (let i = 0; i < daten.length; i += 4) {
-          const a = daten[i + 3] / 255;
+          // Nur malnehmen, auch bei Halbdurchsichtigem: sonst waere Wasser heller als in der Mod (ImageRenderer.java). Bis 2 Bildpunkte
+          // je Block bleibt der alte Ton, denn dort liegen die Stuecke neben den fertigen Uebersichtsbildern.
+          const a = kante > 2 ? 1 : daten[i + 3] / 255;
           daten[i] = (1 - a) * r + a * daten[i] * r / 255;
           daten[i + 1] = (1 - a) * gr + a * daten[i + 1] * gr / 255;
           daten[i + 2] = (1 - a) * b + a * daten[i + 2] * b / 255;
@@ -975,8 +1000,11 @@
     return NaN;
   }
 
+  // Staerke der Schlagschatten, wenn die Bloecke einzeln gezeichnet werden: wie voreingestellt in der Mod (Settings.java). Die fertigen
+  // Uebersichtsbilder weiter draussen haben ihre eigene (shadow im Verzeichnis der Grundkarte).
+  const SCHATTEN_NAH = 40;
   // Zurueck: false, wenn das Bild nicht mehr gebraucht wird; "luecke", wenn etwas nicht zu laden war.
-  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null, weglassen = null) {
+  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null, weglassen = null, sonne = 0) {
     const da = await blockdaten(dim, bx0, bz0, anzahl, s, stand, pause, mess);
     if (!da || da === "luecke") return da === null ? true : da;
     const { teil, luecke } = da, d = info(), stelle = platzIn;
@@ -1000,7 +1028,7 @@
     // Gezeichnet wird in ein Feld aus ganzen Bloecken mit k Bildpunkten je Block (bzw. je Schritt), am Ende auf die Leinwand.
     const k = Math.max(1, Math.round(s * schritt)), breite = nx * k, zielbild = new ImageData(breite, nz * k), ziel = zielbild.data;
     const ziel32 = new Uint32Array(ziel.buffer, ziel.byteOffset, ziel.length / 4);
-    const licht = S26Licht.beleuchtung(hoehen, hw, d.shadow, d.shadowLength, schritt, k), kante = k > 1 ? Math.max(1 / k, 0.09) : 0;
+    const licht = S26Licht.beleuchtung(hoehen, hw, k > 2 ? SCHATTEN_NAH : d.shadow, d.shadowLength, schritt, k, sonne), kante = k > 1 ? Math.max(1 / k, 0.09) : 0;
     const anteile = [1, 1, 1];
     const nah = k > 2;   // bis 2 Bildpunkte sehen die fertigen Uebersichtsbilder daneben genauso aus
     const lochen = new Map(), fuellen = new Map();
@@ -1217,7 +1245,7 @@
       x = bis;
     }
     if (!(await pause())) return false;
-    const c = leinwand(n * k), flach = await ausBloecken(c.getContext("2d"), dim, bx0, bz0, n, k, stand, pause, null, weglassen);
+    const c = leinwand(n * k), flach = await ausBloecken(c.getContext("2d"), dim, bx0, bz0, n, k, stand, pause, null, weglassen, a.sonne);
     if (flach === false) return false;
     const zahl = Math.min(kacheln.length, KACHELN_HOECHSTENS), daten = new Uint8Array(Math.max(1, zahl) * k * k * 4);
     for (let i = 0; i < zahl; i++) kachelbild(daten.subarray(i * k * k * 4), k, ...kacheln[i]);
@@ -1230,10 +1258,17 @@
     for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) ueberGrund[z * n + x] = (sicht(x, z) || 0) - grund[z * (n + 1) + x];
     return { bild: c, ecken, zahl: fest.zahl + durch.zahl, durch: durch.zahl, kacheln: { daten, k, zahl }, ueberGrund, hoechste, luecke: flach === "luecke" || da.luecke() || saeulen.luecke };
   }
-  // Ein Blockbild mit k x k Punkten nach z. seite: 0 oben, 1 Nord und Sued, 2 Ost und West. Loecher bleiben Loecher, ausser im Laub.
+  // Ein Blockbild mit k x k Punkten nach z. seite: 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen oder der Flamme
+  // (seiten.json "Name|k", geschrieben von texturen.mjs; fehlt es, das Bild von oben). Loecher bleiben Loecher, ausser im Laub.
   function kachelbild(z, k, nummer, farbe, seite, ersatz) {
     const tr = (farbe >> 16) & 255, tg = (farbe >> 8) & 255, tb = farbe & 255, name = blockname(nummer), da = bloecke && bloecke.seiten && bloecke.seiten.seiten;
-    const eigen = seite && da && name ? (seite === 2 && da[name + "|o"] !== undefined ? name + "|o" : da[name] !== undefined ? name : null) : null;
+    // Bloecke mit Form zeigen in der Mod auf jeder Flaeche dasselbe Bild (core/Textures.java): Scheiben das Glas, auch oben (ihre deckende
+    // Kantenleiste stapelte sich bei hohen Waenden), Lagerfeuer die Scheite. ersatz >= 0 haben nur Bloecke aus Saeulen.
+    const scheibe = ersatz >= 0 && !!name && name.includes("glass_pane"), scheit = ersatz >= 0 && !!name && name.includes("campfire");
+    const eigen = seite === 3 ? (da && da[name + "|k"] !== undefined ? name + "|k" : null)
+      : scheit && da && da[name] !== undefined ? name
+      : seite && da && name ? (seite === 2 && da[name + "|o"] !== undefined ? name + "|o" : da[name] !== undefined ? name : null) : null;
+    if (seite === 3 && !eigen) return;   // ohne eigenes Bild keine Flaechen, das Bild von oben steht trotzdem da
     if (eigen) {
       const { farben, anteil } = seitentextur(nummer, k, eigen);
       for (let q = 0; q < k * k; q++) {
@@ -1245,7 +1280,7 @@
     }
     let von = nummer;
     // Zaeune, Tueren, Scheiben von der Seite: Von oben sind sie nur ein Strich, darum das Holz oder Glas, aus dem sie sind.
-    if (seite && name && !(flagge(nummer) & 1) && bloecke) {
+    if ((seite || scheibe) && seite !== 3 && name && !(flagge(nummer) & 1) && bloecke) {
       for (const n of name.includes("glass_pane") ? [name.split("/")[0].replace("_pane", "")] : S26Licht.darunter(name, 1)) {
         const i = bloecke.namen.get(n);
         if (i !== undefined) { von = BLOCK_AB + i; break; }
@@ -1254,11 +1289,13 @@
     const { daten } = pixelTextur(von, farbe, k), loch = flagge(von) & 1 && hatLoecher(von) && lochfarbe(von, farbe), [lr, lg, lb] = loch ? rgbZerlegen(loch) : [0, 0, 0];
     let voll = 0;
     for (let q = 3; q < k * k * 4; q += 4) voll += daten[q];
-    const duenn = seite && von === nummer && ersatz >= 0 && voll < 0.4 * 255 * k * k && !DURCHSICHTIG.test(name || "");
+    // Scheiben bekommen einen Hauch Glas, sonst sind sie nur Striche (wie in der Mod, core/Textures.java).
+    const duenn = seite && seite !== 3 && von === nummer && ersatz >= 0 && voll < 0.4 * 255 * k * k && !DURCHSICHTIG.test(name || "");
     for (let q = 0; q < k * k * 4; q += 4) {
       const d = daten[q + 3] / 255;
       if (duenn) { z[q] = ersatz >> 16; z[q + 1] = (ersatz >> 8) & 255; z[q + 2] = ersatz & 255; z[q + 3] = 255; }
       else if (loch) { z[q] = daten[q] * d + lr * (1 - d); z[q + 1] = daten[q + 1] * d + lg * (1 - d); z[q + 2] = daten[q + 2] * d + lb * (1 - d); z[q + 3] = 255; }
+      else if (scheibe && daten[q + 3] < 80) { z[q] = ersatz >> 16; z[q + 1] = (ersatz >> 8) & 255; z[q + 2] = ersatz & 255; z[q + 3] = 80; }
       else { z[q] = daten[q]; z[q + 1] = daten[q + 1]; z[q + 2] = daten[q + 2]; z[q + 3] = daten[q + 3]; }
     }
   }
@@ -1405,7 +1442,7 @@
 
   async function malen(g, a) {
     if (a.nacht) return void await nachtMalen(g, a);
-    if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand);
+    if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, undefined, null, null, a.sonne);
     if (mitUebersicht(a) && !a.stand) await geaendertes(g, a);
   }
 
@@ -1587,7 +1624,7 @@
         if (!a.nurNeues) {
           if (a.nacht) grund = await nachtMalen(g, a, pause);
           else if (mitUebersicht(a)) grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
-          else grund = await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, pause, dauern);
+          else grund = await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, pause, dauern, null, a.sonne);
         }
         if (grund === "luecke") a.luecke = true;
         dauern.grund = Date.now() - grundT;
@@ -1625,7 +1662,8 @@
       laeuft = false;
     }
     self.onmessage = ({ data }) => {
-      if (data.vor) vorab = data.vor;
+      if (data.aus) gruppenSetzen(data.aus);
+      else if (data.vor) vorab = data.vor;
       else if (data.daten) {
         if (daten && daten.atlas !== data.daten.atlas) { atlas = null; toene.clear(); pixeltexturenLeeren(); mittelwerte.clear(); laubgrau.clear(); lochdaten.clear(); }   // neue Texturen
         daten = data.daten;
@@ -1676,6 +1714,7 @@
       const w = new Worker(SELBST);
       w.postMessage({ daten: window.S26_BLOCKS, pfad: new URL(basis(), location.href).href, zahl: anzahl, grenzen });
       nachreichen(w);
+      if (window.S26_AUS) w.postMessage({ aus: window.S26_AUS });
       if (window.S26_VOR) w.postMessage({ vor: window.S26_VOR });
       if (gk.e) w.postMessage({ gk });
       if (gs && !geheimAus) w.postMessage({ gs });
@@ -1706,6 +1745,11 @@
   const auslastung = new Map(), abgesagte = new Set();
   let abgesagtZahl = 0;
   // Fragt nur: Helfer duerfen erst mit der ersten Kachel starten, sonst bekaeme eine eigene Karte die Daten der Hauptwelt.
+  window.S26Ausblenden = (liste) => {
+    window.S26_AUS = liste;
+    gruppenSetzen(liste);
+    for (const w of arbeiter || []) w.postMessage({ aus: liste });   // die Helfer laufen oft schon, bevor die Einstellung da ist
+  };
   window.S26Auslastung = () => [arbeiter ? arbeiter.length : 0, [...auslastung.values()].reduce((a, b) => a + b, 0)];
   window.S26Absagen = () => abgesagtZahl;
 
@@ -1810,7 +1854,7 @@
 
   // Einen Auftrag fuer eine Kachel an ihren Helfer geben. feld.fertig (Leaflet) kommt beim ersten Bild.
   function auftragen(feld, neu) {
-    const a = Object.assign({ neu }, feld.malauftrag);
+    const a = Object.assign({ neu, sonne: sonneFuer(feld.malauftrag) }, feld.malauftrag);
     a.nr = ++nummer;
     feld.auftrag = [feld.helfer, a.nr];
     let gemeldetBild = false;
@@ -2371,6 +2415,11 @@
   // In der Ebene liegt zuunterst die gleichmaessige Nachtfarbe (wo noch keine Kachel da ist oder nichts leuchtet), darueber die Kacheln
   // mit dem Licht. Ganz unten, unter den Kartenbildern, liegt der Grund der Karte: Ohne ihn wuerde aus Leere ein graues Feld.
   let dunkelheit = 0;
+  // Sonnenstufe der Spielzeit (licht.js, sonnenstufe): Die Schlagschatten fallen wie in der Mod. Die fertigen Uebersichtsbilder weiter
+  // draussen, alte Staende, Nether und End behalten die feste Sonne.
+  let sonne = 0;
+  const mitSonne = (a) => !a.nacht && !a.fern && !a.stand && /(^|_)overworld$/.test(grunddim(a.dim));
+  const sonneFuer = (a) => (sonne && mitSonne(a) ? sonne : 0);
   function nachtFlaechen(map) {
     if (map._s26Nacht) return map._s26Nacht;
     const pane = map.createPane("nacht"), grund = map.createPane("nachtgrund"), flaeche = document.createElement("div"), leer = document.createElement("div");
@@ -2542,6 +2591,14 @@
       let da = false;
       for (const e of ebenen) if (!e.nacht && !e.raum) { nachtPflegen(e); da = true; }
       return da;
+    },
+    // Die Spielzeit (Takte der Oberwelt, null = unbekannt): Wechselt die Sonnenstufe, werden die sichtbaren Kacheln neu gezeichnet.
+    async tageszeit(ticks) {
+      await lichtHolen();
+      const neu = ticks === null ? 0 : S26Licht.sonnenstufe(ticks);
+      if (neu === sonne) return;
+      sonne = neu;
+      for (const e of ebenen) for (const k in e._tiles) if (e._tiles[k].el.malauftrag && mitSonne(e._tiles[k].el.malauftrag)) neuZeichnen(e._tiles[k].el);
     },
     // Liegen fuer jede Stelle dieser Karte Blockdaten vor?
     vollstaendig(meta, dim) {

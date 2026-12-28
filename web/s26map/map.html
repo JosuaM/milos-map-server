@@ -714,6 +714,7 @@
       infoHolen().then((info) => {
         if (!info) { hinweisen('Diese Karte gibt es nicht: ' + KARTE_ID); return; }
         hinweis?.remove();
+        window.S26Ausblenden?.(info.bloeckeAus || []);
         const gebiete = Array.isArray(info.gebiete) ? info.gebiete : [];
         const dimensionen = new Map();
         const dimName = (d) => d === 'nether' ? 'Nether' : d === 'end' ? 'End' : 'Oberwelt';

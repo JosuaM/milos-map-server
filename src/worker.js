@@ -774,6 +774,7 @@ export class Karte extends DurableObject {
         // verwendet sie fuer den tatsaechlich erkundeten Startausschnitt statt fuer die
         // deutlich groesseren, nur erlaubten Weltgebiete.
         kacheln: this.einbau.gruss().k,
+        bloeckeAus: this.verw.v.bloeckeAus || [],
         gebiete: liste ? liste.flatMap((w) => w.gebiete.map((g) => ({
           welt: w.name, ...(w.praefix ? { praefix: w.praefix } : {}), name: g.name, dim: g.dim,
           x1: g.x1, z1: g.z1, x2: g.x2, z2: g.z2, ...(g.hoehe ? { hoehe: g.hoehe } : {}),

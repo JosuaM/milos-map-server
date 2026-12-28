@@ -148,7 +148,8 @@
     gold: { label: "Gold-Farm", img: "icons/gold_ingot.png" },
     schaufel: { label: "Abbau-Spot (Schaufel)", img: "icons/shovel.png" },
     kaktus: { label: "Kaktus-Farm", img: "icons/cactus.png" },
-    farm: { label: "Farm (selbst ernten)", img: "icons/hoe_shovel.png" },
+    farm: { label: "Farm", img: "icons/hoe_shovel.png" },
+    farm_auto: { label: "Farm Auto", img: "icons/gear.svg" },
     dorf: { label: "Dorf", img: "icons/village.png", size: 52 },
     schloss: { label: "Schloss (Schlossplan)", size: 52, rows: [
       ".......krr......", ".......kr.......", ".......k........", "....k.k.k.kk....", "....kgggggGk....", "....kgggggGk....",
@@ -166,8 +167,10 @@
       "kGdddkskppkskddk", "kdddSSSSSSSSSSdk", "kdddssssssssssdk", "kkkkkkkkkkkkkkkk"] }
   };
   ICON_PAL.K = ICON_PAL.k;
+  // "mc-<id>": irgendein Block oder Gegenstand als Symbol (items/, tools/gegenstand-bilder.py)
+  const iconDef = (key) => ICONS[key] || (/^mc-[a-z0-9_]+$/.test(key || "") ? { label: key.slice(3).replace(/_/g, " "), img: `items/${key.slice(3)}.png` } : null);
   function iconSvg(key, size) {
-    const def = ICONS[key];
+    const def = iconDef(key);
     if (!def) return "";
     // Groesse als style: Leaflet setzt Bilder in Markern sonst auf ihre Originalgroesse
     if (def.img) return `<img class="pin-icon" src="${fileUrl(def.img)}" style="width:${size}px;height:${size}px" alt="" draggable="false">`;
@@ -254,7 +257,7 @@
     const color = markerColor(m);
     const photos = Array.isArray(m.photos) ? m.photos.filter(p => p && p.src) : [];
     const isPhoto = photos.length > 0;
-    const icon = !isPhoto && ICONS[m.icon] ? m.icon : "";
+    const icon = !isPhoto && iconDef(m.icon) ? m.icon : "";
     const zeichen = !isPhoto && !icon;   // alles ohne Foto und Symbol: Wegpunkt-Zeichen wie in der Mod
     // Y (Hoehe) ist optional: neue Marker aus dem Admin haben nur X und Z
     const hasCoords = m.coordX != null && m.coordZ != null;
@@ -276,7 +279,7 @@
       photoHtml = `<img class="pin-photo" src="${esc(fileUrl(p.src))}" alt="" decoding="async"><div class="pin-photo-date">${esc(fmtDate(p.date))}${photos.length > 1 ? " · " + photos.length + " Fotos" : ""}</div>`;
     }
     const flat = !!icon;   // Symbol: ohne Wimpel, nur mit Pfeil darunter
-    const iconSize = (icon && ICONS[icon].size) || ICON_SIZE;
+    const iconSize = (icon && iconDef(icon).size) || ICON_SIZE;
     const w = zeichen ? MARKE : icon ? iconSize : W, h = zeichen ? MARKE : icon ? iconSize + ARROW : H;
     const tipH = zeichen ? MARKE : flat ? ARROW : TIP_H;
     const full = zeichen ? `<span class="wp-zeichen" style="background:${wegpunktFarbe(m)}"></span>`

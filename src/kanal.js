@@ -102,7 +102,7 @@ export class Kanal {
 
   // Was der Server kann: Die Mod zeigt nur, was hier steht.
   funktionen(a) {
-    return ["aufgabenfelder", "gruppen", "fotos", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
+    return ["aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
   }
 
   // Ein Spieler dieser Karte (als Empfaenger einer Nachricht oder zum Anzeigen), sonst null.
@@ -171,7 +171,7 @@ export class Kanal {
   // welten null: Die Karte hat keine Welten, Objekte tragen welt null.
   grundlagen() {
     const liste = this.welten(), quelle = spielerquelle(this.k.env, this.name);
-    return { welten: liste ? liste.map(({ id, name, praefix }) => ({ id, name, praefix })) : null, ...(quelle ? { spielerquelle: quelle } : {}) };
+    return { welten: liste ? liste.map(({ id, name, praefix }) => ({ id, name, praefix })) : null, ...(quelle ? { spielerquelle: quelle } : {}), bloeckeAus: this.k.verw.v.bloeckeAus || [] };
   }
 
   // Die Verbindung als Akteur. an: ihr Anhang (senden p=4 oder mitglieder, angemeldet).

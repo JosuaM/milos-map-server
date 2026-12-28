@@ -6,7 +6,7 @@
   // Wie stark gekippt wird: So viele Bloecke ueber dem Boden scheint die Kamera zu stehen, mindestens und je halber Bilddiagonale.
   // Wer hier eine Zahl aendert, aendert sie in der Mod auch (Relief3d.java).
   const KAMERA_MIN = 72, KAMERA_JE = 2.4;
-  const FLACH_BIS = 8, VOLL_AB = 16;   // Bildschirmpunkte je Block: dazwischen richtet sich die Karte auf
+  const FLACH_BIS = 6, VOLL_AB = 12;   // Bildschirmpunkte je Block: dazwischen richtet sich die Karte auf
   const kippung = (punkte, halbeDiagonale) => {
     const t = Math.max(0, Math.min(1, (punkte - FLACH_BIS) / (VOLL_AB - FLACH_BIS)));
     return (t * t * (3 - 2 * t)) / Math.max(KAMERA_MIN, KAMERA_JE * halbeDiagonale);
@@ -25,8 +25,10 @@
     void main() {
       float t = ort.z * kippung, w = ort.z < 0.0 ? 1.0 - t : 1.0;
       vec2 p = (ort.xy + ecke) * (ort.z < 0.0 ? 1.0 : 1.0 + t);
-      gl_Position = vec4(p * massstab, (bildort.z < -1.5 ? 0.999 : -ort.z / 600.0) * w, w);
-      uv = bildort.xy; kachel = bildort.z; licht = hell;
+      // Kachel ab 100000: Sie deckt ab, was bis einen Block darueber liegt (Blueten und Flamme ueber ihren gekreuzten Flaechen, saeulen.js).
+      float vorn = step(99999.5, bildort.z);
+      gl_Position = vec4(p * massstab, (bildort.z < -1.5 ? 0.999 : -(ort.z + vorn) / 600.0) * w, w);
+      uv = bildort.xy; kachel = bildort.z - vorn * 100000.0; licht = hell;
     }`;
   const PUNKTE = `#version 300 es
     precision highp float; precision mediump sampler2DArray;

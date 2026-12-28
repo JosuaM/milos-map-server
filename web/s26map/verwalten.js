@@ -426,6 +426,8 @@
     gebieteZeichnen();
     weltenZeichnen();
     el("schluesselTeil").hidden = !darfBesitzer();
+    el("bloeckeTeil").hidden = !darfBesitzer();
+    for (const haken of el("bloeckeTeil").querySelectorAll("input")) haken.checked = (stand.bloeckeAus || []).includes(haken.value);
     el("kartenTeil").hidden = !betreiber();
     for (const b of el("protokollArten").children) b.hidden = b.dataset.art !== "berichte" && !darfBesitzer();
     neuMalen();
@@ -459,6 +461,7 @@
     const uuid = await uuidVon(s.name);
     return tue({ ...befehl, name: s.name, ...(uuid ? { uuid } : {}) });
   }
+  el("bloeckeTeil").addEventListener("change", () => tue({ was: "bloecke_aus", gruppen: [...el("bloeckeTeil").querySelectorAll("input:checked")].map((h) => h.value) }));
   el("spielerSuche").addEventListener("input", () => { if (stand) spielerZeichnen(); });
 
   function spielerZeichnen() {

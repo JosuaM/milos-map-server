@@ -42,3 +42,5 @@
 .au-tod-info { display: flex; flex-direction: column; gap: 4px; }
 .au-tod-info .au-klein { margin-top: 4px; background: rgba(0,0,0,.75); }
 .tasks-btn[hidden] { display: none !important; }
+.au-zeichen.au-symbol { background: #202020; border-color: #ffe060; image-rendering: pixelated; }
+.au-zeichen.au-symbol.au-nimmt { border-color: #3fa43f; }

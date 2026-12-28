@@ -143,10 +143,17 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   Der Server begrenzt sich selbst, prüfe trotzdem ab und zu den Verbrauch im Cloudflare-Dashboard.
 - Die echten Blöcke für die räumliche Karte (Wände, Fenster, Zimmer, Höhlen) liegen im Kartenserver selbst, höchstens 512 MB je
   Karte. Ist das voll, geht zuerst, was am längsten niemand gemeldet hat, Zimmer und Höhlen vor der Oberfläche.
+  Jede Mod schickt nur, was sich geändert hat oder dem Server noch fehlt, und holt ältere eigene Aufnahmen nach und nach nach.
+  Dazu gehören auch Höhlen, die ein Mitglied aus Xaeros Weltkarte übernommen hat; Selbstgesehenes geht immer vor.
+  Dafür schreibt der Server höchstens 60 000 Datenbankzeilen am Tag (`zeilenAmTag` in `src/saeulen.js`) von den 100 000,
+  die Cloudflare deinem ganzen Konto kostenlos gibt. Sind die 100 000 verbraucht, ruht die Karte bis Mitternacht (UTC).
+  Teilst du das Konto mit anderem, stell den Wert niedriger.
 
 ## Datenschutz
 
-- In Häuser und Höhlen sehen auf der Karte nur Mitglieder. Alle anderen sehen die Oberfläche.
+- In Häuser und Höhlen sehen auf der Karte nur Mitglieder; nur sie haben den Höhenregler. Alle anderen sehen, was man draußen
+  sieht: die Oberfläche, oben Offenes (etwa einen Krater) und ein paar Blöcke weit durch Türen und Fenster. Mehr schickt ihnen
+  der Kartenserver nicht. Ohne Mitgliederliste gilt jeder Spieler mit deiner Verbindungszeile als Mitglied.
 - Hochgeladene Bilder wandelt der Server in WebP um (Cloudflare Images, gratis bis 5.000 Umwandlungen im Monat; darüber
   bleibt das Original).
 - Die Karte in deinen Gebieten und die Standorte darin kann **jeder sehen, der die Adresse kennt**, außer du hast „Nur
@@ -154,6 +161,10 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
 - Was die Mod sendet, steht auf `…/seiten/daten.html`. Sag deinen Spielern davon. Du bist als Betreiber dafür
   verantwortlich; je nach Land brauchst du zusätzlich ein Impressum.
 - Du (und dein Team) könnt Nachrichten und Verläufe ansehen. Jede Einsicht wird vermerkt.
+
+## Blöcke ausblenden
+
+Der Besitzer der Karte kann in der Verwaltung unter „Zugang“ Truhen, Schilder, Banner, Köpfe und Schalter ausblenden. Das gilt für die Webkarte und im Spiel; gespeichert wird weiter alles.
 
 ## Aktualisieren
 

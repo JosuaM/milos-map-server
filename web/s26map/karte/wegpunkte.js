@@ -147,7 +147,7 @@
       aus.push({
         id: vorher?.id || herkunft || wp.id, wp: wp.id, eigen: !herkunft,
         title: d.titel, description: d.beschreibung || "", color: d.farbe, user: d.mitglieder || "",
-        icon: symbole.has(d.icon) ? d.icon : undefined,
+        icon: symbole.has(d.icon) || /^mc-[a-z0-9_]+$/.test(d.icon || "") ? d.icon : undefined,
         photos: (d.fotos || []).map((src) => ({ src, date: vorher?.photos?.find((p) => p.src === src)?.date })),
         x: o.x * f - meta.x0, y: meta.height - (o.z * f - meta.z0), coordX: o.x, coordZ: o.z,
         befehl: befehlPunkt(setVon.get(d.set), wp),

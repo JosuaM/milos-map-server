@@ -125,6 +125,7 @@
     const etwa = alt ? (((o.daten.ticks + (Date.now() - o.daten.gemeldetAm) / 50) % TAG) + TAG) % TAG : t;
     const nacht = etwa !== null && etwa >= 12542 && etwa < 23460;   // wie in der Mod: solange man schlafen kann
     abdunkeln(!oberwelt ? 0 : fest !== null ? fest : etwa !== null ? nachtAnteil(etwa) : 0);
+    window.S26Bloecke?.tageszeit?.(oberwelt ? etwa : null);   // die Schatten folgen immer der Spielzeit, auch bei festgehaltener Ansicht
     const gewaehlt = fest !== null ? fest >= 0.5 : nacht;
     wort.hidden = !oberwelt;
     zeit.hidden = !oberwelt || etwa === null;

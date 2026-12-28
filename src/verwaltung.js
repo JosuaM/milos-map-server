@@ -46,7 +46,8 @@ import { finden, lobbyEingabe, ohnePort, pruefen as weltenPruefen, wirksam, ziel
 
 const GRENZEN = { verlauf: 300, spieler: 2000, gebiete: 200, kachelnJeSchritt: 4, team: 25, zugaenge: 1000, zugaengeJeSpieler: 3, mitglieder: 500, helfer: 100 };
 // Was davon steht im Audit (Vertrag Etappe 3, 10.7).
-const AUDIT = new Set(["besitzer", "team", "team_weg", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "schluessel",
+const BLOCKGRUPPEN = ["chests", "signs", "banners", "heads", "switches"];
+const AUDIT = new Set(["bloecke_aus", "besitzer", "team", "team_weg", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "schluessel",
   "mitglied", "mitglied_weg", "helfer", "webleser_ablehnen", "migration", "sicherung"]);
 const WIEDER = { fehler: 60000, voll: 6 * 3600000 };
 // Ueber "verwalten": nur was zur Karte gehoert. Postfach, Verlauf, Tod und Zeit bleiben auf ihren eigenen Wegen.
@@ -200,7 +201,7 @@ const wegFuer = (auftrag) => auftrag.gebiet
   ? (uuid, dim, x, z) => darin(auftrag.gebiet, dim, x, z)
   : (uuid) => uuid === auftrag.uuid;
 
-const frisch = (r) => ({ r, schluessel: "", besitzer: "", team: {}, sperren: {}, gebiete: [], auftraege: [], naechste: 1 });
+const frisch = (r) => ({ r, schluessel: "", besitzer: "", bloeckeAus: [], team: {}, sperren: {}, gebiete: [], auftraege: [], naechste: 1 });
 
 export class Verwaltung {
   constructor(karte) {
@@ -407,7 +408,7 @@ export class Verwaltung {
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
     const TEAM = new Set(["stand", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
-    const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten"].includes(was) : rolle === "team" && TEAM.has(was);
+    const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten", "bloecke_aus"].includes(was) : rolle === "team" && TEAM.has(was);
     const nein = { status: 403, daten: { fehler: "kein Recht" } };
     if (!darf) return nein;
     if (typeof m.name === "string") await this.k.kanal.listeHolen();
@@ -645,6 +646,7 @@ export class Verwaltung {
     }
     spieler.sort((a, b) => b.zuletzt - a.zuletzt);
     return {
+      bloeckeAus: this.v.bloeckeAus || [],
       besitzer: this.v.besitzer ? { uuid: this.v.besitzer, name: this.p.spieler[this.v.besitzer]?.name || this.v.team?.[this.v.besitzer] || "" } : null,
       team: Object.entries(this.v.team || {}).map(([uuid, name]) => ({ uuid, name })),
       spieler,
@@ -792,6 +794,14 @@ export class Verwaltung {
       case "alter":
         if (typeof m.dim !== "string" || !/^[a-z_]{1,32}$/.test(m.dim)) return ungueltig;
         return { daten: { stunde0: STUNDE0, regionen: k.alter.lesen(m.dim) } };
+      // Blockgruppen, die auf dieser Karte niemand zu sehen bekommt. Nur das Bild: gesendet und gespeichert wird wie sonst.
+      case "bloecke_aus": {
+        if (!Array.isArray(m.gruppen) || m.gruppen.some((g) => !BLOCKGRUPPEN.includes(g))) return ungueltig;
+        this.v.bloeckeAus = BLOCKGRUPPEN.filter((g) => m.gruppen.includes(g));
+        this.speichern();
+        this.trennen(() => true, 1012, "Einstellungen neu");
+        break;
+      }
       case "besitzer":
         // Nur ein ausdruecklich leeres uuid-Feld nimmt den Besitzer weg, ein Tippfehler nicht.
         if (!uuid && m.name) return { status: 400, daten: { fehler: "Spieler unbekannt" } };

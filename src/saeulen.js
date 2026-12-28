@@ -22,7 +22,7 @@ export const GRENZEN = {
   entpackt: 512 * 1024,
   bloecke: 1024, toene: 4096, stuecke: 120, alle: 24000,
   stoss: 12, jeSekunde: 1,        // Nachrichten je UUID
-  zeilenAmTag: 25000,             // geschriebene Zeilen; Cloudflare erlaubt 100.000 am Tag fuer alles zusammen
+  zeilenAmTag: 60000,             // geschriebene Zeilen (Entscheidung des Nutzers, 28.12.2026); Cloudflare erlaubt 100.000 am Tag fuer alles zusammen
   bytes: 512 * 1024 * 1024,       // je Karte; ist es voll, geht zuerst, was am laengsten keiner gemeldet hat, innen vor aussen
   merken: 48,                     // Gegenden im Arbeitsspeicher
 };

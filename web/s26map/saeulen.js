@@ -5,6 +5,10 @@
 (function (welt) {
   const OBEN = 1, UNTEN = 2, NORD = 4, OST = 8, SUED = 16, WEST = 32, SEITEN = NORD | OST | SUED | WEST;
   const DECKT = 1, WASSER = 2;
+  // KREUZ: Kleinzeug ohne feste Form (Blumen, Saat, Fackeln), gezeichnet als gekreuzte Flaechen mit seinem Bild; sein Quader nennt nur Platz
+  // und Hoehe. FLAMME: Ueber den Quadern brennt ein Feuer. Wie in der Mod (core/Pillars.java).
+  const KREUZ = 8, FLAMME = 16;
+  const ARM = 0.45, FACKEL = 2.5;   // Ausladung der gekreuzten Flaechen; so viel groesser ist eine stehende Fackel von oben
   const LEER = [];
 
   // Ein ausgepackter Chunk. Die Saeulen werden erst beim Gebrauch gelesen: So bleibt er klein im Speicher.
@@ -64,11 +68,14 @@
   }
 
   // Was auf der Hoehe y steht: "frei", "block" oder "fels" (unbekannt, niemand hat hineingesehen).
+  // So hoch ueber einem Boden, dessen Decke niemand kennt (aus Xaeros Hoehlenschichten), gilt die Stelle als frei (Pillars.java, HEADROOM).
+  const LUFT = 16;
   function schnitt(s, y) {
     let ueber = null;
     for (const r of s) {
       if (unterste(r) > y) { ueber = r; continue; }
       if (r.oben >= y) return "block";
+      if (r.seiten & OBEN && r.oben >= y - LUFT) return "frei";
       break;
     }
     return !ueber || ueber.seiten & UNTEN || !(ueber.art.flags & DECKT) ? "frei" : "fels";
@@ -109,7 +116,7 @@
 
   // n: Kante des Stuecks. saeulen(x, z): die Stuecke der Saeule oder null (dort zeichnet licht.js netz()). sicht(x, z): Hoehe, auf die man
   // von oben sieht (auch ein paar Bloecke neben dem Stueck). grund: Hoehen an den Blockecken (licht.js grundhoehe). kachel(art, ton, seite):
-  // Nummer der Kachel (seite 0 oben, 1 Nord und Sued, 2 Ost und West). klar(art): durchscheinend. fest und durch sammeln die Vierecke.
+  // Nummer der Kachel (seite 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen bzw. der Flamme). klar(art): durchscheinend. fest und durch sammeln die Vierecke.
   function netz({ n, saeulen, sicht, grund, kachel, klar, fest, durch }) {
     const g = (x, z) => {
       const x0 = Math.min(n - 1, Math.floor(x)), z0 = Math.min(n - 1, Math.floor(z)), u = x - x0, v = z - z0, i = z0 * (n + 1) + x0;
@@ -144,6 +151,31 @@
       while (d < DECKEL && sicht(x + dx * (d + 1), z + dz * (d + 1)) > y) d++;
       return 1 - JE_DECKEL * d;
     };
+    // Eine Flaeche von a nach b, einen Block hoch ab unten; sie ist nur von einer Seite zu sehen, darum meist gleich noch einmal zurueck.
+    const blatt = (ziel, ax, az, bx, bz, unten, k, hell) => {
+      const g0 = g(ax, az), g1 = g(bx, bz);
+      ziel.ecke(ax, az, unten + 1 - g0, 0, 0, k, hell, FREI); ziel.ecke(bx, bz, unten + 1 - g1, 1, 0, k, hell, FREI);
+      ziel.ecke(ax, az, unten - g0, 0, 1, k, hell, FREI); ziel.ecke(bx, bz, unten - g1, 1, 1, k, hell, FREI);
+    };
+    const beide = (ziel, ax, az, bx, bz, unten, k, hell) => { blatt(ziel, ax, az, bx, bz, unten, k, hell); blatt(ziel, bx, bz, ax, az, unten, k, hell); };
+    const gekreuzt = (ziel, cx, cz, unten, k, hell) => {
+      beide(ziel, cx - ARM, cz - ARM, cx + ARM, cz + ARM, unten, k, hell);
+      beide(ziel, cx - ARM, cz + ARM, cx + ARM, cz - ARM, unten, k, hell);
+    };
+    // Was den ganzen Block fuellt (Getreide, Feuer), steht wie im Spiel in Reihen laengs und quer.
+    const reihen = (ziel, x, z, unten, k, hell) => {
+      for (const bei of [0.25, 0.75]) {
+        beide(ziel, x, z + bei, x + 1, z + bei, unten, k, hell);
+        beide(ziel, x + bei, z + 1, x + bei, z, unten, k, hell);
+      }
+    };
+    // Das ganze Bild eines Blocks, um die Mitte halb so breit wie halb angegeben.
+    // k + 100000: liegt im Bild vor den gekreuzten Flaechen, wie in der Mod, die es nach ihnen zeichnet (raum.js).
+    const darueber = (ziel, cx, cz, halb, h, k, hell) => {
+      const x0 = cx - halb, x1 = cx + halb, z0 = cz - halb, z1 = cz + halb;
+      ziel.ecke(x0, z0, h - g(x0, z0), 0, 0, k + 100000, hell, FREI); ziel.ecke(x1, z0, h - g(x1, z0), 1, 0, k + 100000, hell, FREI);
+      ziel.ecke(x0, z1, h - g(x0, z1), 0, 1, k + 100000, hell, FREI); ziel.ecke(x1, z1, h - g(x1, z1), 1, 1, k + 100000, hell, FREI);
+    };
     const eben = (a, x, z) => Math.abs(grund[z * (n + 1) + a] - grund[z * (n + 1) + x]) < 0.02 && Math.abs(grund[(z + 1) * (n + 1) + a] - grund[(z + 1) * (n + 1) + x]) < 0.02;
 
     for (let z = 0; z < n; z++) {
@@ -160,6 +192,17 @@
         for (let i = s.length - 1; i >= 0; i--) {
           const { oben: top, zahl, art, seiten, ton } = s[i], unter = top - zahl, drunter = s[i + 1], anschluss = !!drunter && drunter.oben === unter;
           const ziel = klar(art) ? durch : fest, quader = art.quader;
+          if (art.flags & KREUZ && quader.length) {
+            const [qx0, qy0, qz0, qx1, qy1, qz1] = quader[0], cx = x + (qx0 + qx1) / 32, cz = z + (qz0 + qz1) / 32, dach = unterDach(x, z, top);
+            const zeilen = qx0 === 0 && qx1 === 16 && qz0 === 0 && qz1 === 16, halb = (qx1 - qx0 === 4 && qy1 - qy0 === 10 ? FACKEL : 1) / 2;
+            const k = kachel(art, ton, 3), von = kachel(art, ton, 0);
+            for (let y = top - zahl + 1; y <= top; y++) {
+              if (k >= 0) (zeilen ? reihen(ziel, x, z, y - 1 + qy0 / 16, k, dach) : gekreuzt(ziel, cx, cz, y - 1 + qy0 / 16, k, dach));
+              if (von >= 0) darueber(ziel, cx, cz, halb, y - 1 + (qy0 + qy1) / 32, von, dach);
+            }
+            for (const [r] of RICHTUNGEN) fuss[r] = FREI;
+            continue;
+          }
           for (const [r, dx, dz] of RICHTUNGEN) {
             if (!(seiten & r)) { fuss[r] = FREI; continue; }
             if (!anschluss || fuss[r] === FREI) fuss[r] = unter;
@@ -184,6 +227,10 @@
                 else { const k = kachel(art, ton, 0); if (k >= 0) oben(ziel, x0, z0, x1, z1, von, k, dach); }
               }
             }
+            if (art.flags & FLAMME) {
+              const k = kachel(art, -1, 3);
+              if (k >= 0) { gekreuzt(ziel, x + 0.5, z + 0.5, top - 0.75, k, 1); darueber(ziel, x + 0.5, z + 0.5, 0.32, top - 0.3, k, 1); }
+            }
           } else if (seiten & OBEN && top !== hier) {
             const k = kachel(art, ton, 0);
             if (k >= 0) oben(ziel, x, z, x + 1, z + 1, top, k, unterDach(x, z, top));
@@ -198,5 +245,5 @@
     }
   }
 
-  welt.S26Saeulen = { OBEN, UNTEN, NORD, OST, SUED, WEST, SEITEN, ZAHLEN, FREI, lesen, saeule, unterste, zusammen, schnitt, bis, boden, sammler, netz };
+  welt.S26Saeulen = { KREUZ, FLAMME, OBEN, UNTEN, NORD, OST, SUED, WEST, SEITEN, ZAHLEN, FREI, lesen, saeule, unterste, zusammen, schnitt, bis, boden, sammler, netz };
 })(typeof self !== "undefined" ? self : globalThis);

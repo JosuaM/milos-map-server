@@ -11,6 +11,14 @@
 (function (welt) {
   const FELD = 11;                       // so weit schaut das Gelaende um einen Block
   const OEFFNEN = 3;                     // Baeume und Schmaleres (bis 2·3+1 Bloecke) zaehlen nicht zum Gelaende
+  // Sonnenstufen wie in der Mod (Light.java, SUNS): fest (nachts und ohne Himmel), Morgen, Mittag, Abend. Wohin das Licht laeuft (x, z)
+  // und wie steil es faellt. Nur die Schlagschatten folgen ihr, das Relief nicht.
+  const SONNEN = [[0.8, 0.6, 1], [-0.8, 0.6, 0.75], [0.45, 0.89, 1.8], [0.95, 0.31, 0.75]];
+  // Die Stufe zur Spielzeit (Takt 0 ist 6 Uhr).
+  const sonnenstufe = (ticks) => {
+    const t = ((ticks % 24000) + 24000) % 24000;
+    return t >= 23000 || t < 3500 ? 1 : t < 8500 ? 2 : t < 13000 ? 3 : 0;
+  };
   const STUFE = 2;                       // mehr Hoehenunterschied zwischen Nachbarn ist eine Wand, kein Hang
   const SONNE_SEITE = 0.5, SONNE_HOCH = 0.70711;
   const HANG_HELL = 0.42, HANG_DUNKEL = 0.85, HANG_MIN = 0.6, HANG_MAX = 1.16;
@@ -85,8 +93,8 @@
       }
     }
     for (const hang of [ost, sued]) {
-      glaetten(hang, frei, w, hoch, 2, true);
-      glaetten(frei, hang, w, hoch, 2, false);
+      glaetten(hang, frei, w, hoch, 1, true);
+      glaetten(frei, hang, w, hoch, 1, false);
     }
     const ringsum = new Float32Array(n);
     glaetten(h, frei, w, hoch, 2, true);
@@ -108,15 +116,16 @@
 
   // h: Float32Array der Breite w mit NaN fuer Unbekanntes; der Rand um die gezeichneten Bloecke muss reichen (rand()).
   // s: Bildpunkte je Block. at(q, wasser, weich) stellt auf eine Saeule, licht(u, v, kante) und schatten(u, v) liefern die Werte fuer einen Punkt darin.
-  function beleuchtung(h, w, staerke, laenge, zelle = 1, s = 1) {
-    const weit = reichweite(laenge), steigung = 70 / Math.max(10, laenge), dunkel = (0.65 * klemme(staerke, 0, 100)) / 100;
+  function beleuchtung(h, w, staerke, laenge, zelle = 1, s = 1, sonne = 0) {
+    const [nachX, nachZ, steil] = SONNEN[sonne] || SONNEN[0];
+    const weit = reichweite(laenge), steigung = (70 / Math.max(10, laenge)) * steil, dunkel = (0.65 * klemme(staerke, 0, 100)) / 100;
     const hoch = h.length / w, feld = gelaende(h, w, zelle), nahe = nah(s), fern = 1 - nahe;
     if (nahe) for (let i = 0; i < feld.length; i++) feld[i] = 1 + (feld[i] - 1) * (1 - NAH_RELIEF * nahe);
     let hoechste = -Infinity;
     for (let i = 0; i < h.length; i++) if (h[i] > hoechste) hoechste = h[i];
     const schritte = [0, 1, 2].map((lx) => [0, 1, 2].map((lz) => {
       const aus = new Int32Array((weit + 1) * 2);
-      for (let s = 1; s <= weit; s++) { aus[s * 2] = Math.floor(0.25 * (lx + 1) - 0.8 * s); aus[s * 2 + 1] = Math.floor(0.25 * (lz + 1) - 0.6 * s); }
+      for (let s = 1; s <= weit; s++) { aus[s * 2] = Math.floor(0.25 * (lx + 1) - nachX * s); aus[s * 2 + 1] = Math.floor(0.25 * (lz + 1) - nachZ * s); }
       return aus;
     }));
     let h0 = 0, x0 = 0, z0 = 0, west = 0, ost = 0, nord = 0, sued = 0, basis = 1, wasser = false, eben = true;
@@ -161,7 +170,8 @@
         ecke = false;
         if (!wasser) {
           basis = feld[q];
-          if (weich) {
+          // Bis 2 Bildpunkte je Block ohne weiche Uebergaenge: herausgezoomt sah das Relief sonst milchig aus.
+          if (weich && s > 2) {
             let anders = false;
             for (let dz = -1; dz <= 1; dz++) {
               for (let dx = -1; dx <= 1; dx++) {
@@ -461,5 +471,5 @@
   // Die Farbe (0 bis 255), mit der die Karte nachts an einer Stelle mit dieser Helligkeit (0 bis 1) malgenommen wird.
   const nachtfarbe = (hell) => NACHT.map((n, i) => 255 - Math.round((1 - n - (HELL[i] - n) * hell) * 255));
 
-  welt.S26Licht = { FELD, HELLSTES, RAUM_RAND, FEST, LAUB, NASS, nah, rand, reichweite, gelaende, beleuchtung, anteile, beleuchtet, grundhoehe, netz, darunter, stamm, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
+  welt.S26Licht = { FELD, HELLSTES, RAUM_RAND, FEST, LAUB, NASS, nah, rand, reichweite, gelaende, sonnenstufe, beleuchtung, anteile, beleuchtet, grundhoehe, netz, darunter, stamm, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
 })(typeof self !== "undefined" ? self : globalThis);
