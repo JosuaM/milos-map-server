@@ -951,7 +951,8 @@ export class Karte extends DurableObject {
       return new Response(JSON.stringify(aus), { headers: kopf });
     }
     const [rx, rz] = teile[4].split("_").map(Number);
-    const kachel = this.biome.kachel(teile[3], rx, rz, (dim, x, z) => !gesperrt(zonen, dim, x, z) && !this.verw.verborgen(dim, x, z)
+    // Wie die Uebersicht: Ausserhalb der Gebiete auch kein Hinweis darauf, dass dort jemand war.
+    const kachel = (mitglied || offen(teile[3], rx * 512, rz * 512, rx * 512 + 511, rz * 512 + 511, false)) && this.biome.kachel(teile[3], rx, rz, (dim, x, z) => !gesperrt(zonen, dim, x, z) && !this.verw.verborgen(dim, x, z)
       && (mitglied || offen(dim, x, z, x + 15, z + 15, true)));
     return kachel ? new Response(JSON.stringify(kachel), { headers: kopf }) : antwort({ fehler: "nicht_gefunden" }, 404);
   }
@@ -970,14 +971,14 @@ export class Karte extends DurableObject {
     return daten ? new Response(daten, { headers: { ...kopf, "Content-Type": "application/octet-stream" } }) : antwort({ fehler: "nicht_gefunden" }, 404);
   }
 
-  // Neue Staende an alle, die zusehen: innen nur an Mitglieder, sonst nur Gegenden, die ein Gebiet beruehren.
+  // Neue Staende an alle, die zusehen: innen nur an Mitglieder, sonst nur neue Aussenseiten in Gegenden, die ein Gebiet beruehren.
   saeulenMelden(neu) {
     if (!neu) return;
-    this.anMitglieder((ws) => json(ws, { saeulen: neu }), true);
+    this.anMitglieder((ws) => json(ws, { saeulen: neu.alle }), true);
     const offen = this.offeneGebiete(this.einbau.karte), aus = {};
-    for (const [dim, r] of Object.entries(neu)) for (const [ab, [a]] of Object.entries(r)) {
+    for (const [dim, r] of Object.entries(neu.aussen)) for (const [ab, stand] of Object.entries(r)) {
       const [rx, rz] = ab.split("_").map(Number);
-      if (offen(dim, rx * 128, rz * 128, rx * 128 + 127, rz * 128 + 127, false)) (aus[dim] ??= {})[ab] = [a, 0];
+      if (offen(dim, rx * 128, rz * 128, rx * 128 + 127, rz * 128 + 127, false)) (aus[dim] ??= {})[ab] = stand;
     }
     if (!Object.keys(aus).length) return;
     for (const ws of this.zuseher()) json(ws, { saeulen: aus });

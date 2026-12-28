@@ -30,7 +30,7 @@
   // Was zuletzt offen war; beim Abmelden und Sichtwechsel wird alles vergessen.
   let karte = "eingang", an = "", text = "", personen = null, stumm = null, alle = null, wen = "", meldung = "", suche = "";
   let feld = null, lauf = 0;
-  const laedt = {};
+  const laedt = {}, NOCHMAL_MS = 5000;   // nach einem Fehler nicht sofort wieder fragen: zeichne() fragt sonst ohne Ende
   function vergessen() {
     lauf++;   // was noch unterwegs ist, wird nicht mehr eingetragen
     karte = "eingang"; an = text = wen = meldung = suche = ""; personen = stumm = alle = null;
@@ -52,6 +52,7 @@
   const scheitern = (e) => { if (!e.message) return; meldung = e.message; zeichne(); };
 
   // ---------- Daten nachladen ----------
+  const spaeter = (was, stand) => setTimeout(() => { if (stand === lauf) laedt[was] = false; }, NOCHMAL_MS);
   function holePersonen() {
     if (personen || laedt.personen) return;
     laedt.personen = true;
@@ -61,13 +62,14 @@
       laedt.personen = false;
       personen = (a.personen || []).sort((x, y) => x.name.localeCompare(y.name, "de"));
       zeichne();
-    }, (e) => { if (stand === lauf) { laedt.personen = false; scheitern(e); } });
+    }, (e) => { if (stand === lauf) { spaeter("personen", stand); scheitern(e); } });
   }
   const stummDa = (a) => { stumm = a.stumm || []; zeichne(); };
   function holeStumm() {
     if (stumm || laedt.stumm) return;
     laedt.stumm = true;
-    senden({ aktion: "stumm" }).then(stummDa, scheitern);
+    const stand = lauf;
+    senden({ aktion: "stumm" }).then(stummDa, (e) => { spaeter("stumm", stand); scheitern(e); });
   }
   const stummSetzen = (uuid, an) => senden({ aktion: "stumm", daten: { uuid, an } }).then(stummDa, scheitern);
 

@@ -680,7 +680,8 @@
       const karteAreasKey = 'S26_AREAS_' + KARTE_ID.toUpperCase();
       let karteAreas = null;
       function karteAreasSetzen() {
-        const datei = Array.isArray(window[karteAreasKey]) ? window[karteAreasKey] : [];
+        // Laeuft mehrmals (je Datei und nach /info): die eigenen Gebiete vom letzten Mal zaehlen nicht zur Datei.
+        const datei = (Array.isArray(window[karteAreasKey]) ? window[karteAreasKey] : []).filter((a) => !(karteAreas || []).includes(a));
         window[karteAreasKey] = datei.concat(karteAreas || []);
         if (karteAreas) { dataKey = null; renderData(); }
       }
@@ -697,7 +698,7 @@
       const hinweisen = (text) => {
         if (!hinweis) {
           hinweis = document.createElement('div');
-          hinweis.style.cssText = 'position:fixed;inset:0;z-index:6000;display:flex;align-items:center;justify-content:center;background:#0f1115;color:#fff;font:16px "Roboto",system-ui,sans-serif';
+          hinweis.style.cssText = 'position:fixed;inset:0;z-index:6000;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0f1115;color:#fff;font:16px "Roboto",system-ui,sans-serif';
           document.body.append(hinweis);
         }
         hinweis.textContent = text;

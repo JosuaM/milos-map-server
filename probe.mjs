@@ -119,8 +119,11 @@ function teil(x0, z0, kante, nummer, tex = [], dim = "overworld") {
 }
 
 // Eine eingebaute Kachel holen und lesen: Glieder mit ihren Spalten.
-async function kachel(dim, name, e, v) {
-  const antwort = await fetch(`${url.href}kachel/${dim}/${name}/${e}-${v}`);
+async function kachel(dim, name, e, v, nurR2 = false) {
+  // Eine schon einmal geholte Adresse lebt noch bis zu einer Stunde im Zwischenspeicher (einbau.js), aber je Rechnername: Unter dem
+  // anderen Namen desselben PCs antwortet immer R2.
+  const wo = nurR2 ? url.href.replace("//127.0.0.1:", "//localhost:") : url.href;
+  const antwort = await fetch(`${wo}kachel/${dim}/${name}/${e}-${v}`);
   if (!antwort.ok) return { status: antwort.status };
   const b = Buffer.from(await antwort.arrayBuffer()), glieder = [], spalten = new Map();
   for (let o = 0; o < b.length; o += 4 + b.readUInt32LE(o)) {
@@ -277,10 +280,10 @@ async function verwaltenPruefen() {
   pruefe(live.r > 0, "offene Karte wird angewiesen, von vorn zu laden");
   neu = await schauen();
   pruefe(!neu.k.overworld["2_3"], "Berts Kachel wird nicht mehr genannt");
-  pruefe((await kachel("overworld", "2_3", neu.e, alt["2_3"])).status === 404, "und ist auch ueber die alte Adresse weg");
+  pruefe((await kachel("overworld", "2_3", neu.e, alt["2_3"], true)).status === 404, "und ist auch ueber die alte Adresse weg");
   let k = await kachel("overworld", "0_0", neu.e, neu.k.overworld["0_0"]);
   pruefe(k.spalten?.size === 256 && [...k.spalten.values()].every((c) => c.nummer === 1), "wo Bert Anna uebermalt hatte, ist wieder Annas Stand (256 Bloecke)");
-  pruefe((await kachel("overworld", "0_0", neu.e, alt["0_0"])).status === 404, "der Stand mit Bert darin ist weg");
+  pruefe((await kachel("overworld", "0_0", neu.e, alt["0_0"], true)).status === 404, "der Stand mit Bert darin ist weg");
   let alle = new Map(neu.bestand.flatMap((t) => [...spaltenVon(t)]));
   pruefe(neu.bestand.length === 1 && alle.has("1280 0") && !alle.has("1024 0"), "wer neu laedt: Annas wartendes Teil ja, Berts nein");
   pruefe(!st.verlauf.some((v) => v.uuid === B), "Bert steht nicht mehr unter den letzten Aenderungen");
@@ -301,8 +304,8 @@ async function verwaltenPruefen() {
   neu = await schauen();
   k = await kachel("overworld", "0_0", neu.e, neu.k.overworld["0_0"]);
   pruefe(k.spalten?.size === 128 && [...k.spalten.keys()].every((i) => (i & 255) >= 8), "aus Eingebautem: die 128 Bloecke im Gebiet fehlen, die 128 daneben sind da");
-  pruefe((await kachel("overworld", "0_0", neu.e, vor["0_0"])).status === 404, "die alte Adresse mit der Basis darin ist tot");
-  pruefe(!neu.k.overworld["5_0"] && (await kachel("overworld", "5_0", neu.e, vor["5_0"])).status === 404, "Kachel, die nur aus Geheimem bestand, ist weg");
+  pruefe((await kachel("overworld", "0_0", neu.e, vor["0_0"], true)).status === 404, "die alte Adresse mit der Basis darin ist tot");
+  pruefe(!neu.k.overworld["5_0"] && (await kachel("overworld", "5_0", neu.e, vor["5_0"], true)).status === 404, "Kachel, die nur aus Geheimem bestand, ist weg");
   alle = new Map(neu.bestand.flatMap((t) => [...spaltenVon(t)]));
   pruefe(alle.size === 8 && !alle.has("2048 0") && !alle.has("2049 3") && alle.has("2050 0"), "beim Neuladen: das wartende Teil kommt ohne die 8 geheimen Spalten");
 
@@ -925,7 +928,7 @@ async function stoerungPruefen() {
     z = await schau();
     const da = Object.keys(z.k.overworld);
     pruefe(da.includes("7_0") && !da.includes("0_0") && z.bestand.length === 0, "die aeltesten Kacheln sind gewichen: " + da.join(" "));
-    pruefe((await kachel("overworld", "0_0", e, v2)).status === 404, "auch aus R2");
+    pruefe((await kachel("overworld", "0_0", e, v2, true)).status === 404, "auch aus R2");
     const f = await hin(c, { pruefen: { d: "overworld", c: [[0, 0, H, ""]] } });
     pruefe(f.abgleich.fehlt.length === 1, "ihr Abgleich ist vergessen: beim naechsten Besuch wird neu geschickt");
     st = await verwalte({ was: "zuruecknehmen", uuid: id("c") });
@@ -1150,13 +1153,13 @@ if (was === "orte") {
   a = await bau(s);
   k = await kachel("overworld", "0_0", z.e, 4);
   pruefe(k.spalten?.size === 272 && k.spalten.get(32 * 256 + 16)?.nummer === 3, "das Neuere liegt oben");
-  pruefe((await kachel("overworld", "0_0", z.e, 2)).status === 404, "der vorletzte Stand ist aufgeraeumt");
+  pruefe((await kachel("overworld", "0_0", z.e, 2, true)).status === 404, "der vorletzte Stand ist aufgeraeumt");
 
   if (rest[0] === "behalten") console.log("Testkarte bleibt gefuellt.");
   else {
     console.log("Aufraeumen");
     pruefe(await leeren(), "Testkarte wieder leeren");
-    pruefe((await kachel("overworld", "0_0", z.e, 4)).status === 404, "Kacheln sind auch aus R2 weg");
+    pruefe((await kachel("overworld", "0_0", z.e, 4, true)).status === 404, "Kacheln sind auch aus R2 weg");
   }
   for (const v of [z, s]) v.ws.close();
   console.log(fehler ? `\n${fehler} FEHLER` : "\nalles gut");

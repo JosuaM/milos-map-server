@@ -180,14 +180,14 @@ export class Saeulen {
     return true;
   }
 
-  // In einer Transaktion. Zurueck: die neuen Staende { dim: { "rx_rz": [a, i] } } oder null.
+  // In einer Transaktion. Zurueck: die neuen Staende { alle, aussen }, je { dim: { "rx_rz": [a, i] } }, oder null.
+  // aussen nennt nur Gegenden, deren Aussenseite sich geaendert hat, und innen immer 0.
   speichern() {
     if (!this.neu.size) return null;
-    const s = this.s, geaendert = new Set();
+    const s = this.s, geaendert = new Set(this.neu);
     for (const name of this.neu) {
       const r = this.regionen.get(name);
       s.zeilen++;
-      geaendert.add(name.slice(0, -2));
       if (!r.size) {
         this.sql.exec("DELETE FROM saeulen WHERE name = ?", name);
         delete s.r[name];
@@ -199,12 +199,16 @@ export class Saeulen {
       this.sql.exec("INSERT OR REPLACE INTO saeulen VALUES (?, ?, ?, ?, ?)", name, s.v, daten.length, s.r[name][2], daten.buffer);
     }
     this.neu.clear();
-    for (const name of this.platz()) geaendert.add(name.slice(0, -2));
+    for (const name of this.platz()) geaendert.add(name);
     s.zeilen++;
     this.sql.exec("INSERT OR REPLACE INTO saeulen_stand VALUES (1, ?)", JSON.stringify({ v: s.v, tag: s.tag, zeilen: s.zeilen }));
-    const aus = {};
-    for (const n of geaendert) { const [dim, ab] = n.split("/"); (aus[dim] ??= {})[ab] = this.stand(n); }
-    return aus;
+    const alle = {}, aussen = {};
+    for (const name of geaendert) {
+      const [dim, ab, art] = name.split("/"), stand = this.stand(`${dim}/${ab}`);
+      (alle[dim] ??= {})[ab] = stand;
+      if (art === "a") (aussen[dim] ??= {})[ab] = [stand[0], 0];
+    }
+    return { alle, aussen };
   }
 
   stand(gegend) { return ARTEN.map((art) => this.s.r[`${gegend}/${art}`]?.[0] || 0); }

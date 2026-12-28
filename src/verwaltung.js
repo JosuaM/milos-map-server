@@ -653,7 +653,7 @@ export class Verwaltung {
       mitglieder: Object.entries(this.v.mitglieder || {}).map(([uuid, m]) => ({ uuid, ...m })),
       helfer: Object.entries(this.v.helfer || {}).map(([uuid, name]) => ({ uuid, name })),
       welten: this.welten(karte),
-      offen: this.v.auftraege.reduce((n, a) => n + Math.max(1, a.offen.length), 0),
+      offen: this.v.auftraege.reduce((n, a) => n + Math.max(1, a.offen.length + (a.goffen?.length || 0)), 0),
       wartet: this.v.auftraege.find((a) => a.fehler)?.fehler || "",
     };
   }
@@ -807,9 +807,10 @@ export class Verwaltung {
         break;
       case "team":
         if (!uuid) return { status: 400, daten: { fehler: typeof m.name === "string" ? "Spieler unbekannt" : "ungueltig" } };
+        this.v.team ??= {};
+        if (uuid !== this.v.besitzer && !Object.hasOwn(this.v.team, uuid) && Object.keys(this.v.team).length >= GRENZEN.team) return { status: 400, daten: { fehler: "Team ist voll" } };
         await reihe(() => {
-          this.v.team ??= {};
-          if (uuid !== this.v.besitzer && Object.keys(this.v.team).length < GRENZEN.team) {
+          if (uuid !== this.v.besitzer) {
             this.v.team[uuid] = this.p.spieler[uuid]?.name || String(m.name || "").slice(0, 16);
             this.verknuepfungPruefen(uuid);
             this.speichern();

@@ -166,7 +166,7 @@
         if (ws.readyState !== 1) return;
         ws.send("ping");
         clearTimeout(antwortUhr);
-        antwortUhr = setTimeout(() => { if (leitung === ws) { ws.onclose({ code: 0 }); ws.close(); } }, frist);
+        antwortUhr = setTimeout(() => { if (leitung === ws) { ws.onclose(); ws.close(); } }, frist);
       };
       ws.probe = () => ping(6000);
       puls = setInterval(() => ping(20000), 50000);
@@ -177,14 +177,15 @@
       if (typeof data === "string") empfang(data);
       else if (new Uint8Array(data, 0, 1)[0] === 2) schicht()?.teil(new DataView(data).getUint32(1, true), data.slice(5));   // 1 ist oeffentlich
     };
-    ws.onclose = (e) => {
+    ws.onclose = () => {
       clearInterval(puls);
       clearTimeout(antwortUhr);
       if (leitung !== ws) return;
       leitung = null;
       clearTimeout(erneuernUhr);
       abgemeldet("Verbindung getrennt.");
-      if (Date.now() - seit > 30000 || e.code === 1012) pause = 1000;   // 1012: Rechte neu, sofort mit frischer Zusage
+      // Nur was eine Weile hielt, beginnt wieder kurz: Legt der Server gleich wieder auf (auch mit 1012), wird es sonst eine Schleife.
+      if (Date.now() - seit > 30000) pause = 1000;
       spaeter();
     };
   }
@@ -206,7 +207,7 @@
         if (ticketFehler(e)) erneuernSpaeter(ws, bis);
         else zu("Anmeldung abgelaufen.");
       }
-    }, Math.max(1000, bis - Date.now() - VOR_ABLAUF_MS));
+    }, Math.max(30000, bis - Date.now() - VOR_ABLAUF_MS));
   }
   // Netz kurz weg: bis zum Ablauf noch einmal versuchen, danach schliesst der Server ohnehin.
   function erneuernSpaeter(ws, bis) {
@@ -218,7 +219,6 @@
     try { m = JSON.parse(text); } catch (e) { return; }
     if (m.angemeldet) {
       const a = m.angemeldet;
-      pause = 1000;
       const vorher = JSON.stringify({ ...zustand, bis: null });
       zustand = {
         angemeldet: true, voll: !!a.voll, rolle: a.rolle || "webleser", helfer: !!a.helfer, uuid: a.uuid || "", welten: a.welten || null,

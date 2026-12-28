@@ -2081,7 +2081,10 @@
   }
   function gemeinStand(m) {
     const neueE = m.e !== gemeinE || (m.r || 0) !== gemeinR;
-    if (neueE) { gemeinE = m.e; gemeinR = m.r || 0; gemeinNr = 0; }
+    if (neueE) {
+      gemeinE = m.e; gemeinR = m.r || 0; gemeinNr = 0;
+      saeulenHolenBald();   // auch die Saeulen von vorher koennen weg sein
+    }
     const zellen = {};
     const kachel = (dim, name) => {
       const [tx, tz] = name.split("_").map(Number), z = (zellen[dim] = zellen[dim] || new Set());
@@ -2182,6 +2185,7 @@
       const lauf = ++slLauf, ausweis = (gs && !geheimAus && gsAusweis) || zuAusweis || "", adresse = window.S26_GEMEINSCHAFT.replace(/^ws/, "http") + "saeulen";
       try {
         const a = await holen(adresse, { cache: "no-store", ...(ausweis ? { headers: { Authorization: "Bearer " + ausweis } } : {}) });
+        if (a.status === 429 || a.status >= 500) throw new Error("spaeter");
         const d = a.ok ? await a.json() : { r: {} };   // ein aelterer Kartenserver kennt keine Saeulen
         if (lauf === slLauf) saeulenSetzen({ adresse: adresse + "/", ausweis, dims: d.r || {} });
       } catch (e) {

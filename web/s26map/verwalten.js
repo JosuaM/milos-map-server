@@ -163,8 +163,10 @@
     const zusatz = andere ? "&karte=" + encodeURIComponent(karte) : "";
     // Im Rahmen laeuft genau die oeffentliche Karte (map/index.html); eigene Installationen haben nur map.html.
     el("webkarte").src = (installation ? "map.html?verwaltung" : "../map/?verwaltung") + zusatz;
-    el("zurKarte").href = installation ? "map.html" + zusatz.replace("&", "?") : "https://karte.example.org/" + encodeURIComponent(karte);
+    el("zurKarte").href = kartenLink(karte);
   }
+  const kartenLink = (id) => !installation ? "https://karte.example.org/" + encodeURIComponent(id)
+    : "map.html" + (id === installation.karte ? "" : "?karte=" + encodeURIComponent(id));
   let bereich = "karte", galerieTeil = "fotos", fotos = null;
   function adminAnsicht() {
     try { el("adminSeite").contentWindow.S26Ansicht?.(bereich); } catch (e) {}
@@ -1025,7 +1027,7 @@
       zeile.append(oben, neu("span", "klein", info.join(" · ") || "Noch nichts gemeldet"));
       const knoepfe = neu("div", "knoepfe");
       const ansehen = neu("button", "", "Ansehen");
-      ansehen.addEventListener("click", () => { location.href = k.id === "s26" ? "map.html" : "map.html?karte=" + encodeURIComponent(k.id); });
+      ansehen.addEventListener("click", () => { location.href = kartenLink(k.id); });
       const verwalten = neu("button", "", "Verwalten");
       verwalten.addEventListener("click", () => { location.href = "verwalten.html?karte=" + encodeURIComponent(k.id); });
       const umbenennen = neu("button", "", "Umbenennen");
@@ -1224,7 +1226,7 @@
     document.body.classList.add("zeichnet");
     const punkt = (e) => map.mouseEventToLatLng(e);
     flaeche.addEventListener("pointerdown", (e) => {
-      if (e.button) return;
+      if (e.button || zeichnet?.von) return;   // ein zweiter Finger beginnt kein zweites Rechteck
       e.stopPropagation();
       flaeche.setPointerCapture(e.pointerId);
       zeichnet.von = punkt(e);
