@@ -72,27 +72,27 @@
     return eintrag.warten;
   }
 
-  // Dunkle Linie mit hellem Rand, wo die Zelle links oder darueber ein anderes Biom hat.
+  // Wo eine Zelle links oder darueber ein anderes Biom hat, liegt eine Grenze. Als Strecken (in Bloecken, gerade Stuecke
+  // zusammengefasst) statt als Bild: so bleiben die Linien auch ganz nah scharf.
   function grenzen(k) {
-    if (k.bild) return k.bild;
-    const leinwand = document.createElement("canvas");
-    leinwand.width = leinwand.height = SEITE * 2;
-    const g = leinwand.getContext("2d"), z = k.zellen;
-    for (let y = 0; y < SEITE; y++) {
-      for (let x = 0; x < SEITE; x++) {
-        const hier = z[y * SEITE + x];
-        if (!hier) continue;
-        if (x && z[y * SEITE + x - 1] && z[y * SEITE + x - 1] !== hier) {
-          g.fillStyle = "rgba(16,20,24,.85)"; g.fillRect(x * 2, y * 2, 1, 2);
-          g.fillStyle = "rgba(255,255,255,.55)"; g.fillRect(x * 2 + 1, y * 2, 1, 2);
-        }
-        if (y && z[(y - 1) * SEITE + x] && z[(y - 1) * SEITE + x] !== hier) {
-          g.fillStyle = "rgba(16,20,24,.85)"; g.fillRect(x * 2, y * 2, 2, 1);
-          g.fillStyle = "rgba(255,255,255,.55)"; g.fillRect(x * 2, y * 2 + 1, 2, 1);
-        }
+    if (k.linien) return k.linien;
+    const z = k.zellen, aus = [];
+    const anders = (i, j) => z[i] && z[j] && z[i] !== z[j];
+    for (let x = 1; x < SEITE; x++) {
+      for (let y = 0, von = -1; y <= SEITE; y++) {
+        const da = y < SEITE && anders(y * SEITE + x, y * SEITE + x - 1);
+        if (da && von < 0) von = y;
+        if (!da && von >= 0) { aus.push([[x * 4, von * 4], [x * 4, y * 4]]); von = -1; }
       }
     }
-    return (k.bild = leinwand.toDataURL());
+    for (let y = 1; y < SEITE; y++) {
+      for (let x = 0, von = -1; x <= SEITE; x++) {
+        const da = x < SEITE && anders(y * SEITE + x, (y - 1) * SEITE + x);
+        if (da && von < 0) von = x;
+        if (!da && von >= 0) { aus.push([[von * 4, y * 4], [x * 4, y * 4]]); von = -1; }
+      }
+    }
+    return (k.linien = aus);
   }
 
   // Je zusammenhaengende Flaeche eine Stelle fuer den Namen (in der Flaeche, moeglichst mittig).
@@ -140,16 +140,19 @@
     return (await Promise.all(warten)).filter(Boolean);
   }
 
-  let linienLauf = 0, namenLauf = 0;
+  let linienLauf = 0, namenLauf = 0, zeichner = null;
   const linien = R.ebene({
     id: "biomgrenzen", name: "Biomgrenzen", reiter: "biome", vorgabeAus: true,
     async zeichne(gruppe, app) {
       const lauf = ++linienLauf, liste = await imBlick(app);
       if (lauf !== linienLauf) return;
       gruppe.clearLayers();
-      for (const { k, rx, rz } of liste) {
-        L.imageOverlay(grenzen(k), [app.latlng(rx * BLOCK, rz * BLOCK), app.latlng((rx + 1) * BLOCK, (rz + 1) * BLOCK)], { interactive: false }).addTo(gruppe);
-      }
+      const strecken = liste.flatMap(({ k, rx, rz }) => grenzen(k).map((s) => s.map(([x, z]) => app.latlng(rx * BLOCK + x, rz * BLOCK + z))));
+      if (!strecken.length) return;
+      zeichner ||= L.canvas({ padding: 0.5 });
+      const art = { renderer: zeichner, interactive: false, lineCap: "square" };
+      L.polyline(strecken, { ...art, color: "#101418", weight: 3, opacity: 0.85 }).addTo(gruppe);
+      L.polyline(strecken, { ...art, color: "#ffffff", weight: 1, opacity: 0.6 }).addTo(gruppe);
     },
     aus() { linienLauf++; },
   });

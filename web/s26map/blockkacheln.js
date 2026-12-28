@@ -2268,6 +2268,28 @@
     abgesagte.clear();
     kachelStandSenden();
   }
+  // Nach dem Zurueckholen (ALT+TAB, anderer Reiter) hat der Browser manchmal den Bildspeicher verworfen: Kacheln stehen
+  // als graues Gesprenkel da, und ein Zeichenhelfer antwortet nicht mehr. Dann alles frisch: neue Helfer, neu zeichnen.
+  let wegSeit = 0, frischUhr = 0;
+  function frischZeichnen() {
+    frischUhr = 0;
+    if (document.hidden) return;
+    const alte = arbeiter || [];
+    arbeiter = null;
+    for (const w of alte) { w.terminate(); auslastung.delete(w); }
+    offen.clear();
+    abgesagte.clear();
+    dateien.clear();
+    vergessen();
+    for (const teil of alleTeile()) aufnehmen(teil);
+    for (const ebene of ebenen) ebene.redraw();
+  }
+  const frischBald = () => { frischUhr ||= setTimeout(frischZeichnen, 200); };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) wegSeit = Date.now();
+    else if (wegSeit && Date.now() - wegSeit > 20000) { wegSeit = 0; frischBald(); }
+  });
+
   const gsSenden = () => { if (!geheimAus) for (const w of arbeiter || []) w.postMessage({ gs }); };
 
   function geheimStand(m) {
@@ -2486,6 +2508,11 @@
   }
 
   window.S26Bloecke = {
+    // Alle oeffentlichen Kacheln ("x_z") einer Dimension, fuer den Umriss der Karte (karte/umriss.js).
+    felder: (dim) => [...Object.keys(window.S26_BLOCKS?.dims?.[dim]?.t || {}), ...Object.keys(gk.dims[dim] || {}), ...(ueber.dims[dim] ? ueber.dims[dim].keys() : [])],
+    // Die Bloecke einer Kachel ({ id, h } je drei Ebenen, null: nichts da) und was ein Block ist: fuer inselrand.js.
+    spalten: (dim, tx, tz) => Promise.all([bloeckeHolen(), datei(dim, tx, tz, null)]).then(([, t]) => t),
+    block: (nummer) => ({ name: (blockname(nummer) || "").split("/")[0], wasser: !!(flagge(nummer) & WASSER) }),
     geschuetzt: geschuetzteSchicht,
     zusehenAusweis(t) {
       if (t === zuAusweis) return;
@@ -2650,6 +2677,7 @@
           else if (punkte >= d.cell / 2) feld.style.imageRendering = "pixelated";
           feld.malauftrag = Object.assign({}, auftrag);
           const g = feld.getContext("2d");
+          feld.addEventListener("contextlost", frischBald);
           const alle = helfer();
           if (!alle.length) {
             malen(g, auftrag).then(() => fertig(null, feld), (e) => fertig(e, feld));

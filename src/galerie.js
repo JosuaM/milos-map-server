@@ -34,9 +34,6 @@ export class Galerie {
       bilder: fotos.filter((f) => f.ordner === o.id && f.zustand === "frei").map((f) => ({ blob: f.blob, aufgenommen: f.aufgenommen })) }))
       .filter((o) => o.bilder.length);
   }
-  istOeffentlich(foto) {
-    return this.sql.exec("SELECT 1 FROM galerie_bild b JOIN galerie_ordner o ON o.id = b.ordner WHERE b.foto = ?", foto).toArray().length > 0;
-  }
 
   pruefen(id) {
     if (typeof id !== "string" || !this.sql.exec("SELECT 1 FROM galerie_ordner WHERE id = ?", id).toArray().length) throw new Fehler("nicht_gefunden", "Ordner");

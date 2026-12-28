@@ -77,7 +77,7 @@
     let halter = el.previousElementSibling?.classList.contains("sk-neben") ? el.previousElementSibling : null;
     if (!halter) {
       halter = neu("span", "sk-neben");
-      for (const [klasse, ziel, name, bild] of [["sk-team", VERWALTUNG, "Verwaltung (Team)", TEAM], ["sk-post", BRIEFKASTEN, "Briefkasten", BRIEF]]) {
+      for (const [klasse, ziel, name, bild] of [["sk-team", VERWALTUNG, "Team", TEAM], ["sk-post", BRIEFKASTEN, "Briefkasten", BRIEF]]) {
         const a = neu("a", klasse);
         a.href = ziel;
         a.target = "_top";

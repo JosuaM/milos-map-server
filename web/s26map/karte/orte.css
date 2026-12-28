@@ -10,12 +10,13 @@
 .or-aufgabe { display: block; width: 100%; margin-top: 4px; padding: 7px 10px; border: 0; border-radius: 8px; background: rgba(255,255,255,.09); color: #fff; font: inherit; text-align: left; cursor: pointer; }
 .or-vollbild { position: fixed; inset: 0; z-index: 5200; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.88); cursor: zoom-out; }
 .or-vollbild img { max-width: 94vw; max-height: 94vh; }
-.or-foto { position: relative; width: 28px; height: 28px; border-radius: 8px; background: #2d6fb0; border: 2px solid #fff; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
-.or-foto.wartet { background: #b27718; }
-.or-foto svg { width: 18px; height: 18px; fill: #fff; position: relative; }
-/* Blickrichtung: kleiner Pfeil, um die Mitte des Zeichens gedreht */
+/* wie auf der Karte der Mod (PhotoFeature.java): dunkles Quadrat mit Rand, Blickrichtung als kurzer Zeiger */
+.or-foto { position: relative; width: 24px; height: 24px; margin: 2px; background: #202020; border: 2px solid #9fb0c0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; }
+.or-foto:hover { border-color: #fff; }
+.or-foto.wartet { border-color: #e0a030; }
+.or-foto svg { width: 16px; height: 16px; fill: #fff; position: relative; }
 .or-foto i { position: absolute; inset: -2px; }
-.or-foto i::before { content: ""; position: absolute; left: 50%; top: -8px; margin-left: -5px; border: 5px solid transparent; border-top: 0; border-bottom: 7px solid #fff; }
+.or-foto i::before { content: ""; position: absolute; left: 50%; top: -9px; margin-left: -2px; width: 4px; height: 9px; background: #9fb0c0; }
 .or-fenster { width: 240px; max-width: 100%; }
 .or-fenster .kr-knopf { margin-top: 6px; }
 @media (max-width: 700px) {

@@ -37,7 +37,7 @@
   if (window.S26Konto) kontoDa();
   else {
     addEventListener('s26kontobereit', kontoDa, { once: true });
-    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=9'];
+    const fehlt = [!('S26_API' in window) && 's26map/config.js', !window.S26Account && 's26map/account.js', 'assets/konto.js?v=10'];
     for (const pfad of fehlt.filter(Boolean)) {
       const s = document.createElement('script');
       s.src = abs(pfad);

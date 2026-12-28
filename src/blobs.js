@@ -17,7 +17,7 @@ const ARTEN = {
 export const bildArt = (bytes) => Object.keys(ARTEN).find((art) => bytes.length >= GRENZEN.blob.mindestens && ARTEN[art](bytes)) || null;
 
 export class Blobs {
-  // teile: { sql, ablage, r2(), karte, budget() -> Bytes, secret(), bilder?() -> IMAGES, oeffentlich?(fotoId), jetzt? }
+  // teile: { sql, ablage, r2(), karte, budget() -> Bytes, secret(), bilder?() -> IMAGES, jetzt? }
   constructor(teile) {
     Object.assign(this, teile);
     this.jetzt ??= () => Date.now();
@@ -166,8 +166,8 @@ export class Blobs {
     const b = this.holen(id);
     if (!b) return null;
     const aufgaben = this.referenzen(id);
-    // Ein freigegebenes Foto in einem Galerie-Ordner zeigt die Webseite jedem.
-    if (aufgaben.some((t) => t.sichtbarkeit === "oeffentlich" || (t.typ === "foto" && t.daten.zustand === "frei" && this.oeffentlich?.(t.id)))) return "oeffentlich";
+    // Ein freigegebenes Foto zeigt die Webseite jedem, auf der Karte und in der Galerie.
+    if (aufgaben.some((t) => t.sichtbarkeit === "oeffentlich" || (t.typ === "foto" && t.daten.zustand === "frei"))) return "oeffentlich";
     if (!a) return null;
     if (aufgaben.some((t) => sieht(a, t)) || istTeam(a) || b.uploader === (a.uuid || a.discord)) return "privat";
     return null;

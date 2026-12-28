@@ -102,7 +102,7 @@ function seiten(env) {
   return [haupt.origin, ...String(weitere).split(",").map((s) => s.trim()).filter(Boolean).map((s) => new URL(s).origin), ...(insel ? LOKAL : [])];
 }
 // Wohin zurueck auf dieser Adresse: eine Seite neben map.html ("dorf.html") oder der Rahmen ("/s26", "/map/").
-const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/(?:(?:seiten|stats|mod|s26map)\/(?:[\w-][\w.-]{0,40})?|[a-z0-9][a-z0-9-]{0,30}\/?|index\.html)?)$/;
+const ZURUECK = /^(?:[\w.-]{1,40}\.html|\/admin\/admin(?:\.html)?|\/[Tt]eam|\/(?:(?:seiten|stats|mod|s26map)\/(?:[\w-][\w.-]{0,40})?|[a-z0-9][a-z0-9-]{0,30}\/?|index\.html)?)$/;
 function rueckweg(env, seite, back) {
   const basis = new URL(env.SITE_URL);
   const ziel = new URL(seiten(env).includes(seite) ? seite + basis.pathname : basis);

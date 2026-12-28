@@ -291,8 +291,8 @@ export default {
       if (!/^Bearer [^\s]{1,2048}$/.test(request.headers.get("Authorization") || "") && !(blobs && !post)) return privat({ ok: false, fehler: "kein_recht" }, 401);
       return env.RAUM.get(env.RAUM.idFromName(karte), { locationHint: "weur" }).fetch(request);
     }
-    // Galerie der Webseite (galerie.js): nur Ordner und Bildnummern, fuer jeden.
-    const galerie = /^\/([a-z0-9]{1,24})\/galerie$/.exec(url.pathname);
+    // Galerie der Webseite (galerie.js: nur Ordner und Bildnummern) und die freigegebenen Fotos auf der Karte, fuer jeden.
+    const galerie = /^\/([a-z0-9]{1,24})\/(?:galerie|fotos)$/.exec(url.pathname);
     if (galerie && request.method === "GET" && Object.hasOwn(kmap, galerie[1])) {
       return env.RAUM.get(env.RAUM.idFromName(galerie[1]), { locationHint: "weur" }).fetch(request);
     }
@@ -732,6 +732,10 @@ export class Karte extends DurableObject {
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
     if (was === "saeulen" && request.method === "GET") return this.saeulenLesen(request, url, karte);
+    if (was === "fotos" && request.method === "GET") {
+      const fotos = nurAngemeldet(this.env, karte) ? [] : this.kanal.fotosOeffentlich();
+      return Response.json({ fotos }, { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
+    }
     if (was === "galerie" && request.method === "GET") {
       // Eine Karte nur fuer Angemeldete zeigt auch ihre Galerie nicht oeffentlich.
       const ordner = nurAngemeldet(this.env, karte) ? [] : this.kanal.galerie.oeffentlich();

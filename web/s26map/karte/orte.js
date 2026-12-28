@@ -138,18 +138,39 @@
     return box;
   }
 
-  R.ebene({
-    id: "fotos", name: "Fotos", reiter: "wegpunkte", ab: "webleser", sichtbar: () => V.objekte("foto").length > 0,
+  // Freigegebene Fotos sieht jeder, auch ohne Anmeldung (GET fotos). Wer angemeldet ist, bekommt dieselben (und eigene, die noch
+  // warten) ueber die Leitung: die gehen vor.
+  let offene = [];
+  function alleFotos() {
+    const eigene = V.objekte("foto"), da = new Set(eigene.map((o) => o.id));
+    return eigene.concat(offene.filter((o) => !da.has(o.id)));
+  }
+  async function offeneHolen() {
+    const basis = String(window.S26_GEMEINSCHAFT || "").replace(/^ws/, "http");
+    if (!basis || document.hidden) return;
+    const d = await fetch(basis + "fotos").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (!d || !Array.isArray(d.fotos) || JSON.stringify(d.fotos) === JSON.stringify(offene)) return;
+    offene = d.fotos;
+    fotos.neu();
+    R.leisteNeu();
+  }
+
+  const fotos = R.ebene({
+    id: "fotos", name: "Fotos", reiter: "wegpunkte", sichtbar: () => alleFotos().length > 0,
     zeichne(gruppe, a) {
       const w = window.S26Wegpunkte ? window.S26Wegpunkte.weltId() : null, lage = a.lage();
       if (w === undefined) return;
-      for (const o of V.objekte("foto")) {
+      for (const o of alleFotos()) {
         if (!o.ort || o.dimension !== lage.basis || (w !== null && o.welt !== w)) continue;
         L.marker(a.latlng(o.ort.x, o.ort.z), { icon: zeichen(o.daten), keyboard: false, zIndexOffset: 400 })
           .bindPopup(() => fotoFenster(o), { minWidth: 240, maxWidth: 320 }).addTo(gruppe);
       }
     },
   });
+
+  offeneHolen();
+  setInterval(offeneHolen, 300000);
+  document.addEventListener("visibilitychange", offeneHolen);
 
   let wer = "";
   V.beiAenderung((was) => {

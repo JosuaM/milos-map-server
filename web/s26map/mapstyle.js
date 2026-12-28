@@ -90,42 +90,14 @@
     </svg>`;
   }
 
-  // Kamera-Symbol (7x5) fuer Foto-Marker
-  const CAM = ["..###..", "#######", "##.#.##", "##.#.##", "#######"];
-  function camRects(x0, y0, fill) {
-    let out = "";
-    CAM.forEach((row, r) => [...row].forEach((c, i) => { if (c === "#") out += `<rect x="${x0 + i}" y="${y0 + r}" width="1" height="1" fill="${fill}"/>`; }));
-    return out;
-  }
-  function photoPennantSvg(color, w, h) {
-    return `<svg viewBox="0 0 ${GW} ${GH}" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">
-      <path d="M1 0H12L13 1V10L7 16H6L0 10V1Z" fill="${shade(color, 0.3)}"/>
-      <path d="M1 1H12V10L7 15H6L1 10Z" fill="${color}"/>
-      <path d="M1 1H12V2H1Z" fill="#ffffff" fill-opacity="0.22"/>
-      ${camRects(4, 4, shade(color, 0.28))}
-      ${camRects(3, 3, "#ffffff")}
-    </svg>`;
-  }
+  // Foto-Zeichen wie auf der Karte der Mod (photos/PhotoFeature.java): dunkles Quadrat mit Rand, darin das Bild-Symbol.
+  const fotoSvg = () => `<span class="wp-foto"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 3H3v18h18zM5 19V5h14v14zm2-3l3-4 2 2.500 3-3.500 3 5z"/></svg></span>`;
 
-  // Wegpunkt-Zeichen wie auf der grossen Karte der Mod Milo's Map (waypoints/Waypoints.java, draw): ein Quadrat von 6 x 6
-  // Spielpixeln mit 1 Pixel dunklem Rand, beim Ueberfahren weiss, Name darunter. Hier ist ein Spielpixel 3 Bildschirmpixel.
-  // Farbe wie dort (waypoints/Colors.java): die naechste der 16 Minecraft-Farben, ohne Angabe Gelb.
-  const ARROW = 9, ICON_SIZE = 40, MARKE = 24;
-  const MC_FARBEN = ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#ffaa00", "#aaaaaa",
-    "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"];
-  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  function wegpunktFarbe(m) {
-    if (!/^#[0-9a-f]{6}$/i.test(m.color || "")) return MC_FARBEN[14];
-    const gesucht = rgb(m.color);
-    const weit = (hex) => rgb(hex).reduce((summe, v, i) => summe + (gesucht[i] - v) ** 2, 0);
-    return MC_FARBEN.reduce((beste, hex) => (weit(hex) < weit(beste) ? hex : beste), MC_FARBEN[14]);
-  }
-  function arrowSvg(color) {
-    return `<svg viewBox="0 0 13 6" width="15" height="${ARROW}" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
-      <path d="M0 0H13L7 6H6Z" fill="${color}"/>
-    </svg>`;
-  }
-
+  // Wegpunkt-Zeichen wie auf der grossen Karte der Mod Milo's Map (waypoints/Marker.java): ein kleiner Kreis in der Farbe des
+  // Punkts mit dunklem Rand, mit Symbol ein dunkler Kreis mit farbigem Ring; unter der Maus wird der Rand weiss.
+  const MARKE = 18, SYMBOL = 30;
+  const SYMBOL_FARBE = { dorf: "#f2cf55", schaufel: "#e8913a" };
+  const wegpunktFarbe = (m) => (/^#[0-9a-f]{6}$/i.test(m.color || "") ? m.color : SYMBOL_FARBE[m.icon] || "#ffff55");
   function fmtDate(d) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
     return m ? `${m[3]}.${m[2]}.${m[1]}` : String(d || "");
@@ -221,12 +193,6 @@
   }
 
   // Nur die Spitze des Wimpels (bleibt sichtbar, wenn das Namensfeld aufgeht)
-  function tipSvg(color) {
-    return `<svg viewBox="0 0 ${GW} 6" width="${W}" height="${TIP_H}" shape-rendering="crispEdges" aria-hidden="true">
-      <path d="M0 0H13L7 6H6Z" fill="${shade(color, 0.3)}"/>
-      <path d="M1 0H12L7 5H6Z" fill="${color}"/>
-    </svg>`;
-  }
 
   // Kleine Symbole fuer die Ein-/Ausschalter oben links
   function legendMarkerSvg() {
@@ -278,25 +244,25 @@
       const p = photos[Math.floor(Math.random() * photos.length)];
       photoHtml = `<img class="pin-photo" src="${esc(fileUrl(p.src))}" alt="" decoding="async"><div class="pin-photo-date">${esc(fmtDate(p.date))}${photos.length > 1 ? " · " + photos.length + " Fotos" : ""}</div>`;
     }
-    const flat = !!icon;   // Symbol: ohne Wimpel, nur mit Pfeil darunter
-    const iconSize = (icon && iconDef(icon).size) || ICON_SIZE;
-    const w = zeichen ? MARKE : icon ? iconSize : W, h = zeichen ? MARKE : icon ? iconSize + ARROW : H;
-    const tipH = zeichen ? MARKE : flat ? ARROW : TIP_H;
+    const punkt = zeichen || !!icon;   // wie in der Mod: Kreis oder Symbol im Kreis, die Mitte sitzt auf der Stelle
+    const w = zeichen ? MARKE : icon ? SYMBOL : 24, h = w;
+    const tipH = h;
+    const unten = hasCoords ? [m.coordX, m.coordY, m.coordZ].filter(v => v != null).join(" ") : "";
     const full = zeichen ? `<span class="wp-zeichen" style="background:${wegpunktFarbe(m)}"></span>`
-      : icon ? iconSvg(icon, iconSize) + arrowSvg(color)
-      : photoPennantSvg(color, W, H);
+      : icon ? `<span class="wp-symbol" style="--ring:${wegpunktFarbe(m)}">${iconSvg(icon, 20)}</span>`
+      : fotoSvg();
     // Beim Aufklappen steht bei genau einem Mitglied dessen Kopf direkt neben dem Namen
     const solo = !isPhoto && !opts.noDetails && users.length === 1;
-    const tip = zeichen ? "" : flat ? arrowSvg(color) : tipSvg(color);
+    const tip = "";
     return L.divIcon({
       className: "",
       iconSize: [w, h],
-      iconAnchor: [w / 2, zeichen ? h / 2 : h],   // das Zeichen sitzt mit der Mitte auf der Stelle
-      html: `<div class="label-marker ${zeichen ? "wp" : flat ? "head" : ""} ${isPhoto ? "photo" : ""} ${solo ? "solo" : ""} ${opts.extraClass || ""}" style="--mc:${color};--tip:${tipH}px;width:${w}px;height:${h}px">
+      iconAnchor: [w / 2, punkt || isPhoto ? h / 2 : h],   // das Zeichen sitzt mit der Mitte auf der Stelle
+      html: `<div class="label-marker ${punkt ? "wp" : ""} ${isPhoto ? "photo" : ""} ${solo ? "solo" : ""} ${opts.extraClass || ""}" style="--mc:${color};--tip:${tipH}px;width:${w}px;height:${h}px">
         <div class="label-marker-dot pin-full">${full}</div>
         <div class="pin-tip">${tip}</div>
         <div class="pin-box">
-          <div class="pin-title">${esc(markerName(m) || "Marker")}</div>${solo ? userButton(users[0], users[0], "pin-solo") : ""}${photoHtml}${more}
+          <div class="pin-title">${esc(markerName(m) || "Marker")}</div>${punkt && unten ? `<div class="pin-unten">${esc(users.length ? users.join(", ") : unten)}</div>` : ""}${solo ? userButton(users[0], users[0], "pin-solo") : ""}${photoHtml}${more}
         </div>
       </div>`
     });
@@ -392,10 +358,18 @@
     .label-marker.wp .label-marker-dot { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; filter: none; }
     .label-marker.wp.show .pin-full, .label-marker.wp.open .pin-full { display: flex; }
     .label-marker.wp .pin-tip { display: none; }
-    .wp-zeichen { display: block; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid #101010; }
+    .wp-zeichen { display: block; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid #101010; border-radius: 50%; }
     .label-marker.wp.show .wp-zeichen, .label-marker.wp.open .wp-zeichen { border-color: #fff; }
+    .wp-symbol { display: grid; place-items: center; box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; background: rgba(24,28,32,.88); border: 3px solid var(--ring); }
+    .wp-symbol .pin-icon, .wp-symbol svg { width: 20px; height: 20px; }
+    .label-marker.wp.show .wp-symbol, .label-marker.wp.open .wp-symbol { border-color: #fff; }
+    .wp-foto { display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin: 0 auto; background: #202020; border: 2px solid #9fb0c0; color: #fff; }
+    .wp-foto svg { width: 16px; height: 16px; }
+    .label-marker.photo.show .wp-foto { border-color: #fff; }
+    .pin-unten { display: none; color: #b0b8c0; font-size: 14px; }
+    .label-marker.wp.show:not(.open) .pin-unten { display: block; }
     .label-marker.wp.show:not(.open) .pin-user { display: none; }
-    .label-marker.wp.show:not(.open) .pin-box { top: 22px; bottom: auto; min-width: 0; padding: 2px 6px 3px; border: 0; background: rgba(0,0,0,.69); animation: none; font-size: 15px; text-shadow: 2px 2px 0 #3a3a3a; }
+    .label-marker.wp.show:not(.open) .pin-box { top: calc(100% + 4px); bottom: auto; min-width: 0; padding: 2px 6px 3px; border: 0; background: rgba(16,20,24,.63); animation: none; font-size: 15px; text-shadow: 2px 2px 0 #3a3a3a; }
     .pin-copy {
       margin: 8px 0 2px; padding: 4px 14px; cursor: pointer; color: #fff; font: inherit; font-size: 17px;
       text-shadow: 2px 2px 0 #3a3a3a; background: #6f6f6f; border: 2px solid #000;
