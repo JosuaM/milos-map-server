@@ -8,6 +8,12 @@
   // KREUZ: Kleinzeug ohne feste Form (Blumen, Saat, Fackeln), gezeichnet als gekreuzte Flaechen mit seinem Bild; sein Quader nennt nur Platz
   // und Hoehe. FLAMME: Ueber den Quadern brennt ein Feuer. Wie in der Mod (core/Pillars.java).
   const KREUZ = 8, FLAMME = 16;
+  // NASS: Der Block steht voll Wasser (Korallen, Seegras, nasse Treppen): Um ihn wird das Wasser gezeichnet. Wie Pillars.WET.
+  const NASS = 32, WASSERSTAND = 0.89, WASSERBLAU = 0x3f76e4;
+  const WASSERART = { name: "minecraft:water", flags: WASSER, farbe: WASSERBLAU, quader: [] };
+  const nass = (r) => !!(r.art.flags & NASS) || r.art.name.split("/")[0] === "minecraft:water";
+  // Liegt flach oder klebt an einer Flaeche: Darunter gehoert der Boden dazu, geneigt wird es nicht (Relief3d.lies).
+  const liegt = (art) => /(_petals|wildflowers|leaf_litter|sculk_vein|glow_lichen|vine|resin_clump|redstone_wire)$/.test(art.name.split("/")[0].split("#")[0]);
   const ARM = 0.45, FACKEL = 2.5;   // Ausladung der gekreuzten Flaechen; so viel groesser ist eine stehende Fackel von oben
   const LEER = [];
 
@@ -93,6 +99,37 @@
   const boden = (s, y) => bis(s, y).find((r) => r.seiten & OBEN && r.art.flags & DECKT) || null;
 
   // ---------- Das Netz ----------
+  // Was steht (Pflanzen, Fackeln, Zaeune, Laternen), lehnt sich je Block Hoehe so weit nach Norden: Senkrecht von oben saehe man sonst nur
+  // seine Kante, also einen Punkt auf dem Boden. Hoechstens HOECHST Bloecke, damit Bambus nicht quer ueber die Karte liegt. Wie in der Mod
+  // (core/Relief3d.java, LEAN und upright).
+  const NEIGUNG = 0, HOECHST = 1;   // 0: Nah schaut die Karte wie beim Fliegen, jede Neigung wich vom Spiel ab
+  // Ob der Block frei steht; was an einer Wand haengt, nicht (es verschwaende in ihr).
+  function steht(art) {
+    const name = art.name.split("/")[0].split("#")[0];
+    if (liegt(art) || art.flags & NASS) return false;   // unter Wasser gerade: geneigt ragte es heraus
+    if (/(wall_torch|wall_sign|wall_banner|wall_hanging_sign|_pane|banner)$/.test(name)) return false;
+    if (art.flags & KREUZ) return true;
+    const q = art.quader;
+    if (!q.length) return false;
+    if (/(_fence|_wall|_sign)$/.test(name)) return true;
+    return q.every(([x0, , z0, x1, , z1]) => x1 - x0 <= 8 && z1 - z0 <= 8);
+  }
+  // Ob die Form den ganzen Boden ihres Blocks deckt.
+  const deckt = (art) => !(art.flags & KREUZ) && !liegt(art) && (!art.quader.length || art.quader.some(([x0, , z0, x1, , z1]) => x0 <= 1 && z0 <= 1 && x1 >= 15 && z1 >= 15));
+  // Kleine Versetzung von Gras und Blumen, aus der Stelle gerechnet wie im Spiel.
+  function versatz(x, z, sinkt) {
+    let s = BigInt.asIntN(64, BigInt(x) * 3129871n) ^ BigInt.asIntN(64, BigInt(z) * 116129781n);
+    s = BigInt.asIntN(64, s * s * 42317861n + s * 11n) >> 16n;
+    const teil = (ab) => Number((s >> ab) & 15n) / 15;
+    return [(teil(0n) - 0.5) * 0.5, sinkt ? (teil(4n) - 1) * 0.2 : 0, (teil(8n) - 0.5) * 0.5];
+  }
+  // Vierteldrehungen einer Seerose gegenueber dem Modell (Zufall 42): wie das Spiel aus der Stelle (java.util.Random, nextInt(4)).
+  const wurf = (saat) => Number((((BigInt.asUintN(48, saat ^ 0x5deece66dn) * 0x5deece66dn + 0xbn) & 0xffffffffffffn) >> 46n));
+  function drehung(x, y, z) {
+    let s = BigInt.asIntN(64, BigInt(x) * 3129871n) ^ BigInt.asIntN(64, BigInt(z) * 116129781n) ^ BigInt(y);
+    s = BigInt.asIntN(64, s * s * 42317861n + s * 11n) >> 16n;
+    return (wurf(s) - wurf(42n)) & 3;
+  }
   // Zahlen je Ecke: x, z, Hoehe ueber dem Grund, u, v (in Bloecken), Kachel (-1: das flache Bild), Helligkeit, Hoehe ueber dem Fuss der Wand.
   const ZAHLEN = 8;
   const HELL = { [NORD]: 0.8, [SUED]: 0.8, [OST]: 0.62, [WEST]: 0.62 };   // wie im Spiel
@@ -117,20 +154,27 @@
   // n: Kante des Stuecks. saeulen(x, z): die Stuecke der Saeule oder null (dort zeichnet licht.js netz()). sicht(x, z): Hoehe, auf die man
   // von oben sieht (auch ein paar Bloecke neben dem Stueck). grund: Hoehen an den Blockecken (licht.js grundhoehe). kachel(art, ton, seite):
   // Nummer der Kachel (seite 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen bzw. der Flamme). klar(art): durchscheinend. fest und durch sammeln die Vierecke.
-  function netz({ n, saeulen, sicht, grund, kachel, klar, fest, durch }) {
+  // modell(art): die Flaechen des Spielmodells { versetzt, sinkt, flaechen: [[bild, getoent, licht, 12 Ecken, 8 Bildstellen]] } oder null;
+  // modellkachel(bild, art, ton): ihre Kachel; ursprung: Weltstelle der Nordwestecke (fuer die Versetzung).
+  function netz({ n, saeulen, sicht, grund, kachel, klar, fest, durch, modell = () => null, modellkachel, ursprung = { x: 0, z: 0 } }) {
     const g = (x, z) => {
       const x0 = Math.min(n - 1, Math.floor(x)), z0 = Math.min(n - 1, Math.floor(z)), u = x - x0, v = z - z0, i = z0 * (n + 1) + x0;
       return (grund[i] * (1 - u) + grund[i + 1] * u) * (1 - v) + (grund[i + n + 1] * (1 - u) + grund[i + n + 2] * u) * v;
     };
+    // Fuer den Block, der gerade gebaut wird: ob er sich neigt und worauf er steht.
+    let geneigt = false, stand = 0;
+    const neige = (h) => (geneigt ? -NEIGUNG * Math.max(0, Math.min(HOECHST, h - stand)) : 0);
     const oben = (ziel, x0, z0, x1, z1, h, k, hell) => {
-      ziel.ecke(x0, z0, h - g(x0, z0), x0, z0, k, hell, FREI); ziel.ecke(x1, z0, h - g(x1, z0), x1, z0, k, hell, FREI);
-      ziel.ecke(x0, z1, h - g(x0, z1), x0, z1, k, hell, FREI); ziel.ecke(x1, z1, h - g(x1, z1), x1, z1, k, hell, FREI);
+      const n0 = neige(h);
+      ziel.ecke(x0, z0 + n0, h - g(x0, z0), x0, z0, k, hell, FREI); ziel.ecke(x1, z0 + n0, h - g(x1, z0), x1, z0, k, hell, FREI);
+      ziel.ecke(x0, z1 + n0, h - g(x0, z1), x0, z1, k, hell, FREI); ziel.ecke(x1, z1 + n0, h - g(x1, z1), x1, z1, k, hell, FREI);
     };
     // Von a nach b, von aussen gesehen von links nach rechts.
     const wand = (ziel, ax, az, bx, bz, von, unter, k, hell, fuss, ausgleich) => {
       const g0 = g(ax, az), g1 = g(bx, bz), u0 = ausgleich(ax, az), u1 = ausgleich(bx, bz), f0 = von - fuss, f1 = unter - fuss;
-      ziel.ecke(ax, az, von - g0, u0, -von, k, hell, f0); ziel.ecke(bx, bz, von - g1, u1, -von, k, hell, f0);
-      ziel.ecke(ax, az, unter - g0, u0, -unter, k, hell, f1); ziel.ecke(bx, bz, unter - g1, u1, -unter, k, hell, f1);
+      const n0 = neige(von), n1 = neige(unter);
+      ziel.ecke(ax, az + n0, von - g0, u0, -von, k, hell, f0); ziel.ecke(bx, bz + n0, von - g1, u1, -von, k, hell, f0);
+      ziel.ecke(ax, az + n1, unter - g0, u0, -unter, k, hell, f1); ziel.ecke(bx, bz + n1, unter - g1, u1, -unter, k, hell, f1);
     };
     const LAENGS = { [SUED]: (x) => x, [NORD]: (x) => -x, [OST]: (x, z) => -z, [WEST]: (x, z) => z };
     const flaeche = (ziel, richtung, x0, z0, x1, z1, von, unter, k, hell, fuss) => {
@@ -154,8 +198,9 @@
     // Eine Flaeche von a nach b, einen Block hoch ab unten; sie ist nur von einer Seite zu sehen, darum meist gleich noch einmal zurueck.
     const blatt = (ziel, ax, az, bx, bz, unten, k, hell) => {
       const g0 = g(ax, az), g1 = g(bx, bz);
-      ziel.ecke(ax, az, unten + 1 - g0, 0, 0, k, hell, FREI); ziel.ecke(bx, bz, unten + 1 - g1, 1, 0, k, hell, FREI);
-      ziel.ecke(ax, az, unten - g0, 0, 1, k, hell, FREI); ziel.ecke(bx, bz, unten - g1, 1, 1, k, hell, FREI);
+      const n0 = neige(unten + 1), n1 = neige(unten);
+      ziel.ecke(ax, az + n0, unten + 1 - g0, 0, 0, k, hell, FREI); ziel.ecke(bx, bz + n0, unten + 1 - g1, 1, 0, k, hell, FREI);
+      ziel.ecke(ax, az + n1, unten - g0, 0, 1, k, hell, FREI); ziel.ecke(bx, bz + n1, unten - g1, 1, 1, k, hell, FREI);
     };
     const beide = (ziel, ax, az, bx, bz, unten, k, hell) => { blatt(ziel, ax, az, bx, bz, unten, k, hell); blatt(ziel, bx, bz, ax, az, unten, k, hell); };
     const gekreuzt = (ziel, cx, cz, unten, k, hell) => {
@@ -176,6 +221,137 @@
       ziel.ecke(x0, z0, h - g(x0, z0), 0, 0, k + 100000, hell, FREI); ziel.ecke(x1, z0, h - g(x1, z0), 1, 0, k + 100000, hell, FREI);
       ziel.ecke(x0, z1, h - g(x0, z1), 0, 1, k + 100000, hell, FREI); ziel.ecke(x1, z1, h - g(x1, z1), 1, 1, k + 100000, hell, FREI);
     };
+    // Ein Eckpunkt eines Modells; liegt er durch die Versetzung neben dem Stueck, zaehlt der Grund am Rand.
+    const imStueck = (v) => Math.max(0, Math.min(n, v));
+    // Wie hell das Spiel die Oberseite von Ackerboden zeigt: frei stehend ganz, im Feld etwas dunkler, einzeln im Boden kaum beleuchtet.
+    const ackerlicht = (x, z, y, seiten) => {
+      let feld = false;
+      for (const [r, dx, dz] of RICHTUNGEN) {
+        if (!(seiten & r)) continue;
+        const nx = x + dx, nz = z + dz, s = nx < 0 || nz < 0 || nx >= n || nz >= n ? null : saeulen(nx, nz);
+        const dort = s && s.find((o) => o.oben >= y && unterste(o) <= y);
+        if (!dort || !/^minecraft:(farmland|dirt_path)(\/|$)/.test(dort.art.name)) return 1;
+        feld = true;
+      }
+      return feld ? 0.75 : 0.45;
+    };
+    // Die Flaechen des Spielmodells je Block der Saeule; was am Rand liegt und verdeckt ist, faellt weg. Wie Relief3d.model().
+    const formen = (ziel, m, x, z, { oben: top, zahl, art, seiten, ton }, boden) => {
+      const [vx, vy, vz] = m.versetzt ? versatz(ursprung.x + x, ursprung.z + z, m.sinkt) : [0, 0, 0];
+      const gedreht = art.name.split("/")[0] === "minecraft:lily_pad";
+      for (let y = top - zahl + 1; y <= top; y++) {
+        const dreh = gedreht ? drehung(ursprung.x + x, y, ursprung.z + z) : 0;
+        const dach = boden !== null && y >= boden ? 1 : unterDach(x, z, top);
+        // Im Boden eingelassener Ackerboden bekommt im Spiel nur wenig Licht.
+        const acker = art.name.split("/")[0] === "minecraft:farmland" ? ackerlicht(x, z, top, seiten) : 1;
+        for (const f of m.flaechen) {
+          const xs = [f[3], f[6], f[9], f[12]], ys = [f[4], f[7], f[10], f[13]], zs = [f[5], f[8], f[11], f[14]];
+          for (let t = 0; t < dreh; t++) for (let i = 0; i < 4; i++) { const alt = xs[i]; xs[i] = 16 - zs[i]; zs[i] = alt; }
+          const ax = xs[1] - xs[0], ay = ys[1] - ys[0], az = zs[1] - zs[0], bx = xs[2] - xs[0], by = ys[2] - ys[0], bz = zs[2] - zs[0];
+          const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, lang = Math.hypot(nx, ny, nz);
+          if (lang < 1e-6 || ny / lang < -0.7) continue;   // Unterseiten sieht von oben niemand
+          const alle = (v, wert) => v.every((w) => Math.abs(w - wert) < 0.02);
+          if (alle(ys, 16) && ny > 0 && !(y === top && seiten & OBEN)) continue;
+          if ((alle(xs, 0) && nx < 0 && !(seiten & WEST)) || (alle(xs, 16) && nx > 0 && !(seiten & OST)) ||
+              (alle(zs, 0) && nz < 0 && !(seiten & NORD)) || (alle(zs, 16) && nz > 0 && !(seiten & SUED))) continue;
+          const k = modellkachel(f[0], art, f[1] ? ton : -1);
+          if (k < 0) continue;
+          // Die Ecken stehen gegen den Uhrzeigersinn (p0 bis p3); der Sammler will oben links, oben rechts, unten links, unten rechts.
+          for (const i of [0, 3, 1, 2]) {
+            const wx = x + xs[i] / 16 + vx, wz = z + zs[i] / 16 + vz, h = y - 1 + vy + ys[i] / 16;
+            const u = Math.max(0.002, Math.min(0.998, f[15 + 2 * i])), v = Math.max(0.002, Math.min(0.998, f[16 + 2 * i]));
+            ziel.ecke(wx, wz + neige(h), h - g(imStueck(wx), imStueck(wz)), u, v, k, f[2] * dach * (ny > 0 && alle(ys, 15) ? acker : 1), FREI);
+          }
+        }
+      }
+    };
+    // Das Wasser um einen Block, der voll davon steht (Relief3d.water). Jenseits des Stuecks gilt der Nachbar als nass.
+    const nassDort = (x, z, y) => {
+      if (x < 0 || z < 0 || x >= n || z >= n) return true;
+      const s = saeulen(x, z), r = s && s.find((r) => r.oben >= y && unterste(r) <= y);
+      return !!r && nass(r);
+    };
+    const wasser = (x, z, s, i) => {
+      const { oben: top, zahl, seiten, ton } = s[i], farbe = ton < 0 ? WASSERBLAU : ton;
+      const darueberNass = i > 0 && unterste(s[i - 1]) === top + 1 && nass(s[i - 1]);
+      geneigt = false;
+      for (let y = top; y > top - zahl; y--) {
+        // 0.85 statt 0.89: Sonst verschwaende eine nasse Truhe ganz darunter (Relief3d.SUNK).
+        const offen = y === top && !darueberNass, h = offen ? y - 1 + 0.85 : y;
+        for (const [r, dx, dz] of RICHTUNGEN) {
+          if (!(seiten & r) || nassDort(x + dx, z + dz, y)) continue;
+          const k = kachel(WASSERART, farbe, r & (NORD | SUED) ? 1 : 2);
+          // Eine Spur weiter innen, wie im Spiel: Was vom Block selbst aussen liegt, bleibt ungetruebt.
+          if (k >= 0) flaeche(durch, r, x + 0.003, z + 0.003, x + 0.997, z + 0.997, h, y - 1, k, HELL[r], y - 2);
+        }
+        if (offen) {
+          const k = kachel(WASSERART, farbe, 0);
+          if (k >= 0) oben(durch, x, z, x + 1, z + 1, h, k, unterDach(x, z, top));
+        }
+      }
+    };
+    // Lava an der Oberflaeche und fliessendes Wasser haben eine schraege Oberflaeche wie im Spiel (Relief3d.pour).
+    const kurz = (r) => r.art.name.split("/")[0];
+    const fliesst = (q) => q.length === 1 && q[0][0] === 0 && q[0][2] === 0 && q[0][3] === 16 && q[0][5] === 16;
+    const fluessig = (s, i) => {
+      const r = s[i], name = kurz(r), q = r.art.quader;
+      if (name === "minecraft:lava") return q.length ? fliesst(q) : !(i > 0 && unterste(s[i - 1]) === r.oben + 1 && kurz(s[i - 1]) === name);
+      return name === "minecraft:water" && fliesst(q);
+    };
+    const standIn = (x, z, y, name, offen) => {
+      const s = x < 0 || z < 0 || x >= n || z >= n ? null : saeulen(x, z);
+      if (s) {
+        for (let i = 0; i < s.length; i++) {
+          const r = s[i];
+          if (r.oben < y || unterste(r) > y) continue;
+          if (kurz(r) !== name) return r.art.quader.length ? 0 : -1;
+          if (r.oben > y || (i > 0 && unterste(s[i - 1]) === y + 1 && kurz(s[i - 1]) === name)) return 1;
+          return r.art.quader.length ? r.art.quader[0][4] / 16 : WASSERSTAND;
+        }
+      }
+      return offen ? 0 : -1;
+    };
+    const eckstand = (eigen, a, b, schraeg) => {
+      if (a >= 1 || b >= 1) return 1;
+      let summe = 0, gewicht = 0;
+      const dazu = (v) => { if (v >= 0) { const g = v >= 0.8 ? 10 : 1; summe += v * g; gewicht += g; } };
+      if (a > 0 || b > 0) { if (schraeg >= 1) return 1; dazu(schraeg); }
+      dazu(eigen); dazu(a); dazu(b);
+      return summe / gewicht;
+    };
+    const giessen = (ziel, x, z, s, i) => {
+      const r = s[i], name = kurz(r), top = r.oben, { seiten, art, ton, zahl } = r;
+      const drueber = i > 0 && unterste(s[i - 1]) === top + 1 && kurz(s[i - 1]) === name;
+      const eigen = drueber ? 1 : art.quader.length ? art.quader[0][4] / 16 : WASSERSTAND;
+      const nord = standIn(x, z - 1, top, name, seiten & NORD), sued = standIn(x, z + 1, top, name, seiten & SUED);
+      const west = standIn(x - 1, z, top, name, seiten & WEST), ost = standIn(x + 1, z, top, name, seiten & OST);
+      const nw = drueber ? 1 : eckstand(eigen, nord, west, standIn(x - 1, z - 1, top, name, true));
+      const no = drueber ? 1 : eckstand(eigen, nord, ost, standIn(x + 1, z - 1, top, name, true));
+      const sw = drueber ? 1 : eckstand(eigen, sued, west, standIn(x - 1, z + 1, top, name, true));
+      const so = drueber ? 1 : eckstand(eigen, sued, ost, standIn(x + 1, z + 1, top, name, true));
+      geneigt = false;
+      const grundh = top - 1;
+      const seite = (ax, az, bx, bz, von1, von2, unter, k, hell) => {
+        const g0 = g(ax, az), g1 = g(bx, bz);
+        ziel.ecke(ax, az, von1 - g0, 0, 0, k, hell, FREI); ziel.ecke(bx, bz, von2 - g1, 1, 0, k, hell, FREI);
+        ziel.ecke(ax, az, unter - g0, 0, 1, k, hell, FREI); ziel.ecke(bx, bz, unter - g1, 1, 1, k, hell, FREI);
+      };
+      const kanten = [[SUED, x, z + 1, x + 1, z + 1, sw, so], [OST, x + 1, z + 1, x + 1, z, so, no], [NORD, x + 1, z, x, z, no, nw], [WEST, x, z, x, z + 1, nw, sw]];
+      for (const [richtung, ax, az, bx, bz, a, b] of kanten) {
+        if (!(seiten & richtung)) continue;
+        const k = kachel(art, ton, richtung & (NORD | SUED) ? 1 : 2);
+        if (k < 0) continue;
+        seite(ax, az, bx, bz, grundh + a, grundh + b, grundh, k, HELL[richtung]);
+        for (let o = grundh; o > top - zahl; o--) seite(ax, az, bx, bz, o, o, o - 1, k, HELL[richtung]);
+      }
+      if (!drueber) {
+        const k = kachel(art, ton, 0), hell = unterDach(x, z, top);
+        if (k >= 0) {
+          ziel.ecke(x, z, grundh + nw - g(x, z), x, z, k, hell, FREI); ziel.ecke(x + 1, z, grundh + no - g(x + 1, z), x + 1, z, k, hell, FREI);
+          ziel.ecke(x, z + 1, grundh + sw - g(x, z + 1), x, z + 1, k, hell, FREI); ziel.ecke(x + 1, z + 1, grundh + so - g(x + 1, z + 1), x + 1, z + 1, k, hell, FREI);
+        }
+      }
+    };
     const eben = (a, x, z) => Math.abs(grund[z * (n + 1) + a] - grund[z * (n + 1) + x]) < 0.02 && Math.abs(grund[(z + 1) * (n + 1) + a] - grund[(z + 1) * (n + 1) + x]) < 0.02;
 
     for (let z = 0; z < n; z++) {
@@ -188,19 +364,35 @@
         let flach = false;
         const fuss = {};
         for (const [r] of RICHTUNGEN) fuss[r] = FREI;
+        // Steht obenauf eine Form, die den Boden nicht deckt, zeigt das flache Bild sie noch einmal als Fleck darunter: Dann kommt
+        // der deckende Block darunter mit seiner Oberseite (Gras unter der Blume, Ackerboden unter dem Weizen).
+        let stapel = 0;
+        while (stapel < s.length && !deckt(s[stapel].art) && (!stapel || unterste(s[stapel - 1]) === s[stapel].oben + 1)) stapel++;
+        const boden = stapel < s.length && s[0].oben >= hier && s[stapel].oben <= hier && (stapel ? s[stapel].seiten & OBEN : modell(s[0].art))
+          ? s[stapel].oben : null;
+        flach = boden !== null;
         // Von unten nach oben: So ist der Fuss jeder Wand bekannt, wenn sie gezeichnet wird.
         for (let i = s.length - 1; i >= 0; i--) {
-          const { oben: top, zahl, art, seiten, ton } = s[i], unter = top - zahl, drunter = s[i + 1], anschluss = !!drunter && drunter.oben === unter;
+          // Bei einem Block voll Wasser ist der Ton die Farbe seines Wassers: Er selbst bleibt ungefaerbt.
+          const { oben: top, zahl, art, seiten } = s[i], ton = s[i].art.flags & NASS ? -1 : s[i].ton, unter = top - zahl, drunter = s[i + 1], anschluss = !!drunter && drunter.oben === unter;
           const ziel = klar(art) ? durch : fest, quader = art.quader;
-          if (art.flags & KREUZ && quader.length) {
+          geneigt = steht(art);
+          if (geneigt) {
+            stand = unter;
+            for (let j = i + 1; j < s.length && s[j].oben === stand && steht(s[j].art); j++) stand = s[j].oben - s[j].zahl;
+          }
+          if (fluessig(s, i)) { giessen(ziel, x, z, s, i); flach = true; continue; }
+          const haengt = !geneigt, form = quader.length ? modell(art) : null;
+          if (!form && art.flags & KREUZ && quader.length) {
             const [qx0, qy0, qz0, qx1, qy1, qz1] = quader[0], cx = x + (qx0 + qx1) / 32, cz = z + (qz0 + qz1) / 32, dach = unterDach(x, z, top);
             const zeilen = qx0 === 0 && qx1 === 16 && qz0 === 0 && qz1 === 16, halb = (qx1 - qx0 === 4 && qy1 - qy0 === 10 ? FACKEL : 1) / 2;
-            const k = kachel(art, ton, 3), von = kachel(art, ton, 0);
+            const k = kachel(art, ton, 3), von = haengt ? kachel(art, ton, 0) : -1;
             for (let y = top - zahl + 1; y <= top; y++) {
               if (k >= 0) (zeilen ? reihen(ziel, x, z, y - 1 + qy0 / 16, k, dach) : gekreuzt(ziel, cx, cz, y - 1 + qy0 / 16, k, dach));
               if (von >= 0) darueber(ziel, cx, cz, halb, y - 1 + (qy0 + qy1) / 32, von, dach);
             }
             for (const [r] of RICHTUNGEN) fuss[r] = FREI;
+            if (art.flags & NASS) wasser(x, z, s, i);
             continue;
           }
           for (const [r, dx, dz] of RICHTUNGEN) {
@@ -210,7 +402,8 @@
             const k = kachel(art, ton, r & (NORD | SUED) ? 1 : 2);
             if (k >= 0) flaeche(ziel, r, x, z, x + 1, z + 1, top, unter, k, HELL[r] * vorDach(x, z, dx, dz, top), fuss[r]);
           }
-          if (quader.length) {
+          if (form) formen(ziel, form, x, z, ton === s[i].ton ? s[i] : { ...s[i], ton }, boden);
+          else if (quader.length) {
             for (const [qx0, qy0, qz0, qx1, qy1, qz1] of quader) {
               const x0 = x + qx0 / 16, x1 = x + qx1 / 16, z0 = z + qz0 / 16, z1 = z + qz1 / 16, durchgehend = qy0 === 0 && qy1 === 16;
               const dach = unterDach(x, z, top);
@@ -223,19 +416,23 @@
                   if (k >= 0) flaeche(ziel, r, x0, z0, x1, z1, von, ab, k, HELL[r] * (rand ? vorDach(x, z, dx, dz, top) : dach), qy0 === 0 ? unter : ab - FREI);
                 }
                 if (qy1 === 16 && !(y === top && seiten & OBEN)) continue;
-                if (y === hier) { flach = true; oben(fest, x0, z0, x1, z1, von, -1, 1); }
-                else { const k = kachel(art, ton, 0); if (k >= 0) oben(ziel, x0, z0, x1, z1, von, k, dach); }
+                if (y === hier && top !== boden) { flach = true; oben(fest, x0, z0, x1, z1, von, -1, 1); }
+                else { const k = kachel(art, ton, 0); if (k >= 0) oben(ziel, x0, z0, x1, z1, von, k, top === boden ? 1 : dach); }
               }
             }
             if (art.flags & FLAMME) {
               const k = kachel(art, -1, 3);
-              if (k >= 0) { gekreuzt(ziel, x + 0.5, z + 0.5, top - 0.75, k, 1); darueber(ziel, x + 0.5, z + 0.5, 0.32, top - 0.3, k, 1); }
+              // Die Flamme steht auch ueber liegenden Scheiten auf.
+              if (!geneigt) { geneigt = true; stand = top - 0.75; }
+              if (k >= 0) gekreuzt(ziel, x + 0.5, z + 0.5, top - 0.75, k, 1);
             }
-          } else if (seiten & OBEN && top !== hier) {
+          } else if (seiten & OBEN && (top !== hier || top === boden)) {
             const k = kachel(art, ton, 0);
-            if (k >= 0) oben(ziel, x, z, x + 1, z + 1, top, k, unterDach(x, z, top));
+            if (k >= 0) oben(ziel, x, z, x + 1, z + 1, top, k, top === boden ? 1 : unterDach(x, z, top));
           }
+          if (art.flags & NASS) wasser(x, z, s, i);
         }
+        geneigt = false;
         // Die Oberflaeche selbst kommt aus dem flachen Bild; gleich hohe Nachbarn nach Osten teilen sich ein Viereck.
         if (flach) { reiheAus(x); continue; }
         if (reihe >= 0 && (reiheH !== hier || !eben(x, reihe, z) || !eben(x + 1, reihe, z))) reiheAus(x);
@@ -245,5 +442,5 @@
     }
   }
 
-  welt.S26Saeulen = { KREUZ, FLAMME, OBEN, UNTEN, NORD, OST, SUED, WEST, SEITEN, ZAHLEN, FREI, lesen, saeule, unterste, zusammen, schnitt, bis, boden, sammler, netz };
+  welt.S26Saeulen = { KREUZ, FLAMME, NASS, OBEN, UNTEN, NORD, OST, SUED, WEST, SEITEN, ZAHLEN, FREI, lesen, saeule, unterste, zusammen, schnitt, bis, boden, sammler, netz };
 })(typeof self !== "undefined" ? self : globalThis);

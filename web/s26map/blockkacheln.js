@@ -116,6 +116,50 @@
     }
     return t;
   }
+  // Die Formen der Bloecke, die keine ganzen sind (bloecke/modelle.json + modelle.png, geschrieben von texturen.mjs): dieselben Flaechen,
+  // die die Karte im Spiel zeichnet. Nur die raeumliche Ansicht braucht sie; fehlen sie, gelten die Quader der Saeulen.
+  let formen = null, formenLaeuft = null;
+  function formenHolen() {
+    if (!formenLaeuft) {
+      formenLaeuft = (async () => {
+        const basis = new URL("bloecke/", ARBEITER ? self.location.href : SELBST || location.href).href;
+        try {
+          const antwort = await holen(`${basis}modelle.json`, { cache: "no-cache" });
+          if (!antwort.ok) return;
+          const d = await antwort.json(), bogen = await bild(`${basis}modelle.png?v=${d.v}`);
+          if (!bogen) throw new Error("modelle.png fehlt");
+          const c = flaeche(bogen.width, bogen.height), g = c.getContext("2d", { willReadFrequently: true });
+          g.drawImage(bogen, 0, 0);
+          formen = { ...d, punkte: g.getImageData(0, 0, bogen.width, bogen.height).data, breite: bogen.width, fertig: new Map() };
+        } catch (e) {
+          formenLaeuft = null;   // kein Netz: beim naechsten Stueck wieder
+        }
+      })();
+    }
+    return formenLaeuft;
+  }
+  // Das Modell einer Blockart aus den Saeulen (Name und Quader), oder null.
+  function modellFuer(art) {
+    if (!formen) return null;
+    let da = formen.fertig.get(art);
+    if (da === undefined) {
+      const i = formen.arten[`${art.name}|${art.quader.flat().join(",")}`], m = i === undefined ? null : formen.modelle[i];
+      formen.fertig.set(art, (da = m ? { versetzt: m[0], sinkt: m[1], flaechen: m[2].map((n) => formen.flaechen[n]) } : null));
+    }
+    return da;
+  }
+  // Bild i der Formen mit k x k Punkten nach z, mit dem Biomton multipliziert.
+  function formbild(z, k, i, farbe) {
+    const { punkte, breite, cell, cols } = formen, x0 = (i % cols) * cell, y0 = Math.floor(i / cols) * cell;
+    const r = (farbe >> 16) & 255, g = (farbe >> 8) & 255, b = farbe & 255;
+    for (let y = 0; y < k; y++) {
+      for (let x = 0; x < k; x++) {
+        const von = ((y0 + Math.floor(((y + 0.5) * cell) / k)) * breite + x0 + Math.floor(((x + 0.5) * cell) / k)) * 4, q = (y * k + x) * 4;
+        z[q] = (punkte[von] * r) / 255; z[q + 1] = (punkte[von + 1] * g) / 255; z[q + 2] = (punkte[von + 2] * b) / 255; z[q + 3] = punkte[von + 3];
+      }
+    }
+  }
+
   // Wo ein Block im Atlas steht, wenn der Server ihn inzwischen kennt (auch wenn die Kachel ihn noch als Farbflaeche trug).
   const imAtlas = (eigen) => (eigen && eigen.name !== undefined && bloecke ? bloecke.namen.get(eigen.name) : undefined);
   // Stelle im Block-Atlas zu dieser Nummer; undefined, wenn sie nicht darin liegt.
@@ -876,7 +920,7 @@
   // Laub ohne Tönung (Farbe weiss) hat eine graue Textur und wirkte weiss: dann die uebliche Laubfarbe nehmen. Gilt nur fuer Bloecke mit
   // Laub-Kennzeichen (4) und fast grauer Textur; farbige Texturen (Kirschlaub, Herbstlaub) bleiben, wie sie sind.
   function laubfarbe(nummer, farbe) {
-    if (farbe !== 0xffffff || !(flagge(nummer) & 4)) return farbe;
+    if (farbe !== 0xffffff || !(flagge(nummer) & 4) || (blockname(nummer) || "").includes("pale_oak")) return farbe;   // Blasseiche ist wirklich grau
     let istGrau = laubgrau.get(nummer);
     if (istGrau === undefined) {
       const m = mittel(nummer);
@@ -1137,7 +1181,7 @@
   async function raumstueck(a, pause, mess) {
     const { dim, bx0, bz0, anzahl: n, k, stand } = a, m = S26Licht.RAUM_RAND, w = n + 2 * m, unter = !stand && hoehle(dim), basisdim = unter ? unter.oben : dim;
     const [da, grundda, saeulen] = await Promise.all([blockdaten(dim, bx0 - m, bz0 - m, w, 1, stand, pause, mess),
-      unter ? blockdaten(basisdim, bx0 - m, bz0 - m, w, 1, stand, pause, null) : null, saeulenHolen(basisdim, bx0, bz0, n, stand)]);
+      unter ? blockdaten(basisdim, bx0 - m, bz0 - m, w, 1, stand, pause, null) : null, saeulenHolen(basisdim, bx0, bz0, n, stand), formenHolen()]);
     if (da === false || grundda === false) return false;
     if (!da || da === "luecke") return { bild: null, luecke: da === "luecke" };
     const { teil } = da, hoehen = new Float32Array(w * w), art = new Uint8Array(w * w);
@@ -1187,7 +1231,7 @@
     // Jedes Bild nur einmal: "Nummer/Farbe/Seite" -> Kachel. Werden es zu viele, werden die Biomfarben groeber.
     let stellen, kacheln, maske = 0xf8f8f8;
     const stelleFuer = (nummer, farbe, seite, ersatz = -1) => {
-      const f = farbe === 0xffffff ? farbe : farbe & maske, schluessel = (nummer * 0x1000000 + f) * 4 + seite;
+      const f = farbe === 0xffffff ? farbe : farbe & maske, schluessel = (nummer * 0x1000000 + f) * 8 + seite;
       let i = stellen.get(schluessel);
       if (i === undefined) { stellen.set(schluessel, (i = kacheln.length)); kacheln.push([nummer, f, seite, ersatz]); }
       return i;
@@ -1233,12 +1277,24 @@
       if (nummer === undefined) nummern.set(was, (nummer = slNummer(was)));
       return stelleFuer(nummer, laubfarbe(nummer, ton < 0 ? 0xffffff : ton), seite, was.farbe);
     };
+    // Dasselbe fuer ein Bild aus den Formen (seite 4: nummer ist die Stelle in modelle.png).
+    const ausForm = (i, was, ton) => {
+      let farbe = 0xffffff;
+      if (ton >= 0) {
+        let nummer = nummern.get(was);
+        if (nummer === undefined) nummern.set(was, (nummer = slNummer(was)));
+        farbe = laubfarbe(nummer, ton);
+      }
+      return stelleFuer(i, farbe, 4);
+    };
     const klar = new Map(), durchscheinend = (was) => {
       let j = klar.get(was);
       if (j === undefined) klar.set(was, (j = !!(was.flags & WASSER) || DURCHSICHTIG.test(was.name)));
       return j;
     };
     const Z = S26Saeulen.ZAHLEN, F = S26Saeulen.FREI;
+    // Formen bringen viele Bilder mit: so viele, wie die Grafikkarte uebereinander kann (raum.js sagt es).
+    const hoechstens = Math.min(1000, Math.max(KACHELN_HOECHSTENS, a.lagen || 0));
     let fest, durch, vierecke;
     for (;;) {
       stellen = new Map(); kacheln = []; fest = S26Saeulen.sammler(); durch = S26Saeulen.sammler();
@@ -1249,8 +1305,9 @@
         fest.ecke(x0, z0, oben - g00, u0, v0, i, hell, F); fest.ecke(x1, zu, oben - g10, u1, v0, i, hell, F);
         fest.ecke(x0, bloeckeBreit ? z1 : z0, unten - g01, u0, v1, i, hell, F); fest.ecke(x1, z1, unten - g11, u1, v1, i, hell, F);
       }
-      S26Saeulen.netz({ n, saeulen: steht, sicht, grund, kachel: ausSaeule, klar: durchscheinend, fest, durch });
-      if (kacheln.length <= KACHELN_HOECHSTENS || maske === 0x800000) break;
+      S26Saeulen.netz({ n, saeulen: steht, sicht, grund, kachel: ausSaeule, klar: durchscheinend, fest, durch,
+        modell: modellFuer, modellkachel: ausForm, ursprung: { x: bx0, z: bz0 } });
+      if (kacheln.length <= hoechstens || maske === 0x800000) break;
       maske = maske === 0xf8f8f8 ? 0xe0e0e0 : maske === 0xe0e0e0 ? 0xc0c0c0 : 0x800000;
     }
     if (!fest.zahl) return { bild: null, luecke: da.luecke() || saeulen.luecke };
@@ -1265,7 +1322,7 @@
     if (!(await pause())) return false;
     const c = leinwand(n * k), flach = await ausBloecken(c.getContext("2d"), dim, bx0, bz0, n, k, stand, pause, null, weglassen, a.sonne);
     if (flach === false) return false;
-    const zahl = Math.min(kacheln.length, KACHELN_HOECHSTENS), daten = new Uint8Array(Math.max(1, zahl) * k * k * 4);
+    const zahl = Math.min(kacheln.length, hoechstens), daten = new Uint8Array(Math.max(1, zahl) * k * k * 4);
     for (let i = 0; i < zahl; i++) kachelbild(daten.subarray(i * k * k * 4), k, ...kacheln[i]);
     const ecken = new Float32Array((fest.zahl + durch.zahl) * 4 * Z);
     ecken.set(fest.werte());
@@ -1279,6 +1336,7 @@
   // Ein Blockbild mit k x k Punkten nach z. seite: 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen oder der Flamme
   // (seiten.json "Name|k", geschrieben von texturen.mjs; fehlt es, das Bild von oben). Loecher bleiben Loecher, ausser im Laub.
   function kachelbild(z, k, nummer, farbe, seite, ersatz) {
+    if (seite === 4) return formbild(z, k, nummer, farbe);
     const tr = (farbe >> 16) & 255, tg = (farbe >> 8) & 255, tb = farbe & 255, name = blockname(nummer), da = bloecke && bloecke.seiten && bloecke.seiten.seiten;
     // Bloecke mit Form zeigen in der Mod auf jeder Flaeche dasselbe Bild (core/Textures.java): Scheiben das Glas, auch oben (ihre deckende
     // Kantenleiste stapelte sich bei hohen Waenden), Lagerfeuer die Scheite. ersatz >= 0 haben nur Bloecke aus Saeulen.

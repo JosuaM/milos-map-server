@@ -56,6 +56,10 @@ Gesucht wird die neueste Version des offiziellen Launchers. Bei einem anderen La
 wie sein Grundzustand. Danach `online`. Die Bilder gehören Mojang; beachte die
 [Minecraft Usage Guidelines](https://www.minecraft.net/en-us/usage-guidelines).
 
+Nah herangezoomt zeigt die Karte Blöcke räumlich. Die genauen Formen (Modelle aus dem Spiel) liegen bei der Karte in
+`s26map/bloecke/modelle.json` und `modelle.png`. Sie enthalten Mojangs Texturen und werden deshalb nicht mitgeliefert; ohne die
+beiden Dateien zeichnet die Karte solche Blöcke aus einfachen Quadern. Es ist nichts einzustellen.
+
 ## 3. Veröffentlichen
 
 ```

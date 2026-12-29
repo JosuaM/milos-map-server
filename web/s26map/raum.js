@@ -7,14 +7,24 @@
   // Wer hier eine Zahl aendert, aendert sie in der Mod auch (Relief3d.java).
   const KAMERA_MIN = 72, KAMERA_JE = 2.4;
   const FLACH_BIS = 6, VOLL_AB = 12;   // Bildschirmpunkte je Block: dazwischen richtet sich die Karte auf
-  const kippung = (punkte, halbeDiagonale) => {
-    const t = Math.max(0, Math.min(1, (punkte - FLACH_BIS) / (VOLL_AB - FLACH_BIS)));
-    return (t * t * (3 - 2 * t)) / Math.max(KAMERA_MIN, KAMERA_JE * halbeDiagonale);
+  // Nah herangezoomt steht die Kamera dort, wo man beim Fliegen mit demselben Ausschnitt stuende: zwischen ECHT_AB und ECHT_VOLL
+  // Punkten je Block geht sie dorthin, nie tiefer als KAMERA_ECHT Bloecke.
+  const ECHT_AB = 14, ECHT_VOLL = 28, KAMERA_ECHT = 10, BLICK = 0.6;
+  const weich = (v) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
+  // hoehe: Hoehe des Bildes in Bloecken.
+  const kippung = (punkte, halbeDiagonale, hoehe) => {
+    const fern = Math.max(KAMERA_MIN, KAMERA_JE * halbeDiagonale), echt = Math.max(KAMERA_ECHT, hoehe * BLICK);
+    return weich((punkte - FLACH_BIS) / (VOLL_AB - FLACH_BIS)) / (fern + (echt - fern) * weich((punkte - ECHT_AB) / (ECHT_VOLL - ECHT_AB)));
   };
+  // Ein Turm hoeher als die Kamera laege sonst quer ueber der Karte: Ab STEIL laeuft die Neigung aus.
+  const STEIL = 0.45;
 
   // Was unter dem Grund liegt (Keller, Hoehlen, Aufgeschnittenes), rueckt zur Bildmitte, und zwar wie bei einer echten Kamera: Es kann nie
   // ueber die Mitte hinaus. Am Grund gehen beide Formeln glatt ineinander ueber.
-  const rueckt = (h, kipp) => (h < 0 ? 1 / (1 - h * kipp) : 1 + h * kipp);
+  const rueckt = (h, kipp) => {
+    const t = h * kipp;
+    return h < 0 ? 1 / (1 - t) : 1 + (t <= STEIL ? t : STEIL + (t - STEIL) / (1 + (t - STEIL) / STEIL));
+  };
 
   // Je Ecke: ort (x, z, Hoehe ueber dem Grund), bildort (u, v in Bloecken, Kachel), hell (Helligkeit, Hoehe ueber dem Fuss der Wand).
   // Kachel -1: das flache Bild des Stuecks, -2: der dunkle Hintergrund, vor dem steht, was niemand gesehen hat.
@@ -24,6 +34,7 @@
     out vec2 uv; flat out float kachel; out vec2 licht;
     void main() {
       float t = ort.z * kippung, w = ort.z < 0.0 ? 1.0 - t : 1.0;
+      if (t > 0.45) t = 0.45 + (t - 0.45) / (1.0 + (t - 0.45) / 0.45);
       vec2 p = (ort.xy + ecke) * (ort.z < 0.0 ? 1.0 : 1.0 + t);
       // Kachel ab 100000: Sie deckt ab, was bis einen Block darueber liegt (Blueten und Flamme ueber ihren gekreuzten Flaechen, saeulen.js).
       float vorn = step(99999.5, bildort.z);
@@ -81,6 +92,7 @@
     }
     return {
       g,
+      lagen: g.getParameter(g.MAX_ARRAY_TEXTURE_LAYERS),
       // kacheln: { daten, k, zahl } mit den Blockbildern uebereinander; durch: so viele Vierecke am Ende sind durchscheinend.
       stueck({ bild, ecken, zahl, durch, kacheln, kante }) {
         const puffer = g.createBuffer(), feld = g.createVertexArray(), flach = g.createTexture(), stapel = kacheln.zahl ? g.createTexture() : null;
@@ -125,7 +137,7 @@
         g.uniform1i(wo.bild, 0);
         g.uniform1i(wo.kacheln, 1);
         g.uniform2f(wo.massstab, (2 * punkte) / breite, (-2 * punkte) / hoehe);
-        g.uniform1f(wo.kippung, kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte));
+        g.uniform1f(wo.kippung, kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte, hoehe / punkte));
         // Erst alles Feste, dann Glas und Wasser darueber.
         for (const klar of [false, true]) {
           g.uniform1i(wo.klar, klar);
@@ -205,7 +217,7 @@
         const feld = document.createElement("div");
         feld.style.display = "none";
         const bx0 = Math.round((wo.x * 256 / 2 ** ab + meta.x0) / einheit), bz0 = Math.round((wo.y * 256 / 2 ** ab + meta.height + meta.z0) / einheit);
-        feld.malauftrag = { raum: true, dim: this.dim, stand, anzahl: n, bx0, bz0, k: feinheit(this._map.getZoom()), z: wo.z, fern: false };
+        feld.malauftrag = { raum: true, dim: this.dim, stand, anzahl: n, bx0, bz0, lagen: this._zeichner?.lagen, k: feinheit(this._map.getZoom()), z: wo.z, fern: false };
         feld.helfer = h.helferFuer(bx0, bz0);
         feld.fertig = fertig;
         feld.raum = (da) => {
@@ -238,7 +250,7 @@
       treffer(latlng) {
         const map = this._map;
         if (!map || !this._zeichner || map.getZoom() < this.options.minZoom) return latlng;
-        const { x: breite, y: hoehe } = map.getSize(), punkte = 2 ** map.getZoom() * einheit, kipp = kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte);
+        const { x: breite, y: hoehe } = map.getSize(), punkte = 2 ** map.getZoom() * einheit, kipp = kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte, hoehe / punkte);
         const mitte = map.containerPointToLatLng([breite / 2, hoehe / 2]), weitX = latlng.lng - mitte.lng, weitY = latlng.lat - mitte.lat;
         const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
         const weit = Math.hypot(weitX, weitY) / einheit, schritt = 0.2 / Math.max(weit, 0.2), felder = new Map();
