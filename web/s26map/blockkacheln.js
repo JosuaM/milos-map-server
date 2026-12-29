@@ -611,7 +611,7 @@
         for (const [dx, dz] of [[-1, -KANTE], [1, -KANTE], [-1, KANTE], [1, KANTE]]) {
           const raum = 2 * E + i + dx + dz;
           if (!wandDa(i + dx) || !wandDa(i + dz) || ungesehen[i + dx + dz] || !neu.id[raum] || neu.h[raum] >= y) continue;
-          neu.id[2 * E + i] = neu.id[2 * E + i + dx]; neu.c[2 * E + i] = neu.c[2 * E + i + dx];
+          neu.id[2 * E + i] = neu.id[2 * E + i + dx]; neu.c[2 * E + i] = neu.c[2 * E + i + dx]; neu.h[2 * E + i] = y;
           break;
         }
       }
