@@ -66,7 +66,9 @@
   });
 
   // ---------- Malen ----------
-  const bloeckeVon = (liste) => liste.map((p) => app().block(app().map.containerPointToLatLng(p)).map(Math.round));
+  // Nah herangezoomt kippt Hohes nach aussen (raum.js): die Stelle, die an diesem Bildpunkt zu sehen ist
+  const unter = (punkt) => { const wo = app().map.containerPointToLatLng(punkt); return window.S26Bloecke?.treffer(wo) || wo; };
+  const bloeckeVon = (liste) => liste.map((p) => app().block(unter(p)).map(Math.round));
   const neueZeichnung = (form, punkte, zustand) => {
     const w = welt();
     if (w === undefined || w === -1) return Promise.reject(new Error("Auf dieser Karte geht das gerade nicht."));
@@ -120,7 +122,7 @@
     if (strich.form === "freihand") { if (p.distanceTo(liste[liste.length - 1]) >= 3) liste.push(p); }
     else liste[1] = p;
     const zeigen = strich.form === "freihand" || liste.length < 2 ? liste : ecken(strich.form, liste[0], liste[1]);
-    vorschau.setLatLngs(zeigen.map((q) => app().map.containerPointToLatLng(q)));
+    vorschau.setLatLngs(zeigen.map(unter));
     // Erst ab ein paar Bildpunkten: ein Antippen oder der Anfang einer Zwei-Finger-Geste soll nichts anlegen.
     if (strich.form === "freihand" && !strich.live && liste.length >= 5) livestarten(strich);
   }

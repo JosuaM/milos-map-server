@@ -3,56 +3,70 @@
 // netz()); hier wird es nur gezeichnet (WebGL 2). Die Mod macht dasselbe (Home: apps/minecraft-karte, core/Relief3d.java).
 // Ohne WebGL 2 bleibt es bei den flachen Kacheln.
 (function () {
-  // Wie stark gekippt wird: So viele Bloecke ueber dem Boden scheint die Kamera zu stehen, mindestens und je halber Bilddiagonale.
+  // Die Kamera schaut senkrecht nach unten auf eine waagrechte Ebene: Was auf ihr liegt, bleibt auf seinen Kartenkoordinaten, Hoeheres rueckt
+  // von der Bildmitte weg, Tieferes zu ihr hin. Die Ebene gilt fuer das ganze Bild, nur so bleiben Meer, Daecher und Boeden eben.
+  // So viele Bloecke darueber steht die Kamera, mindestens und je halber Bilddiagonale.
   // Wer hier eine Zahl aendert, aendert sie in der Mod auch (Relief3d.java).
   const KAMERA_MIN = 72, KAMERA_JE = 2.4;
   const FLACH_BIS = 6, VOLL_AB = 12;   // Bildschirmpunkte je Block: dazwischen richtet sich die Karte auf
   // Nah herangezoomt steht die Kamera dort, wo man beim Fliegen mit demselben Ausschnitt stuende: zwischen ECHT_AB und ECHT_VOLL
   // Punkten je Block geht sie dorthin, nie tiefer als KAMERA_ECHT Bloecke.
   const ECHT_AB = 14, ECHT_VOLL = 28, KAMERA_ECHT = 10, BLICK = 0.6;
+  // Ragt im Bild etwas weit auf oder geht es tief hinunter, steigt die Kamera (bei gleichem Ausschnitt, wie mit laengerer Brennweite):
+  // Hohes nimmt dann hoechstens etwa HOCH ihrer Hoehe ein, Tiefes TIEF. Sonst zerrt eine Klippe oder ein Loch das ganze Bild.
+  const HOCH = 0.36, TIEF = 0.8;
+  const PFLANZEN_BIS = 12, PFLANZEN_WEG = 24;   // Punkte je Block: dazwischen verschwindet das Bild der Pflanzen von oben (saeulen.js, FERN)
   const weich = (v) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
-  // hoehe: Hoehe des Bildes in Bloecken.
-  const kippung = (punkte, halbeDiagonale, hoehe) => {
+  // hoehe: Hoehe des Bildes in Bloecken; hoch, tief: wie weit es im Bild ueber die Ebene hinauf und unter sie hinab geht. Zurueck: 1 / Kamerahoehe.
+  const kippung = (punkte, halbeDiagonale, hoehe, hoch = 0, tief = 0) => {
     const fern = Math.max(KAMERA_MIN, KAMERA_JE * halbeDiagonale), echt = Math.max(KAMERA_ECHT, hoehe * BLICK);
-    return weich((punkte - FLACH_BIS) / (VOLL_AB - FLACH_BIS)) / (fern + (echt - fern) * weich((punkte - ECHT_AB) / (ECHT_VOLL - ECHT_AB)));
+    const kamera = fern + (echt - fern) * weich((punkte - ECHT_AB) / (ECHT_VOLL - ECHT_AB));
+    return weich((punkte - FLACH_BIS) / (VOLL_AB - FLACH_BIS)) / Math.pow(kamera ** 4 + (hoch / HOCH) ** 4 + (tief / TIEF) ** 4, 0.25);
   };
-  // Ein Turm hoeher als die Kamera laege sonst quer ueber der Karte: Ab STEIL laeuft die Neigung aus.
-  const STEIL = 0.45;
-
-  // Was unter dem Grund liegt (Keller, Hoehlen, Aufgeschnittenes), rueckt zur Bildmitte, und zwar wie bei einer echten Kamera: Es kann nie
-  // ueber die Mitte hinaus. Am Grund gehen beide Formeln glatt ineinander ueber.
-  const rueckt = (h, kipp) => {
-    const t = h * kipp;
-    return h < 0 ? 1 / (1 - t) : 1 + (t <= STEIL ? t : STEIL + (t - STEIL) / (1 + (t - STEIL) / STEIL));
+  // Abstand zur Kamera im Verhaeltnis zur Ebene: Dadurch geteilt rueckt eine Stelle h Bloecke ueber der Ebene nach aussen. Ein einzelner Turm
+  // hoeher als die Kamera laege sonst quer ueber der Karte: Ab STEIL laeuft es aus, bis NAECHSTES. Im Shader dasselbe.
+  const STEIL = 0.45, NAECHSTES = 0.3, REST = 1 - STEIL - NAECHSTES;
+  const abstand = (h, kipp) => {
+    const t = h * kipp, d = t - STEIL;
+    return d <= 0 ? 1 - t : 1 - STEIL - d / (1 + d / REST);
   };
 
-  // Je Ecke: ort (x, z, Hoehe ueber dem Grund), bildort (u, v in Bloecken, Kachel), hell (Helligkeit, Hoehe ueber dem Fuss der Wand).
-  // Kachel -1: das flache Bild des Stuecks, -2: der dunkle Hintergrund, vor dem steht, was niemand gesehen hat.
+  // Je Ecke: ort (x, z, Hoehe), bildort (u, v in Bloecken, Kachel), hell (Helligkeit, Hoehe ueber dem Fuss der Wand, Tiefe unter Wasser).
+  // Kachel -1: das flache Bild des Stuecks, -2: der dunkle Hintergrund, vor dem steht, was niemand gesehen hat. Ab 100000 (VORN) deckt sie
+  // ab, was bis einen Block darueber liegt (Blueten und Flamme ueber ihren gekreuzten Flaechen), ab 200000 (FERN) blendet sie nah aus.
   const ECKEN = `#version 300 es
-    in vec3 ort, bildort; in vec2 hell;
-    uniform vec2 ecke, massstab; uniform float kippung;
-    out vec2 uv; flat out float kachel; out vec2 licht;
+    in vec3 ort, bildort, hell;
+    uniform vec2 ecke, massstab; uniform float kippung, ebene, pflanzen;
+    out vec2 uv, stelle; flat out float kachel, deckung; out vec3 licht;
     void main() {
-      float t = ort.z * kippung, w = ort.z < 0.0 ? 1.0 - t : 1.0;
-      if (t > 0.45) t = 0.45 + (t - 0.45) / (1.0 + (t - 0.45) / 0.45);
-      vec2 p = (ort.xy + ecke) * (ort.z < 0.0 ? 1.0 : 1.0 + t);
-      // Kachel ab 100000: Sie deckt ab, was bis einen Block darueber liegt (Blueten und Flamme ueber ihren gekreuzten Flaechen, saeulen.js).
-      float vorn = step(99999.5, bildort.z);
-      gl_Position = vec4(p * massstab, (bildort.z < -1.5 ? 0.999 : -(ort.z + vorn) / 600.0) * w, w);
-      uv = bildort.xy; kachel = bildort.z - vorn * 100000.0; licht = hell;
+      float fern = step(199999.5, bildort.z), vorn = step(99999.5, bildort.z) - fern;
+      float h = bildort.z < -1.5 ? 0.0 : ort.z - ebene, t = h * kippung, d = t - ${STEIL.toFixed(4)};
+      float w = d <= 0.0 ? 1.0 - t : ${(1 - STEIL).toFixed(4)} - d / (1.0 + d / ${REST.toFixed(4)});
+      gl_Position = vec4((ort.xy + ecke) * massstab, (bildort.z < -1.5 ? 0.999 : -(h + vorn) / 600.0) * w, w);
+      if (fern > 0.5 && pflanzen <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      uv = bildort.xy; stelle = ort.xy; kachel = bildort.z - vorn * 100000.0 - fern * 200000.0; licht = hell;
+      deckung = fern > 0.5 ? pflanzen : 1.0;
     }`;
+  // Nacht: dieselben Farben wie licht.js, NACHT und HELL.
   const PUNKTE = `#version 300 es
     precision highp float; precision mediump sampler2DArray;
-    in vec2 uv; flat in float kachel; in vec2 licht;
-    uniform sampler2D bild; uniform sampler2DArray kacheln; uniform float kante; uniform bool klar;
+    in vec2 uv, stelle; flat in float kachel, deckung; in vec3 licht;
+    uniform sampler2D bild, lampen; uniform sampler2DArray kacheln; uniform float kante, dunkel; uniform bool klar;
     out vec4 farbe;
     void main() {
       vec2 dx = dFdx(uv), dy = dFdy(uv);
       if (kachel < -1.5) { farbe = vec4(0.075, 0.085, 0.11, 1.0); return; }
-      vec4 f = kachel < -0.5 ? textureGrad(bild, uv / kante, dx / kante, dy / kante) : textureGrad(kacheln, vec3(uv, kachel), dx, dy);
-      if (!klar) { if (f.a < 0.45) discard; f.a = 1.0; }
+      bool flach = kachel < -0.5;   // das flache Bild kommt schon mit seiner Deckung malgenommen
+      vec4 f = flach ? textureGrad(bild, uv / kante, dx / kante, dy / kante) : textureGrad(kacheln, vec3(uv, kachel), dx, dy);
+      if (!klar) { if (f.a < 0.45) discard; if (flach) f.rgb /= f.a; f.a = 1.0; }
+      else { if (!flach) f.rgb *= f.a; f *= deckung; }
       float fuss = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
-      farbe = vec4(f.rgb * licht.x * fuss * f.a, f.a);
+      vec3 c = f.rgb * licht.x * fuss;
+      // Unter Wasser schluckt jeder Block Tiefe Licht, Rot zuerst: So sieht man, wo ein See tiefer wird.
+      float tiefe = max(0.0, licht.z);
+      c *= vec3(0.24, 0.32, 0.38) + vec3(0.76, 0.68, 0.62) * exp(-tiefe * vec3(0.19, 0.14, 0.11));
+      if (dunkel > 0.0) c *= mix(vec3(1.0), mix(vec3(0.42, 0.44, 0.64), vec3(1.0, 0.95, 0.78), texture(lampen, (stelle + 1.0) / (kante + 2.0)).r), dunkel);
+      farbe = vec4(c, f.a);
     }`;
 
   let kann = null;
@@ -77,9 +91,22 @@
     g.attachShader(p, teil(g.FRAGMENT_SHADER, PUNKTE));
     g.linkProgram(p);
     if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.warn("raum.js:", g.getProgramInfoLog(p)); return null; }
-    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), kante: ort("kante"), klar: ort("klar"), bild: ort("bild"), kacheln: ort("kacheln") };
+    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), ebene: ort("ebene"), pflanzen: ort("pflanzen"), dunkel: ort("dunkel"), lampen: ort("lampen"), kante: ort("kante"), klar: ort("klar"), bild: ort("bild"), kacheln: ort("kacheln") };
     const an = ["ort", "bildort", "hell"].map((n) => g.getAttribLocation(p, n)), fein = g.getExtension("EXT_texture_filter_anisotropic");
     const reihe = g.createBuffer();
+    // Wie hell es nachts je Block ist: ein Bildpunkt je Block mit einem Block Rand, dazwischen weich.
+    const lampenbild = (daten, kante) => {
+      const t = g.createTexture();
+      g.activeTexture(g.TEXTURE2);
+      g.bindTexture(g.TEXTURE_2D, t);
+      g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+      g.texImage2D(g.TEXTURE_2D, 0, g.R8, kante, kante, 0, g.RED, g.UNSIGNED_BYTE, daten);
+      g.pixelStorei(g.UNPACK_ALIGNMENT, 4);
+      for (const f of [g.TEXTURE_MAG_FILTER, g.TEXTURE_MIN_FILTER]) g.texParameteri(g.TEXTURE_2D, f, g.LINEAR);
+      for (const f of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T]) g.texParameteri(g.TEXTURE_2D, f, g.CLAMP_TO_EDGE);
+      return t;
+    };
+    const finster = lampenbild(new Uint8Array(1), 1);
     let reicht = 0;
     // Je Viereck zwei Dreiecke, fuer alle Stuecke dieselbe Liste.
     function reihenfolge(zahl) {
@@ -93,8 +120,9 @@
     return {
       g,
       lagen: g.getParameter(g.MAX_ARRAY_TEXTURE_LAYERS),
-      // kacheln: { daten, k, zahl } mit den Blockbildern uebereinander; durch: so viele Vierecke am Ende sind durchscheinend.
-      stueck({ bild, ecken, zahl, durch, kacheln, kante }) {
+      // kacheln: { daten, k, zahl } mit den Blockbildern uebereinander; tief, durch: so viele Vierecke am Ende sind
+      // durchscheinend, unter Wasser und darueber.
+      stueck({ bild, ecken, zahl, tief, durch, kacheln, kante, licht }) {
         const puffer = g.createBuffer(), feld = g.createVertexArray(), flach = g.createTexture(), stapel = kacheln.zahl ? g.createTexture() : null;
         const einstellen = (art, rand) => {
           g.generateMipmap(art);
@@ -117,14 +145,14 @@
         g.bindVertexArray(feld);
         g.bindBuffer(g.ARRAY_BUFFER, puffer);
         g.bufferData(g.ARRAY_BUFFER, ecken, g.STATIC_DRAW);
-        [[3, 0], [3, 3], [2, 6]].forEach(([n, ab], i) => { g.enableVertexAttribArray(an[i]); g.vertexAttribPointer(an[i], n, g.FLOAT, false, zahlen * 4, ab * 4); });
+        [[3, 0], [3, 3], [3, 6]].forEach(([n, ab], i) => { g.enableVertexAttribArray(an[i]); g.vertexAttribPointer(an[i], n, g.FLOAT, false, zahlen * 4, ab * 4); });
         reihenfolge(zahl);
         g.bindVertexArray(null);
-        return { flach, stapel, puffer, feld, fest: zahl - durch, durch, kante };
+        return { flach, stapel, puffer, feld, lampen: licht ? lampenbild(licht, kante + 2) : null, teile: [[zahl - tief - durch, 0], [tief, zahl - tief - durch], [durch, zahl - durch]], kante };
       },
-      weg(s) { g.deleteTexture(s.flach); if (s.stapel) g.deleteTexture(s.stapel); g.deleteBuffer(s.puffer); g.deleteVertexArray(s.feld); },
-      // stuecke: [Stueck, x, z] mit der Lage der Nordwestecke zur Bildmitte in Bloecken; punkte: Bildschirmpunkte je Block.
-      malen(stuecke, punkte, breite, hoehe) {
+      weg(s) { g.deleteTexture(s.flach); if (s.stapel) g.deleteTexture(s.stapel); if (s.lampen) g.deleteTexture(s.lampen); g.deleteBuffer(s.puffer); g.deleteVertexArray(s.feld); },
+      // stuecke: [Stueck, x, z] mit der Lage der Nordwestecke zur Bildmitte in Bloecken; punkte: Bildschirmpunkte je Block; lage: { ebene, kipp }.
+      malen(stuecke, punkte, breite, hoehe, lage, dunkel) {
         g.viewport(0, 0, leinwand.width, leinwand.height);
         g.clearColor(0, 0, 0, 0);
         g.depthMask(true);
@@ -137,23 +165,31 @@
         g.uniform1i(wo.bild, 0);
         g.uniform1i(wo.kacheln, 1);
         g.uniform2f(wo.massstab, (2 * punkte) / breite, (-2 * punkte) / hoehe);
-        g.uniform1f(wo.kippung, kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte, hoehe / punkte));
-        // Erst alles Feste, dann Glas und Wasser darueber.
-        for (const klar of [false, true]) {
+        g.uniform1i(wo.lampen, 2);
+        g.uniform1f(wo.kippung, lage.kipp);
+        g.uniform1f(wo.ebene, lage.ebene);
+        g.uniform1f(wo.dunkel, dunkel);
+        g.uniform1f(wo.pflanzen, 1 - weich((punkte - PFLANZEN_BIS) / (PFLANZEN_WEG - PFLANZEN_BIS)));
+        // Erst alles Feste, dann das Durchscheinende unter Wasser, dann Glas und Wasser darueber: jedes Mal alle Stuecke, denn Tiefes rueckt
+        // zur Bildmitte und liegt dann auch unter dem Wasser des Nachbarn.
+        for (const was of [0, 1, 2]) {
+          const klar = was > 0;
           g.uniform1i(wo.klar, klar);
           if (klar) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); } else g.disable(g.BLEND);
           for (const [s, x, z] of stuecke) {
-            const zahl = klar ? s.durch : s.fest;
+            const [zahl, vorher] = s.teile[was];
             if (!zahl) continue;
             g.bindVertexArray(s.feld);
             g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, reihe);
+            g.activeTexture(g.TEXTURE2);
+            g.bindTexture(g.TEXTURE_2D, s.lampen || finster);
             g.activeTexture(g.TEXTURE1);
             g.bindTexture(g.TEXTURE_2D_ARRAY, s.stapel);
             g.activeTexture(g.TEXTURE0);
             g.bindTexture(g.TEXTURE_2D, s.flach);
             g.uniform2f(wo.ecke, x, z);
             g.uniform1f(wo.kante, s.kante);
-            g.drawElements(g.TRIANGLES, zahl * 6, g.UNSIGNED_INT, klar ? s.fest * 24 : 0);
+            g.drawElements(g.TRIANGLES, zahl * 6, g.UNSIGNED_INT, vorher * 24);
           }
         }
         g.depthMask(true);
@@ -162,10 +198,37 @@
     };
   }
 
+  // Marker, Linien und die Maus richten sich nach derselben Kamera: Was auf einer Klippe steht, bleibt auch im Bild auf ihr. Leaflet fragt fuer
+  // alles latLngToLayerPoint; map._s26raum ist die raeumliche Ebene, solange sie zu sehen ist.
+  function kameraAnschliessen(map) {
+    if (map._s26kamera) return;
+    map._s26kamera = true;
+    const gerade = L.Map.prototype.latLngToLayerPoint, zurueck = L.Map.prototype.layerPointToLatLng, melden = map._fireDOMEvent;
+    map.latLngToLayerPoint = function (latlng) {
+      const p = gerade.call(this, latlng);
+      return this._s26raum && !this._s26gerade && !this._animatingZoom ? this._s26raum.versetzt(p, L.latLng(latlng)) : p;
+    };
+    map._getCenterOffset = function (latlng) { return gerade.call(this, latlng).subtract(this._getCenterLayerPoint()); };
+    // Ein Klick meint den Block, der dort zu sehen ist: Leaflet rechnet e.latlng als Erstes aus.
+    let maus = false;
+    map.layerPointToLatLng = function (punkt) {
+      const wo = zurueck.call(this, punkt);
+      if (!maus) return wo;
+      maus = false;
+      return this._s26raum ? this._s26raum.treffer(wo) : wo;
+    };
+    map._fireDOMEvent = function (e, ...rest) {
+      maus = !!this._s26raum && /^(click|dblclick|contextmenu|mouse)/.test(e.type);
+      try { return melden.call(this, e, ...rest); } finally { maus = false; }
+    };
+  }
+  const ziehbar = (l) => !!l.dragging?.enabled();   // Leaflet rechnet beim Ziehen gerade zurueck: Solche Marker bleiben gerade
+
   // Die Ebene haelt sich an Leaflets Kachelverwaltung: Eine Kachel ist ein Stueck, ihr Element bleibt leer und unsichtbar.
   // grund: die flache Blockkarte darunter. h: was blockkacheln.js dafuer hergibt.
   function ebene(grund, h) {
     const { stand, einheit, meta } = grund, ab = h.ab, n = 256 / (2 ** ab * einheit);
+    const ox = Math.round(meta.x0 / einheit), oz = Math.round((meta.height + meta.z0) / einheit);   // hier beginnt ein Stueck
     const dichte = () => Math.min(window.devicePixelRatio || 1, h.klein ? 1.5 : 2);
     const feinheit = (zoom) => (2 ** zoom * einheit * dichte() >= (h.klein ? 48 : 24) ? 32 : 16);
     const Ebene = L.GridLayer.extend({
@@ -182,12 +245,14 @@
         }
         this._setZoomTransforms(mitte, zoom);
       },
-      // Aufgeschnitten rueckt Tiefes vom Rand herein: ein Stueck mehr ringsum.
+      // Tieferes als die Ebene rueckt vom Rand herein: Ringsum gehoert so viel mehr dazu.
       _getTiledPixelBounds(mitte) {
-        const b = L.GridLayer.prototype._getTiledPixelBounds.call(this, mitte), rand = h.aufgeschnitten(this.dim) ? 256 : 0;
-        return L.bounds(b.min.subtract([rand, rand]), b.max.add([rand, rand]));
+        const b = L.GridLayer.prototype._getTiledPixelBounds.call(this, mitte), rand = b.getSize().multiplyBy((this._weite - 1) / 2);
+        return L.bounds(b.min.subtract(rand), b.max.add(rand));
       },
       onAdd(map) {
+        Object.assign(this, { _felder: new Map(), _lage: null, _weite: 1, _dunkel: h.nacht() });
+        kameraAnschliessen(map);
         this._leinwand = document.createElement("canvas");
         this._leinwand.className = "leaflet-zoom-animated";
         this._leinwand.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:1000";
@@ -207,6 +272,7 @@
         map.off("zoomanim", this._mitzoomen, this);
         cancelAnimationFrame(this._bald);
         this._bald = 0;
+        this._gerade(map);
         L.GridLayer.prototype.onRemove.call(this, map);
         const g = this._zeichner?.g;
         this._zeichner = null;
@@ -222,8 +288,8 @@
         feld.fertig = fertig;
         feld.raum = (da) => {
           this._stueckWeg(feld);
-          feld.ueberGrund = da.ueberGrund;
           feld.hoechste = da.hoechste;
+          if (da.oben) this._hoehenMerken(feld, da); else this._felder.delete(`${bx0}_${bz0}`);
           if (da.zahl && this._zeichner) feld.stueck = this._zeichner.stueck({ ...da, kante: n });
           this._baldMalen();
         };
@@ -233,6 +299,115 @@
       _stueckWeg(feld) {
         if (feld.stueck && this._zeichner) this._zeichner.weg(feld.stueck);
         feld.stueck = null;
+      },
+      _feldWeg(feld) {
+        const { bx0, bz0 } = feld.malauftrag, name = `${bx0}_${bz0}`;
+        if (this._felder.get(name)?.feld === feld) this._felder.delete(name);
+        this._stueckWeg(feld);
+      },
+      // Die Hoehen eines Stuecks: oben je Block, gelaende alle vier Bloecke (mit beiden Raendern), dazu je 4 x 4 Bloecke das Hoechste und Tiefste.
+      _hoehenMerken(feld, { oben, gelaende }) {
+        const m = n / 4, gipfel = new Float32Array(m * m).fill(-Infinity), tal = new Float32Array(m * m).fill(Infinity), { bx0, bz0 } = feld.malauftrag;
+        for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+          const v = oben[z * n + x], i = (z >> 2) * m + (x >> 2);
+          if (v > gipfel[i]) gipfel[i] = v;
+          if (v < tal[i]) tal[i] = v;
+        }
+        this._felder.set(`${bx0}_${bz0}`, { feld, bx0, bz0, oben, gelaende, gipfel, tal });
+      },
+      _feldBei(x, z) {
+        const ecke = (v, o) => Math.floor((v - o) / n) * n + o;
+        return this._felder.get(`${ecke(x, ox)}_${ecke(z, oz)}`);
+      },
+      // Hoehe, die man an diesem Block von oben sieht; NaN: unbekannt.
+      _hoeheBei(x, z) {
+        const f = this._feldBei(x, z);
+        return f ? f.oben[(z - f.bz0) * n + x - f.bx0] : NaN;
+      },
+      // Wo die Kamera steht, wenn die Bildmitte ueber dem Block mx, mz liegt. Alles haengt nur an der Stelle und verlaeuft weich mit ihr:
+      // die Ebene ist das Gelaende um die Mitte, die Kamera richtet sich nach dem Hoechsten und Tiefsten im Bild. null: noch nichts bekannt.
+      _ziel(mx, mz, punkte, breite, hoehe) {
+        const halbX = breite / 2 / punkte, halbZ = hoehe / 2 / punkte, schritt = Math.max(2.5, 0.2 * halbZ);
+        let summe = 0, gewichte = 0;
+        for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+          const x = mx + i * schritt, z = mz + j * schritt, f = this._feldBei(x, z);
+          if (!f) continue;
+          const u = (x - f.bx0) / 4, v = (z - f.bz0) / 4, x0 = Math.floor(u), z0 = Math.floor(v), a = u - x0, b = v - z0, q = z0 * (n / 4 + 1) + x0, g = f.gelaende;
+          const hier = (g[q] * (1 - a) + g[q + 1] * a) * (1 - b) + (g[q + n / 4 + 1] * (1 - a) + g[q + n / 4 + 2] * a) * b, gewicht = Math.exp(-(i * i + j * j) / 4.5);
+          if (hier === hier) { summe += hier * gewicht; gewichte += gewicht; }
+        }
+        if (!gewichte) return null;
+        const grundebene = summe / gewichte, fenster = (d, halb) => 1 - weich((Math.abs(d) / halb - 0.8) / 0.35);
+        let auf = 0, ab = 0, alle = 0, tiefste = grundebene;
+        for (const f of this._felder.values()) {
+          if (Math.abs(f.bx0 + n / 2 - mx) > 1.15 * halbX + n / 2 || Math.abs(f.bz0 + n / 2 - mz) > 1.15 * halbZ + n / 2) continue;
+          for (let q = 0, z = 2; z < n; z += 4) {
+            const wz = fenster(f.bz0 + z - mz, halbZ);
+            for (let x = 2; x < n; x += 4, q++) {
+              const w = wz && wz * fenster(f.bx0 + x - mx, halbX);
+              if (!w || f.gipfel[q] === -Infinity) continue;
+              alle += w;
+              auf += w * Math.max(0, f.gipfel[q] - grundebene) ** 6;
+              ab += w * Math.max(0, grundebene - f.tal[q]) ** 6;
+              if (f.tal[q] < tiefste) tiefste = f.tal[q];
+            }
+          }
+        }
+        const mittel = (v) => (alle ? Math.pow(v / alle, 1 / 6) : 0);
+        return { ebene: grundebene, kipp: kippung(punkte, Math.hypot(halbX, halbZ), 2 * halbZ, mittel(auf), mittel(ab)), tiefste };
+      },
+      // Neu geladene Stuecke und Spruenge des Gelaendes zieht die Kamera weich nach; an einer neuen Stelle steht sie gleich richtig.
+      _lageNachfuehren(mx, mz, punkte, breite, hoehe) {
+        const ziel = this._ziel(mx, mz, punkte, breite, hoehe), alt = this._lage, jetzt = performance.now(), nacht = h.nacht();
+        const t = 1 - Math.exp(-Math.min(100, jetzt - (alt?.zeit || 0)) / 110);
+        this._dunkel = Math.abs(nacht - this._dunkel) < 0.01 ? nacht : this._dunkel + (nacht - this._dunkel) * t * 0.6;
+        const springt = !alt?.bekannt || Math.hypot(mx - alt.mx, mz - alt.mz) > hoehe / punkte;
+        // Die Kippung haengt am Zoom: Nachgezogen wird nur, was die Kamera wegen der Hoehen im Bild davon abweicht.
+        const frei = kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte, hoehe / punkte), anteil = ziel && frei > 0 ? ziel.kipp / frei : 1;
+        let neu, ruhig = true;
+        if (!ziel) neu = { ebene: alt?.ebene ?? 63, anteil: alt?.anteil ?? 1, tiefste: alt?.tiefste ?? 63, bekannt: !springt };
+        else {
+          neu = { ebene: ziel.ebene, anteil, tiefste: ziel.tiefste, bekannt: true };
+          if (!springt) {
+            const e = alt.ebene + (ziel.ebene - alt.ebene) * t, a = alt.anteil + (anteil - alt.anteil) * t;
+            ruhig = Math.abs(ziel.ebene - e) < 0.02 && Math.abs(anteil - a) < 0.002;
+            if (!ruhig) Object.assign(neu, { ebene: e, anteil: a });
+          }
+        }
+        neu.kipp = frei * neu.anteil;
+        this._lage = { ...neu, mx, mz, zeit: jetzt };
+        if (!ruhig || this._dunkel !== nacht) this._baldMalen();
+        const weite = Math.min(2.2, abstand(Math.min(0, this._lage.tiefste - this._lage.ebene), this._lage.kipp));
+        if (Math.abs(weite - this._weite) * Math.max(breite, hoehe) / 2 / punkte > 6) {
+          this._weite = weite;
+          clearTimeout(this._mehr);
+          this._mehr = setTimeout(() => { if (this._map && !this._map._animatingZoom) this._update(); }, 60);
+        }
+      },
+      nachtWechsel() { this._baldMalen(); },
+      // Wohin der Kartenpunkt p (gerade gerechnet) im Bild wirklich rueckt.
+      versetzt(p, latlng) {
+        if (!this._lage?.kipp) return p;
+        const oben = this._hoeheBei(Math.floor((latlng.lng + meta.x0) / einheit), Math.floor((meta.height + meta.z0 - latlng.lat) / einheit));
+        if (oben !== oben) return p;
+        const mitte = this._map._getCenterLayerPoint();
+        return mitte.add(p.subtract(mitte).divideBy(abstand(oben - this._lage.ebene, this._lage.kipp)))._round();
+      },
+      // Marker, Fenster daran und Linien gehen mit der Kamera mit.
+      _mitnehmen(map) {
+        const rand = map.getBounds().pad(0.6);
+        for (const id in map._layers) {
+          const l = map._layers[id];
+          if (l instanceof L.Marker) { if (l._icon && !ziehbar(l) && rand.contains(l._latlng)) l.update(); }
+          else if (l instanceof L.Path) { if (l._path && (l._latlng ? rand.contains(l._latlng) : !l.getBounds().isValid() || rand.intersects(l.getBounds()))) l._reset(); }
+          else if (l._latlng && l._container && l._updatePosition) l._updatePosition();
+        }
+      },
+      // Zu weit weg oder ausgeschaltet: alles wieder gerade.
+      _gerade(map) {
+        if (map._s26raum !== this) return;
+        map._s26raum = null;
+        this._mitnehmen(map);
       },
       _feinheitPruefen() {
         if (this._tileZoom === undefined) return;
@@ -248,19 +423,18 @@
       },
       // Die Stelle der Karte, die am Punkt latlng zu sehen ist: Was naeher an der Bildmitte liegt und hoch genug ist, verdeckt ihn.
       treffer(latlng) {
-        const map = this._map;
-        if (!map || !this._zeichner || map.getZoom() < this.options.minZoom) return latlng;
-        const { x: breite, y: hoehe } = map.getSize(), punkte = 2 ** map.getZoom() * einheit, kipp = kippung(punkte, Math.hypot(breite, hoehe) / 2 / punkte, hoehe / punkte);
-        const mitte = map.containerPointToLatLng([breite / 2, hoehe / 2]), weitX = latlng.lng - mitte.lng, weitY = latlng.lat - mitte.lat;
-        const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
-        const weit = Math.hypot(weitX, weitY) / einheit, schritt = 0.2 / Math.max(weit, 0.2), felder = new Map();
-        const ende = h.aufgeschnitten(this.dim) ? rueckt(200, kipp) : 1.05;   // Tiefes liegt weiter aussen, als es zu sehen ist
-        const ox = Math.round(meta.x0 / einheit), oz = Math.round((meta.height + meta.z0) / einheit), ecke = (v, o) => Math.floor((v - o) / n) * n + o;
-        for (const name in this._tiles) { const f = this._tiles[name].el; if (f.ueberGrund) felder.set(`${f.malauftrag.bx0}_${f.malauftrag.bz0}`, f.ueberGrund); }
-        for (let t = 1 / (1 + 200 * kipp); t < ende; t += schritt) {
-          const x = Math.floor(mx + (weitX * t) / einheit), z = Math.floor(mz - (weitY * t) / einheit), x0 = ecke(x, ox), z0 = ecke(z, oz);
-          const f = felder.get(`${x0}_${z0}`);
-          if (f && t * rueckt(f[(z - z0) * n + x - x0], kipp) >= 1) return L.latLng(mitte.lat + weitY * t, mitte.lng + weitX * t);
+        const map = this._map, lage = this._lage;
+        if (!map || !this._zeichner || !lage?.kipp || map.getZoom() < this.options.minZoom) return latlng;
+        const { x: breite, y: hoehe } = map.getSize(), mitte = L.Map.prototype.layerPointToLatLng.call(map, map.containerPointToLayerPoint([breite / 2, hoehe / 2]));
+        const weitX = latlng.lng - mitte.lng, weitY = latlng.lat - mitte.lat, mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
+        const schritt = 0.2 / Math.max(Math.hypot(weitX, weitY) / einheit, 0.2), ende = abstand(Math.min(0, lage.tiefste - lage.ebene), lage.kipp) + 0.05;
+        for (let t = NAECHSTES; t < ende; t += schritt) {
+          const oben = this._hoeheBei(Math.floor(mx + (weitX * t) / einheit), Math.floor(mz - (weitY * t) / einheit));
+          const genau = abstand(oben - lage.ebene, lage.kipp);
+          if (!(t >= genau)) continue;   // auch unbekannte Hoehen (NaN)
+          // Auf einer Oberseite die genaue Stelle, an einer Wand der Block, zu dem sie gehoert.
+          const s = this._hoeheBei(Math.floor(mx + (weitX * genau) / einheit), Math.floor(mz - (weitY * genau) / einheit)) === oben ? genau : t;
+          return L.latLng(mitte.lat + weitY * s, mitte.lng + weitX * s);
         }
         return latlng;
       },
@@ -270,7 +444,8 @@
         if (!map || !this._zeichner || map._animatingZoom) return;
         const punkte = 2 ** map.getZoom() * einheit, zeigen = map.getZoom() >= this.options.minZoom;
         c.style.display = zeigen ? "" : "none";
-        if (!zeigen) return;
+        if (!zeigen) { this._gerade(map); return; }
+        map._s26raum = this;
         const { x: breite, y: hoehe } = map.getSize(), d = dichte(), pw = Math.round(breite * d), ph = Math.round(hoehe * d);
         if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; c.style.width = breite + "px"; c.style.height = hoehe + "px"; }
         L.DomUtil.setTransform(c, map.containerPointToLayerPoint([0, 0]), 1);
@@ -280,15 +455,19 @@
           const feld = this._tiles[name].el;
           if (feld.stueck) stuecke.push([feld.stueck, feld.malauftrag.bx0 - mx, feld.malauftrag.bz0 - mz]);
         }
-        this._zeichner.malen(stuecke, punkte, breite, hoehe);
+        this._lageNachfuehren(mx, mz, punkte, breite, hoehe);
+        this._zeichner.malen(stuecke, punkte, breite, hoehe, this._lage, this._dunkel);
+        this._mitnehmen(map);
       }
     });
-    const e = new Ebene({ tileSize: 256, minZoom: ab - 0.25, maxZoom: grund.options.maxZoom, minNativeZoom: ab, maxNativeZoom: ab, noWrap: true, keepBuffer: 1,
+    // Ueber der Nacht der flachen Karte (blockkacheln.js): Diese Ansicht dunkelt selbst.
+    if (!grund._map.getPane("raum")) Object.assign(grund._map.createPane("raum").style, { zIndex: 260, pointerEvents: "none" });
+    const e = new Ebene({ pane: "raum", tileSize: 256, minZoom: ab - 0.25, maxZoom: grund.options.maxZoom, minNativeZoom: ab, maxNativeZoom: ab, noWrap: true, keepBuffer: 1,
       bounds: grund.options.bounds, updateWhenZooming: false, updateInterval: 100, zIndex: 101, className: "raum-kacheln" });
     Object.assign(e, { raum: true, dim: grund.dim, stand, einheit, meta });
-    e.on("tileunload", (weg) => { e._stueckWeg(weg.tile); h.kachelWeg(weg); });
+    e.on("tileunload", (weg) => { e._feldWeg(weg.tile); h.kachelWeg(weg); });
     return e;
   }
 
-  window.S26Raum = { moeglich, ebene, kippung, rueckt };
+  window.S26Raum = { moeglich, ebene, kippung, abstand };
 })();

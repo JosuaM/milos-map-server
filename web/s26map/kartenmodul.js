@@ -233,12 +233,13 @@
         const x = r.seitlich ? (r.seite === "links" ? FREI.links : groesse.x - FREI.rechts) : mitte;
         const y = r.seitlich ? mitte : (r.seite === "oben" ? FREI.oben : groesse.y - FREI.unten);
         if (!dx && !dy) { dx = liste[0].rand.dx; dy = liste[0].rand.dy; }
+        const amRand = map.containerPointToLatLng(L.point(x, y));
         zeilen.push({
           schluessel: "r/" + liste.map((e) => e.name).sort().join("/"),
           art: "rand",
           namen: liste.map((e) => e.name),
           afk: liste.every((e) => e.afk),
-          latlng: map.containerPointToLatLng(L.point(x, y)),
+          latlng: window.S26Bloecke?.treffer(amRand) || amRand,   // nah herangezoomt rueckt der Marker mit dem Gelaende
           winkel: Math.atan2(dx, -dy) * 180 / Math.PI
         });
       }

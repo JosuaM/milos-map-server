@@ -1066,7 +1066,7 @@
   // Uebersichtsbilder weiter draussen haben ihre eigene (shadow im Verzeichnis der Grundkarte).
   const SCHATTEN_NAH = 40;
   // Zurueck: false, wenn das Bild nicht mehr gebraucht wird; "luecke", wenn etwas nicht zu laden war.
-  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null, weglassen = null, sonne = 0) {
+  async function ausBloecken(g, dim, bx0, bz0, anzahl, s, stand, pause = async () => true, mess = null, weglassen = null, sonne = 0, nurWasser = null) {
     const da = await blockdaten(dim, bx0, bz0, anzahl, s, stand, pause, mess);
     if (!da || da === "luecke") return da === null ? true : da;
     const { teil, luecke } = da, d = info(), stelle = platzIn;
@@ -1084,7 +1084,8 @@
     for (let j = 0; j < hh; j++) {
       const z = z1 + (j - umlauf) * schritt;
       for (let i = 0; i < hw; i++) {
-        hoehen[j * hw + i] = oberflaeche(teil, x1 + (i - umlauf) * schritt, z) / wurzel;
+        const x = x1 + (i - umlauf) * schritt, spiegel = nurWasser ? nurWasser(x, z) : NaN;
+        hoehen[j * hw + i] = (spiegel === spiegel ? spiegel : oberflaeche(teil, x, z)) / wurzel;
       }
     }
     // Gezeichnet wird in ein Feld aus ganzen Bloecken mit k Bildpunkten je Block (bzw. je Schritt), am Ende auf die Leinwand.
@@ -1108,9 +1109,12 @@
         // Der Nether der Karte ist immer die Decke (oberste Schicht von oben). Alte Staende aus einer Ebene darunter (Boden ab Y) liegen tief: weglassen.
         if (istNether(dim) && !stand && h0 * wurzel < NETHER_DECKE) continue;
         const flach = k <= 2 || (k <= FLACH_BIS && gleichfoermig(teil, x, z));
+        // In der raeumlichen Ansicht liegt der Grund als echte Bloecke darunter: Hier nur das Wasser, durchscheinend.
+        const blossWasser = !!nurWasser && nurWasser(x, z) === h0;
         let gezeichnet = false;
         for (let e = 2; e >= 0; e--) {
           const nummer = t.id[e * EBENE + i];
+          if (blossWasser && !(nummer && fl(nummer) & WASSER)) continue;
           if (!nummer || (weglassen && e < 2 && weglassen(x, z, t.h[e * EBENE + i]))) continue;
           let deckt = 1;
           if (fl(nummer) & WASSER) {
@@ -1148,7 +1152,7 @@
           gezeichnet = true;
         }
         if (!gezeichnet || h0 !== h0) continue;
-        licht.at(q, !!(t.id[i] && fl(t.id[i]) & WASSER), k > 1);
+        licht.at(q, blossWasser || !!(t.id[i] && fl(t.id[i]) & WASSER), k > 1);
         const gleich = k === 1 || licht.gleich();
         if (gleich) S26Licht.anteile(licht.licht(0.5, 0.5, kante), licht.schatten(0.5, 0.5), anteile);
         if (!gleich || Math.abs(anteile[0] - 1) > 0.002 || Math.abs(anteile[1] - 1) > 0.002 || Math.abs(anteile[2] - 1) > 0.002) {
@@ -1175,25 +1179,26 @@
   // Wo Blocksaeulen da sind, stehen die echten Bloecke (saeulen.js netz()), sonst wird der oberste Block nach unten verlaengert (licht.js
   // netz()). Das flache Bild traegt die Oberflaeche (n x n Bloecke mit k Bildpunkten), die Kacheln alles andere: je Block und Seite ein Bild.
   // Zurueck: false (nicht mehr gebraucht) oder { bild, ecken, zahl, durch, kacheln, luecke … }; bild null: Hier gibt es nichts.
-  const RAUMZAHL = 8;   // Zahlen je Ecke, siehe saeulen.js
+  const RAUMZAHL = 9;   // Zahlen je Ecke, siehe saeulen.js
   const KACHELN_HOECHSTENS = 250;   // so viele Bilder uebereinander kann jede Grafikkarte
   const DURCHSICHTIG = /glass|(^|:|_)ice$|slime_block|honey_block/;
   async function raumstueck(a, pause, mess) {
     const { dim, bx0, bz0, anzahl: n, k, stand } = a, m = S26Licht.RAUM_RAND, w = n + 2 * m, unter = !stand && hoehle(dim), basisdim = unter ? unter.oben : dim;
     const [da, grundda, saeulen] = await Promise.all([blockdaten(dim, bx0 - m, bz0 - m, w, 1, stand, pause, mess),
-      unter ? blockdaten(basisdim, bx0 - m, bz0 - m, w, 1, stand, pause, null) : null, saeulenHolen(basisdim, bx0, bz0, n, stand), formenHolen()]);
+      unter ? blockdaten(basisdim, bx0 - m, bz0 - m, w, 1, stand, pause, null) : null, saeulenHolen(basisdim, bx0 - 1, bz0 - 1, n + 2, stand), formenHolen()]);
     if (da === false || grundda === false) return false;
     if (!da || da === "luecke") return { bild: null, luecke: da === "luecke" };
-    const { teil } = da, hoehen = new Float32Array(w * w), art = new Uint8Array(w * w);
+    const { teil } = da, hoehen = new Float32Array(w * w), art = new Uint8Array(w * w), decken = new Float32Array(w * w);
     const decke = istNether(dim) && !stand;
     let hoechste = -Infinity;
     for (let j = 0; j < w; j++) {
       for (let i = 0; i < w; i++) {
         const x = bx0 - m + i, z = bz0 - m + j, h = oberflaeche(teil, x, z), q = j * w + i;
-        hoehen[q] = decke && h < NETHER_DECKE ? NaN : h;
+        hoehen[q] = decken[q] = decke && h < NETHER_DECKE ? NaN : h;
         if (h !== h) continue;
         const t = teil(x, z), s = platzIn(x, z), oben = t.id[s], unten = t.id[2 * EBENE + s];
         art[q] = oben && flagge(oben) & WASSER ? S26Licht.NASS : unten && flagge(unten) & 4 ? S26Licht.LAUB : S26Licht.FEST;
+        if (art[q] === S26Licht.NASS) decken[q] = unten ? t.h[2 * EBENE + s] : -Infinity;   // Wasser wirft keinen Schatten auf seinen Grund
       }
     }
     // Der Grund kommt immer von der Oberflaeche; aufgeschnitten liegt er nie ueber dem Schnitt.
@@ -1210,18 +1215,28 @@
       grund = S26Licht.grundhoehe(hoehen, n);
       for (let z = m; z < m + n; z++) for (let x = m; x < m + n; x++) if (hoehen[z * w + x] > hoechste) hoechste = hoehen[z * w + x];
     }
-    const sicht = (x, z) => hoehen[(z + m) * w + x + m];
+    const sicht = (x, z) => hoehen[(z + m) * w + x + m], obendrauf = (x, z) => decken[(z + m) * w + x + m];
     // Die Saeulen gelten je Stelle nur, wenn sie zur Karte passen: Wurde dort seither gebaut, kommt der neue Stand gleich nach.
-    const stehen = new Array(n * n).fill(null);
-    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    // Dazu die Nachbarn ringsum: Was an der Kante des Stuecks liegt, richtet sich nach ihnen (Ackerboden, Wasser).
+    const stehen = new Array((n + 2) * (n + 2)).fill(null), teiche = new Float32Array((n + 2) * (n + 2)).fill(NaN), stelleIn = (x, z) => (z + 1) * (n + 2) + x + 1;
+    for (let z = -1; z <= n; z++) for (let x = -1; x <= n; x++) {
       const hier = sicht(x, z), ganz = hier === hier ? saeulen.saeule(bx0 + x, bz0 + z) : null;
       if (!ganz) continue;
       const s = unter ? S26Saeulen.bis(ganz, unter.y) : ganz;
       const fels = unter && hier === unter.y && S26Saeulen.schnitt(ganz, unter.y) === "fels";
       if (s.some((r) => r.art.flags & 1 && r.oben > hier) || !(fels || s.some((r) => r.oben === hier && r.seiten & S26Saeulen.OBEN))) continue;
-      stehen[z * n + x] = s;
+      stehen[stelleIn(x, z)] = s;
+      // Kennen Saeule und Kachel dasselbe Wasser und die Saeule auch den Grund, zeigt das flache Bild dort nur das Wasser.
+      const t = teil(bx0 + x, bz0 + z), p = platzIn(bx0 + x, bz0 + z), erstes = S26Saeulen.gewaesser(s)[0];
+      if (!erstes || !s.slice(erstes.i + 1).some((r) => r.art.flags & 1 && r.seiten & S26Saeulen.OBEN)) continue;
+      for (let e = 0; e < 2; e++) {
+        const nummer = t.id[e * EBENE + p];
+        if (!nummer || !(flagge(nummer) & WASSER)) continue;
+        if (t.h[e * EBENE + p] === s[erstes.i].oben) teiche[stelleIn(x, z)] = s[erstes.i].oben;
+        break;
+      }
     }
-    const steht = (x, z) => stehen[z * n + x];
+    const steht = (x, z) => stehen[stelleIn(x, z)], teich = (x, z) => (x < -1 || z < -1 || x > n || z > n ? NaN : teiche[stelleIn(x, z)]);
     // Was als echter Block dasteht, wird im flachen Bild nicht noch einmal auf den Boden gemalt (Zaun, Glasdach); Blumen schon.
     const weglassen = (x, z, h) => {
       const px = x - bx0, pz = z - bz0, s = px >= 0 && pz >= 0 && px < n && pz < n && steht(px, pz);
@@ -1295,23 +1310,24 @@
     const Z = S26Saeulen.ZAHLEN, F = S26Saeulen.FREI;
     // Formen bringen viele Bilder mit: so viele, wie die Grafikkarte uebereinander kann (raum.js sagt es).
     const hoechstens = Math.min(1000, Math.max(KACHELN_HOECHSTENS, a.lagen || 0));
-    let fest, durch, vierecke;
+    let fest, tief, durch;
     for (;;) {
-      stellen = new Map(); kacheln = []; fest = S26Saeulen.sammler(); durch = S26Saeulen.sammler();
-      vierecke = S26Licht.netz(hoehen, art, n, kachel, steht, grund).vierecke;
-      for (let q = 0; q < vierecke.length; q += 13) {
-        const [x0, z0, x1, z1, oben, unten, i, g00, g10, g01, g11, hell, bloeckeBreit] = vierecke.slice(q, q + 13);
+      stellen = new Map(); kacheln = []; fest = S26Saeulen.sammler(); tief = S26Saeulen.sammler(); durch = S26Saeulen.sammler();
+      const vierecke = S26Licht.netz(hoehen, art, n, kachel, steht);
+      for (let q = 0; q < vierecke.length; q += 9) {
+        const [x0, z0, x1, z1, oben, unten, i, hell, bloeckeBreit] = vierecke.slice(q, q + 9);
         const [u0, v0, u1, v1] = bloeckeBreit ? [x0, z0, x1, z1] : [0, -oben, 1, -unten], zu = bloeckeBreit ? z0 : z1;
-        fest.ecke(x0, z0, oben - g00, u0, v0, i, hell, F); fest.ecke(x1, zu, oben - g10, u1, v0, i, hell, F);
-        fest.ecke(x0, bloeckeBreit ? z1 : z0, unten - g01, u0, v1, i, hell, F); fest.ecke(x1, z1, unten - g11, u1, v1, i, hell, F);
+        fest.ecke(x0, z0, oben, u0, v0, i, hell, F); fest.ecke(x1, zu, oben, u1, v0, i, hell, F);
+        fest.ecke(x0, bloeckeBreit ? z1 : z0, unten, u0, v1, i, hell, F); fest.ecke(x1, z1, unten, u1, v1, i, hell, F);
       }
-      S26Saeulen.netz({ n, saeulen: steht, sicht, grund, kachel: ausSaeule, klar: durchscheinend, fest, durch,
+      S26Saeulen.netz({ n, saeulen: steht, sicht, decke: obendrauf, spiegel: teich, kachel: ausSaeule, klar: durchscheinend, fest, tief, durch,
         modell: modellFuer, modellkachel: ausForm, ursprung: { x: bx0, z: bz0 } });
       if (kacheln.length <= hoechstens || maske === 0x800000) break;
       maske = maske === 0xf8f8f8 ? 0xe0e0e0 : maske === 0xe0e0e0 ? 0xc0c0c0 : 0x800000;
     }
     if (!fest.zahl) return { bild: null, luecke: da.luecke() || saeulen.luecke };
-    // Dahinter ist es dunkel: Durch ein Fenster oder in einen Schacht sieht man sonst auf das flache Kartenbild.
+    // Dahinter ist es dunkel: Durch ein Fenster oder in einen Schacht sieht man sonst auf das flache Kartenbild (Kachel -2 liegt immer auf
+    // der Ebene des Bildes, raum.js).
     for (let z = 0; z < n; z++) for (let x = 0; x < n;) {
       if (!(unter ? sicht(x, z) === sicht(x, z) : steht(x, z))) { x++; continue; }
       let bis = x + 1;
@@ -1320,18 +1336,26 @@
       x = bis;
     }
     if (!(await pause())) return false;
-    const c = leinwand(n * k), flach = await ausBloecken(c.getContext("2d"), dim, bx0, bz0, n, k, stand, pause, null, weglassen, a.sonne);
+    const teich0 = (x, z) => teich(x - bx0, z - bz0);
+    const c = leinwand(n * k), flach = await ausBloecken(c.getContext("2d"), dim, bx0, bz0, n, k, stand, pause, null, weglassen, a.sonne, teich0);
     if (flach === false) return false;
     const zahl = Math.min(kacheln.length, hoechstens), daten = new Uint8Array(Math.max(1, zahl) * k * k * 4);
     for (let i = 0; i < zahl; i++) kachelbild(daten.subarray(i * k * k * 4), k, ...kacheln[i]);
-    const ecken = new Float32Array((fest.zahl + durch.zahl) * 4 * Z);
+    const klare = tief.zahl + durch.zahl, ecken = new Float32Array((fest.zahl + klare) * 4 * Z);
     ecken.set(fest.werte());
-    ecken.set(durch.werte(), fest.zahl * 4 * Z);
-    if (kacheln.length > zahl) for (let i = 5; i < ecken.length; i += Z) if (ecken[i] >= zahl) ecken[i] = zahl - 1;
-    // Wie weit jeder Block ueber dem Grund liegt: damit die Seite weiss, worauf die Maus zeigt.
-    const ueberGrund = new Float32Array(n * n);
-    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) ueberGrund[z * n + x] = (sicht(x, z) || 0) - grund[z * (n + 1) + x];
-    return { bild: c, ecken, zahl: fest.zahl + durch.zahl, durch: durch.zahl, kacheln: { daten, k, zahl }, ueberGrund, hoechste, luecke: flach === "luecke" || da.luecke() || saeulen.luecke };
+    ecken.set(tief.werte(), fest.zahl * 4 * Z);
+    ecken.set(durch.werte(), (fest.zahl + tief.zahl) * 4 * Z);
+    if (kacheln.length > zahl) for (let i = 5; i < ecken.length; i += Z) {
+      const dazu = ecken[i] >= S26Saeulen.FERN ? S26Saeulen.FERN : ecken[i] >= S26Saeulen.VORN ? S26Saeulen.VORN : 0;
+      if (ecken[i] - dazu >= zahl) ecken[i] = dazu + zahl - 1;
+    }
+    // Die Hoehen fuer die Seite: worauf die Maus zeigt, und danach richtet sich die Kamera (raum.js, lage).
+    const oben = new Float32Array(n * n), gelaende = new Float32Array((n / 4 + 1) ** 2);
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const t = teich(x, z); oben[z * n + x] = t === t ? t : sicht(x, z); }
+    for (let z = 0, i = 0; z <= n; z += 4) for (let x = 0; x <= n; x += 4) gelaende[i++] = grund[z * (n + 1) + x];
+    // Wie hell es nachts je Block ist, mit einem Block Rand (null: hier leuchtet nichts).
+    const licht = helligkeiten(teil, bx0 - 1, bz0 - 1, n + 2, n + 2, 1);
+    return { bild: c, ecken, zahl: fest.zahl + klare, tief: tief.zahl, durch: durch.zahl, kacheln: { daten, k, zahl }, oben, gelaende, licht, hoechste, luecke: flach === "luecke" || da.luecke() || saeulen.luecke };
   }
   // Ein Blockbild mit k x k Punkten nach z. seite: 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen oder der Flamme
   // (seiten.json "Name|k", geschrieben von texturen.mjs; fehlt es, das Bild von oben). Loecher bleiben Loecher, ausser im Laub.
@@ -1674,11 +1698,11 @@
           if (!da || abgesagt.has(nr)) return;
           let c = da.bild;
           if (!c) (c = leinwand(1)).getContext("2d");   // ohne Kontext gibt es kein Bild davon, und das leere Stueck kaeme als Fehler immer wieder
-          const bild = await createImageBitmap(c);
+          const bild = await createImageBitmap(c, { premultiplyAlpha: "premultiply" });
           c.width = c.height = 0;
           dauern.helfer = Date.now() - angefangen;
           dauern.gesendet = Date.now();
-          self.postMessage({ nr, bild, dauern, luecke: da.luecke, ecken: da.ecken, ueberGrund: da.ueberGrund, hoechste: da.hoechste, zahl: da.zahl || 0, durch: da.durch || 0, kacheln: da.kacheln }, da.ecken ? [bild, da.ecken.buffer, da.kacheln.daten.buffer] : [bild]);
+          self.postMessage({ nr, bild, dauern, luecke: da.luecke, ecken: da.ecken, oben: da.oben, gelaende: da.gelaende, licht: da.licht, hoechste: da.hoechste, zahl: da.zahl || 0, tief: da.tief || 0, durch: da.durch || 0, kacheln: da.kacheln }, da.ecken ? [bild, da.ecken.buffer, da.kacheln.daten.buffer] : [bild]);
           ende = true;
           return;
         }
@@ -2550,7 +2574,7 @@
       da.legen();
       void da.pane.offsetWidth;   // sonst blendet der Browser nicht ueber
     }
-    ebene._map.getPane("nacht").style.opacity = dunkelheit;
+    ebene._map.getPane("nacht").style.opacity = dunkelheit;   // die raeumliche Ansicht dunkelt selbst (raum.js): Ihr Licht haengt an den Bloecken
     if (dunkelheit) {
       clearTimeout(ebene.nachtWeg);
       ebene.nachtWeg = 0;
@@ -2561,7 +2585,7 @@
   // Die raeumliche Ebene zu einer Blockkarte: sobald raum.js da ist und der Browser WebGL 2 kann.
   function raumPflegen(ebene) {
     if (ebene.raumebene || !ebene._map || !window.S26Raum || !S26Raum.moeglich() || !helfer().length) return;
-    ebene.raumebene = S26Raum.ebene(ebene, { ab: RAUM_AB - Math.log2(ebene.einheit), auftragen, neuZeichnen, kachelWeg, helferFuer, aufgeschnitten: (dim) => !!hoehle(dim), zahlen: RAUMZAHL, klein: geraet() !== "rechner" });
+    ebene.raumebene = S26Raum.ebene(ebene, { ab: RAUM_AB - Math.log2(ebene.einheit), auftragen, neuZeichnen, kachelWeg, helferFuer, aufgeschnitten: (dim) => !!hoehle(dim), nacht: () => dunkelheit, zahlen: RAUMZAHL, klein: geraet() !== "rechner" });
     ebene.raumebene.on("add", () => ebenen.add(ebene.raumebene));
     ebene.raumebene.on("remove", () => ebenen.delete(ebene.raumebene));
     ebene.raumebene.addTo(ebene._map);
@@ -2668,7 +2692,8 @@
       c.getContext("2d").putImageData(bild, 0, 0);
       return c;
     },
-    // Worauf an dieser Stelle wirklich gezeigt wird: Nah herangezoomt kippt Hohes nach aussen (raum.js). Ohne das: dieselbe Stelle.
+    // Welche Stelle an diesem Bildpunkt wirklich zu sehen ist: Nah herangezoomt kippt Hohes nach aussen (raum.js). Ohne das: dieselbe Stelle.
+    // Ereignisse der Karte (e.latlng) kommen schon so an.
     treffer(latlng) {
       for (const e of ebenen) if (e.raum) return e.treffer(latlng);
       return latlng;
@@ -2705,7 +2730,7 @@
     nacht(anteil) {
       dunkelheit = anteil;
       let da = false;
-      for (const e of ebenen) if (!e.nacht && !e.raum) { nachtPflegen(e); da = true; }
+      for (const e of ebenen) if (e.raum) e.nachtWechsel(); else if (!e.nacht) { nachtPflegen(e); da = true; }
       return da;
     },
     // Die Spielzeit (Takte der Oberwelt, null = unbekannt): Wechselt die Sonnenstufe, werden die sichtbaren Kacheln neu gezeichnet.
