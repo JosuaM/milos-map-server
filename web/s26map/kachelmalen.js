@@ -85,6 +85,7 @@
     const q = platzIn(x, z);
     // Wasser und eine Eisdecke liegen obenauf: ihre Hoehe zaehlt, nicht die des Grunds darunter.
     if (t.id[q] && (flagge(t.id[q]) & WASSER || eis(t.id[q]))) return t.h[q];
+    if (t.id[EBENE + q] && flagge(t.id[EBENE + q]) & WASSER) return t.h[EBENE + q];   // unter einer Seerose
     for (let e = 2; e >= 0; e--) if (t.id[e * EBENE + q]) return t.h[e * EBENE + q];
     return NaN;
   }

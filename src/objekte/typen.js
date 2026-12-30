@@ -173,7 +173,8 @@ const FELDER = {
     richtung: (v) => (Number.isFinite(v) && v >= 0 && v < 360 ? Math.round(v) % 360 : falsch("Richtung")),
     neigung: (v) => (Number.isFinite(v) && v >= -90 && v <= 90 ? Math.round(v) : falsch("Neigung")),
     aufgenommen: (v) => (typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("aufgenommen")),
-    zustand: (v) => wahl(v, ["frei"], "Zustand"),
+    // "wartet": die Verwaltung zieht ein Foto zurueck (nur sie darf Fotos aendern, rechte.js).
+    zustand: (v) => wahl(v, ["frei", "wartet"], "Zustand"),
   },
   zone: {
     zweck: (v) => wahl(v, ["sperre"], "Zweck"),

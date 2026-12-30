@@ -61,6 +61,19 @@
           map._s26TilePriorityUntil = Date.now() + 1800;
           if (!frame) frame = requestAnimationFrame(step);
         }, { passive: false });
+        // Safari am Mac meldet die Zwei-Finger-Geste nicht als Strg+Rad, sondern als eigene Ereignisse, und zoomte sonst die ganze Seite.
+        // Auf Beruehrbildschirmen (iPhone, iPad) zoomt Leaflet selbst.
+        if (!navigator.maxTouchPoints) {
+          let weite = 1;
+          map.getContainer().addEventListener('gesturestart', (e) => { e.preventDefault(); weite = 1; });
+          map.getContainer().addEventListener('gesturechange', (e) => {
+            e.preventDefault();
+            acc += Math.log2(e.scale / weite);
+            weite = e.scale;
+            pos = map.mouseEventToContainerPoint(e);
+            if (!frame) frame = requestAnimationFrame(step);
+          });
+        }
       }
 
   }

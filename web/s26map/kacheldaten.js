@@ -403,15 +403,54 @@
 
   // ---------- Vom Kartenbesitzer ausgeblendete Blockgruppen (verwalten.html): nur das Bild, die Daten bleiben ----------
   const GRUPPEN = {
-    chests: /(chest|barrel|shulker_box)$/, signs: /_sign$/, banners: /_banner$/, heads: /(?<!piston)(_head|_skull)$/,
+    chests: /(chest|barrel|shulker_box)$/, signs: /_sign$/, banners: /_banner$/, heads: /^(?!.*piston(_head|_skull)$).*(_head|_skull)$/,   // ohne Lookbehind: den kennt Safari vor 16.4 nicht, die ganze Karte bliebe leer
     switches: /(_button|_pressure_plate|:lever|tripwire|tripwire_hook)$/,
   };
   let ausblenden = [];
   const verborgen = (name) => { const kurz = name && name.split("/")[0]; return !!kurz && ausblenden.some((r) => r.test(kurz)); };
   const gruppenSetzen = (liste) => { ausblenden = (liste || []).map((g) => GRUPPEN[g]).filter(Boolean); };
 
+  // ---------- Wasser nachtragen ----------
+  // Aus Xaero übernommene Spalten kennen kein Wasser unter Seerosen (sie lägen auf Sand oder Erde) und keines um Seegras und
+  // Tang in Ufernähe: Beides gibt es nur im Wasser. Dieselbe Regel wie in der Mod (core/Waters.java).
+  const gewaessert = new WeakMap();
+  async function waessern(t) {
+    if (!t || !(await bloeckeHolen())) return t;
+    let neu = gewaessert.get(t);
+    if (neu) return neu;
+    const nummer = K.bloecke.namen.get("minecraft:water");
+    if (nummer === undefined) return t;
+    const E = KANTE * KANTE, art = new Uint8Array(65536);   // je Blocknummer: 1 nichts, 2 Pflanze im Wasser, 3 Seerose, 4 Wasser oder Eis
+    const artVon = (n) => {
+      if (art[n]) return art[n];
+      const name = (blockname(n) || "").split("/")[0];
+      return (art[n] = flagge(n) & 2 || /(^|:|_)ice$/.test(name) ? 4 : /(seagrass|:kelp|:kelp_plant)$/.test(name) ? 2
+        : name === "minecraft:lily_pad" ? 3 : 1);
+    };
+    neu = t;
+    let farbe = 0x3f76e4;
+    for (let q = 0; q < E; q++) {
+      const o = t.id[q];
+      if (!o) continue;
+      const a = artVon(o), m = t.id[E + q];
+      if (a === 4) { if (flagge(o) & 2) farbe = t.c[q]; continue; }
+      if ((a !== 2 && a !== 3) || (m && artVon(m) === 4) || (a === 3 && m)) continue;
+      if (neu === t) neu = { ...t, id: t.id.slice(), h: t.h.slice(), c: t.c.slice() };
+      const h = t.h[q], grund = 2 * E + q, wasser = BLOCK_AB + nummer;
+      if (a === 2) {   // Wasser oben, die Pflanze darunter
+        neu.id[E + q] = o; neu.h[E + q] = h; neu.c[E + q] = t.c[q];
+        neu.id[q] = wasser; neu.c[q] = farbe;
+      } else {         // die Seerose liegt auf dem Wasser; wie tief es ist, weiß niemand
+        neu.id[E + q] = wasser; neu.h[E + q] = h - 1; neu.c[E + q] = farbe;
+        neu.h[grund] = Math.min(t.h[grund], h - 6);
+      }
+    }
+    gewaessert.set(t, neu);
+    return neu;
+  }
+
   function datei(dim, tx, tz, stand, fein = true) {
-    const roh = dateiMitAllem(dim, tx, tz, stand, fein);
+    const roh = dateiMitAllem(dim, tx, tz, stand, fein).then(waessern);
     if (!ausblenden.length) return roh;
     return roh.then(async (t) => {
       if (!t) return t;

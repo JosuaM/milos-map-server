@@ -100,42 +100,92 @@
   }
 
   // ---------- Fotos ----------
-  const KAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3L7.2 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>';
-  // richtung wie im Spiel: 0 = Sueden, 90 = Westen; auf der Karte ist Norden oben.
-  const zeichen = (d) => L.divIcon({ className: "", iconSize: [28, 28], iconAnchor: [14, 14],
-    html: `<div class="or-foto${d.zustand === "wartet" ? " wartet" : ""}"><i style="transform:rotate(${(Number(d.richtung) + 180) % 360}deg)"></i>${KAMERA}</div>` });
+  // Dasselbe Zeichen und dieselbe Groessenregel wie in der Mod (PhotoFeature.markSize): nur der Fotoapparat (MDI camera).
+  const KAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4,4H7L9,2H15L17,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9A3,3 0 0,1 15,12A3,3 0 0,1 12,15A3,3 0 0,1 9,12A3,3 0 0,1 12,9Z"/></svg>';
+  const GROSS = 16;
+  // zoom wie bei Leaflet: 2^zoom Bildpunkte je Block. Nie groesser als GROSS, herausgezoomt bis auf die Haelfte, ganz weit weg (0).
+  const groesse = (zoom) => (zoom < -2.4 ? 0 : Math.round(GROSS * Math.max(0.5, Math.min(1, 1 + zoom / 4))));
+  const zeichen = (d, px) => L.divIcon({ className: "", iconSize: [px + 6, px + 6], iconAnchor: [(px + 6) / 2, (px + 6) / 2],
+    html: `<div class="or-foto${d.zustand === "wartet" ? " wartet" : ""}" style="--or-px:${px}px">${KAMERA}</div>` });
 
-  async function senden(inhalt, knopf) {
-    knopf.disabled = true;
+  // ---------- Vollbild eines Fotos ----------
+  let schau = null;   // { id, box, fuss, sicher, hinweis }
+  function schliesseFoto() {
+    schau?.box.remove();
+    schau = null;
+  }
+  function zeigeFoto(o) {
+    zu();
+    schliesseFoto();
+    const box = el("div", "or-schau"), img = el("img"), fuss = el("div", "or-schau-fuss"), x = taste("×", schliesseFoto, "or-schau-zu");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Foto");
+    x.setAttribute("aria-label", "Schließen");
+    img.alt = "Foto";
+    urlVon(o.daten.blob).then((u) => { img.src = u; }, () => { img.alt = "Bild nicht ladbar"; });
+    box.addEventListener("click", (e) => { if (e.target === box) schliesseFoto(); });
+    box.append(x, img, fuss);
+    document.body.append(box);
+    schau = { id: o.id, box, fuss, sicher: "", hinweis: "" };
+    zeichneFuss();
+    x.focus();
+  }
+  async function senden(inhalt) {
+    const mein = schau;
+    mein.hinweis = "Einen Moment …";
+    zeichneFuss();
+    let gut = false;
+    try { gut = !!(await V.anfrage(inhalt)).ok; } catch (e) {}
+    if (schau !== mein) return;
+    if (gut && inhalt.aktion === "loeschen") {
+      offene = offene.filter((o) => o.id !== inhalt.objektId);
+      schliesseFoto();
+      fotos.neu();
+      return;
+    }
+    mein.hinweis = gut ? "" : "Hat nicht geklappt.";
+    zeichneFuss();
+  }
+  async function herunterladen(o) {
     try {
-      const a = await V.anfrage(inhalt);
-      if (!a.ok) throw new Error();
+      const a = el("a");
+      a.href = await urlVon(o.daten.blob);
+      a.download = "foto-" + String(o.daten.aufgenommen).slice(0, 16).replace(/[^0-9]+/g, "-") + ".jpg";
+      document.body.append(a);
+      a.click();
+      a.remove();
     } catch (e) {
-      knopf.disabled = false;
-      knopf.textContent = "Hat nicht geklappt";
+      if (schau) { schau.hinweis = "Bild nicht ladbar."; zeichneFuss(); }
     }
   }
-  function fotoFenster(o) {
-    const d = o.daten, box = el("div", "or-fenster");
-    const bild = blobBild(d.blob, "Foto");
-    box.append(bild);
-    box.append(el("div", "or-info", [o.erstelltVon?.name, new Date(d.aufgenommen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }),
-      o.ort ? `X ${o.ort.x}, Z ${o.ort.z}` : ""].filter(Boolean).join(" · ")));
-    if (d.zustand === "wartet") box.append(el("div", "or-info", "Wartet auf die Prüfung durchs Team."));
-    if (team() && d.zustand === "wartet") {
-      const frei = taste("Freigeben", () => senden({ aktion: "aendern", typ: "foto", objektId: o.id, rev: o.rev, daten: { zustand: "frei" } }, frei));
-      box.append(frei);
-    }
-    if (team() || (!!V.zustand.uuid && o.erstelltVon?.id === V.zustand.uuid)) {
-      // Vor der Freigabe heisst Loeschen "Ablehnen"; die Bilddatei ist in beiden Faellen sofort weg.
-      const wort = team() && d.zustand === "wartet" ? "Ablehnen" : "Löschen";
-      const weg = taste(wort, () => {
-        if (!weg.dataset.sicher) { weg.dataset.sicher = "1"; weg.textContent = "Wirklich " + wort.toLowerCase() + "?"; return; }
-        senden({ aktion: "loeschen", typ: "foto", objektId: o.id, rev: o.rev }, weg);
+  // Teilen und zuruecknehmen nur beim eigenen Bild; die Verwaltung darf jedes zurueckziehen oder loeschen. Geprueft wird
+  // auf dem Server (server-karte/src/objekte/rechte.js).
+  function zeichneFuss() {
+    const o = schau && alleFotos().find((f) => f.id === schau.id);
+    if (!o) return schliesseFoto();
+    const d = o.daten, eigen = !!V.zustand.uuid && o.erstelltVon?.id === V.zustand.uuid;
+    const info = el("div", "or-info", [o.erstelltVon?.name, new Date(d.aufgenommen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }),
+      o.ort ? `X ${o.ort.x}, Z ${o.ort.z}` : "", d.zustand === "wartet" ? "wartet auf die Prüfung" : "", schau.hinweis].filter(Boolean).join(" · "));
+    const reihe = el("div", "or-schau-tasten");
+    const befehl = (aktion, daten) => ({ aktion, typ: "foto", objektId: o.id, rev: o.rev, ...(daten ? { daten } : {}) });
+    // Erst der zweite Klick zaehlt.
+    const sicher = (wort, inhalt) => {
+      const b = taste(schau.sicher === wort ? "Wirklich " + wort.toLowerCase() + "?" : wort, () => {
+        if (schau.sicher !== wort) { schau.sicher = wort; zeichneFuss(); return; }
+        schau.sicher = "";
+        senden(inhalt);
       }, "kr-knopf or-rot");
-      box.append(weg);
+      return b;
+    };
+    reihe.append(taste("Herunterladen", () => herunterladen(o)));
+    if (team() && d.zustand === "wartet") reihe.append(taste("Freigeben", () => senden(befehl("aendern", { zustand: "frei" }))));
+    if (eigen) reihe.append(sicher("Zurücknehmen", befehl("loeschen")));
+    else if (team()) {
+      // Zurueckziehen nimmt das Bild nur aus der Oeffentlichkeit; es wartet dann wieder auf die Pruefung.
+      if (d.zustand === "frei") reihe.append(taste("Zurückziehen", () => senden(befehl("aendern", { zustand: "wartet" }))));
+      reihe.append(sicher(d.zustand === "wartet" ? "Ablehnen" : "Löschen", befehl("loeschen")));
     }
-    return box;
+    schau.fuss.replaceChildren(info, reihe);
   }
 
   // Freigegebene Fotos sieht jeder, auch ohne Anmeldung (GET fotos). Wer angemeldet ist, bekommt dieselben (und eigene, die noch
@@ -155,15 +205,18 @@
     R.leisteNeu();
   }
 
+  let karte = null;
   const fotos = R.ebene({
     id: "fotos", name: "Fotos", reiter: "wegpunkte", sichtbar: () => alleFotos().length > 0,
     zeichne(gruppe, a) {
       const w = window.S26Wegpunkte ? window.S26Wegpunkte.weltId() : null, lage = a.lage();
-      if (w === undefined) return;
+      if (karte !== a.map) { karte = a.map; karte.on("zoomend", () => fotos.neu()); }
+      const px = groesse(a.map.getZoom());
+      if (w === undefined || !px) return;
       for (const o of alleFotos()) {
         if (!o.ort || o.dimension !== lage.basis || (w !== null && o.welt !== w)) continue;
-        L.marker(a.latlng(o.ort.x, o.ort.z), { icon: zeichen(o.daten), keyboard: false, zIndexOffset: 400 })
-          .bindPopup(() => fotoFenster(o), { minWidth: 240, maxWidth: 320 }).addTo(gruppe);
+        L.marker(a.latlng(o.ort.x, o.ort.z), { icon: zeichen(o.daten, px), keyboard: false, zIndexOffset: 400 })
+          .on("click", () => zeigeFoto(o)).addTo(gruppe);
       }
     },
   });
@@ -175,10 +228,13 @@
   let wer = "";
   V.beiAenderung((was) => {
     const jetzt = [V.zustand.angemeldet, V.zustand.uuid, V.zustand.rolle, V.sicht].join();
-    if (was !== "objekte" && jetzt !== wer) { wer = jetzt; zu(); vergessen(); }
-    else if (offen) zeichneTafel();
+    if (was !== "objekte" && jetzt !== wer) { wer = jetzt; zu(); schliesseFoto(); vergessen(); }
+    else {
+      if (offen) zeichneTafel();
+      if (schau) zeichneFuss();
+    }
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") zu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { zu(); schliesseFoto(); } });
 
   window.S26Orte = { oeffne, zu };
 })();
