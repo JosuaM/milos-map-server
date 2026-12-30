@@ -162,7 +162,7 @@ am Tag, 100 MB), nie bei Karten nur für Angemeldete.
 
 ## Zeitstrahl (freiwillig)
 
-Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann man die Karte Stunde für Stunde zurückblättern. Gespeichert wird je Stunde nur, was sich geändert hat, höchstens 1 GiB (`zeitstrahlBytes`). Mit `"PACKEN": "verlauf"` unter `vars` (bei neuen Einrichtungen gesetzt) liegen diese alten Stände verlustfrei etwa halb so groß im Speicher; dafür braucht `wrangler.jsonc` `"compatibility_flags": ["nodejs_compat"]`. Wer eine ältere Einrichtung aktualisiert, trägt das Zweite auch ohne PACKEN ein.
+Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann man die Karte Stunde für Stunde zurückblättern. Gespeichert wird je Stunde nur, was sich geändert hat, höchstens 1 GiB (`zeitstrahlBytes`). Mit `"PACKEN": "verlauf"` unter `vars` (bei neuen Einrichtungen gesetzt) liegen diese alten Stände verlustfrei rund ein Drittel bis die Hälfte kleiner im Speicher; dafür braucht `wrangler.jsonc` `"compatibility_flags": ["nodejs_compat"]`. Wer eine ältere Einrichtung aktualisiert, trägt das Zweite auch ohne PACKEN ein.
 
 ## Datenschutz
 
