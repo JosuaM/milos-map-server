@@ -24,7 +24,6 @@ export const aufnehmenMethoden = {
     const tag = new Date(jetzt).toISOString().slice(0, 10);
     if (this.m.tag !== tag) { this.m.tag = tag; this.m.heute = 0; }
     if (this.gm.tag !== tag) { this.gm.tag = tag; this.gm.heute = 0; }
-    if (this.m.heute + this.gm.heute >= GRENZEN.teileAmTag) throw new Abweisung("voll");
 
     let roh;
     try { roh = await auspacken(gepackt, GRENZEN.entpackt); } catch (e) { if (e instanceof Abweisung) throw e; ungueltig(); }

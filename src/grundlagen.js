@@ -14,7 +14,6 @@ export const GRENZEN = {
   teileJeSekunde: 6,                // ... danach so viele je Sekunde
   bytesStoss: 4 * 1024 * 1024,
   bytesJeSekunde: 256 * 1024,
-  teileAmTag: 100000,               // je Karte
   speicher: 20 * 1024 * 1024,       // je Karte, alles noch nicht Eingebaute
   zeile: 512 * 1024,                // so gross darf eine Sammelzeile in SQLite werden (Cloudflare erlaubt 2 MB)
   sofortSchreiben: 256 * 1024,      // liegt so viel im Puffer, wird nicht erst auf den Wecker gewartet
