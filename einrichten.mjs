@@ -88,6 +88,7 @@ export function wranglerVon(e, lokal) {
   if (!lokal) Object.assign(vars, { ORIGINALE: "https://raw.githubusercontent.com/JosuaM/milos-map/main/download/", FASSUNG_VORGABE: "alle" });
   if (e.speicher) {
     vars.EINBAU = je({ ms: 600000 });
+    vars.PACKEN = "verlauf";   // alte Staende halb so gross ablegen (src/packung.js)
     vars.ERKUNDUNG = je({ bytes: 2147483648, monat: 100000, tag: 5000 });
     vars.BLOBS = je(50331648);
   }
@@ -98,6 +99,7 @@ export function wranglerVon(e, lokal) {
     name: "karte-" + k,
     main: "src/worker.js",
     compatibility_date: "2026-06-01",
+    compatibility_flags: ["nodejs_compat"],   // Brotli (src/packung.js)
     workers_dev: lokal || !e.domain,
     ...(!lokal && e.domain ? { routes: [{ pattern: e.domain, custom_domain: true }] } : {}),
     preview_urls: false,

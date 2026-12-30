@@ -22,6 +22,7 @@ import { istHoehle, ohneHoehle, trifft, imBereich } from "./hoehlen.js";
 import { GRENZEN as ALTER } from "./alter.js";
 import { auspacken, hex, packen, verbinden } from "./bytes.js";
 import { Zeitstrahl, ZEIT } from "./zeitstrahl.js";
+import { ablegen, packKopf, PACKEN } from "./packung.js";
 const ALTER_MS = ALTER.buendelMs;
 
 export const R2_GRENZEN = {
@@ -93,14 +94,14 @@ export async function kachelAntwort(request, url, env, karten) {
   if (h && request.method === "GET") {
     const objekt = env.KACHELN && Object.hasOwn(karten, h[1]) ? await env.KACHELN.get(`gemeinschaft/${h[1]}/geschichte/${h[2]}/kachel/${h[3]}/${h[4]}`) : null;
     if (!objekt) return new Response("Nicht gefunden", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
-    return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*" } });
+    return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*", ...packKopf(objekt) } });
   }
   // Zeitstrahl (zeitstrahl.js): GET /<karte>/zeit/<e>/(s|w)/<dim>/<x>_<z>/<Stunde oder Stand>
   const z = /^\/([a-z0-9]{1,24})\/zeit\/(\d{1,10})\/([sw])\/([a-z_]{1,32})\/(-?\d{1,7}_-?\d{1,7})\/([0-9TZ-]{1,32})$/.exec(url.pathname);
   if (z && request.method === "GET") {
     const objekt = env.KACHELN && Object.hasOwn(karten, z[1]) ? await env.KACHELN.get(`gemeinschaft/${z[1]}/zeit/${z[2]}/${z[3]}/${z[4]}/${z[5]}/${z[6]}`) : null;
     if (!objekt) return new Response("Nicht gefunden", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
-    return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*" } });
+    return new Response(objekt.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*", ...packKopf(objekt) } });
   }
   const t = /^\/([a-z0-9]{1,24})\/kachel\/([a-z_]{1,32})\/(-?\d{1,7}_-?\d{1,7})\/(\d{1,10})-(\d{1,10})$/.exec(url.pathname);
   if (!t || request.method !== "GET") return null;
@@ -379,20 +380,24 @@ export class Einbau {
     if (!g || (this.s.tag === heute.slice(0, 10) && this.s.heute > g.tag / 2) || (this.s.monat === heute.slice(0, 7) && this.s.schreiben > g.monat / 2)) throw new Voll("Schreibgrenze der Geschichte");
     const offen = this.sql.exec("SELECT dim, name, v FROM kacheln WHERE v > 0 ORDER BY dim, name").toArray().filter((z) => dims[z.dim]?.t[z.name] === undefined);
     const jetztDran = offen.slice(0, HISTORIE.kacheln);
+    let geschafft = 0, gepackt = 0;
     for (const z of jetztDran) {
+      if (gepackt >= PACKEN.jeAufruf) break;
+      geschafft++;
       const objekt = await this.r2.get(this.schluessel(e, z.dim, z.name, z.v));
       // 0: Die Kachel wurde eben ersetzt, der naechste Checkpoint hat sie wieder.
       const da = (dims[z.dim] ??= { t: {}, u: {} }).t;
       da[z.name] = 0;
       if (!objekt) continue;
-      const inhalt = await objekt.arrayBuffer();
+      const inhalt = ablegen(new Uint8Array(await objekt.arrayBuffer()), this.env);
+      gepackt += inhalt.roh;
       this.zaehlen(0);
-      await this.r2.put(`gemeinschaft/${karte}/geschichte/${lauf.stempel}/kachel/${z.dim}/${z.name}`, inhalt);
+      await this.r2.put(`gemeinschaft/${karte}/geschichte/${lauf.stempel}/kachel/${z.dim}/${z.name}`, inhalt.bytes, inhalt.angaben);
       da[z.name] = 1;
-      lauf.bytes += inhalt.byteLength;
+      lauf.bytes += inhalt.bytes.length;
     }
     if (this.k.m.e !== e) return;
-    if (offen.length > jetztDran.length) {
+    if (offen.length > geschafft) {
       this.sql.exec("INSERT OR REPLACE INTO karten_historie_lauf VALUES (1, ?, ?, ?, ?, ?)", lauf.stempel, lauf.zeit, e, JSON.stringify(dims), lauf.bytes);
       return;
     }

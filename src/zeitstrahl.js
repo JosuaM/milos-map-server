@@ -9,6 +9,7 @@
 // erst danach die aeltesten Grundstaende. Die Liste der Kacheln, wer und wie gross steht nur in der SQLite.
 import { gliederBauen, gliederLesen, Voll } from "./einbau.js";
 import { verbinden } from "./bytes.js";
+import { ablegen, PACKEN } from "./packung.js";
 
 // kacheln: je Wecken; im selben Wecken baut auch der Einbau, und die Aufrufe zu R2 sind je Wecken begrenzt.
 // pauseMs: nach einem Fehler.
@@ -98,12 +99,13 @@ export class Zeitstrahl {
         const texturen = new Map();
         ({ bytes, wer } = await gliederBauen(await gliederLesen(bytes, wer, texturen), texturen));
       }
-      await this.platz(bytes.length);
+      const klein = ablegen(bytes, this.b.env);
+      await this.platz(klein.bytes.length);
       this.b.zaehlen(0);
-      await this.b.r2.put(this.schluessel("s", dim, name, stempel(ende)), bytes);
+      await this.b.r2.put(this.schluessel("s", dim, name, stempel(ende)), klein.bytes, klein.angaben);
       if (this.b.k.m.e !== e) return;
       this.b.k.ctx.storage.transactionSync(() => {
-        this.sql.exec("INSERT OR REPLACE INTO zeit_stunde VALUES (?, ?, ?, ?, ?)", dim, name, ende, bytes.length, JSON.stringify(wer));
+        this.sql.exec("INSERT OR REPLACE INTO zeit_stunde VALUES (?, ?, ?, ?, ?)", dim, name, ende, klein.bytes.length, JSON.stringify(wer));
         for (const z of zeilen) this.sql.exec("DELETE FROM zeit_neu WHERE dim = ? AND name = ? AND bis = ?", dim, name, z.bis);
       });
       this._bytes = null;
@@ -119,22 +121,23 @@ export class Zeitstrahl {
       this.sql.exec("INSERT INTO zeit_woche VALUES (?, 0, '{}')", jetzt);
     }
     const e = this.b.k.m.e, dims = JSON.parse(lauf.dims);
-    let kopiert = 0, offen = false;
+    let kopiert = 0, gepackt = 0, offen = false;
     for (const z of this.sql.exec("SELECT dim, name, v FROM kacheln WHERE v > 0 ORDER BY dim, name").toArray()) {
       if (dims[z.dim]?.[z.name] !== undefined) continue;
       const da = this.sql.exec("SELECT 1 FROM zeit_kopie WHERE dim = ? AND name = ? AND v = ?", z.dim, z.name, z.v).toArray().length;
       if (!da) {
-        if (kopiert >= ZEIT.kacheln) { offen = true; break; }
+        if (kopiert >= ZEIT.kacheln || gepackt >= PACKEN.jeAufruf) { offen = true; break; }
         kopiert++;
         const objekt = await this.b.r2.get(this.b.schluessel(e, z.dim, z.name, z.v));
         if (!objekt) { (dims[z.dim] ??= {})[z.name] = 0; continue; }   // eben ersetzt: die Stunden haben die Aenderung
-        const inhalt = await objekt.arrayBuffer();
+        const inhalt = ablegen(new Uint8Array(await objekt.arrayBuffer()), this.b.env);
+        gepackt += inhalt.roh;
         const zeile = this.sql.exec("SELECT wer FROM kacheln WHERE dim = ? AND name = ?", z.dim, z.name).toArray()[0];
-        await this.platz(inhalt.byteLength);
+        await this.platz(inhalt.bytes.length);
         this.b.zaehlen(0);
-        await this.b.r2.put(this.schluessel("w", z.dim, z.name, z.v), inhalt);
+        await this.b.r2.put(this.schluessel("w", z.dim, z.name, z.v), inhalt.bytes, inhalt.angaben);
         if (this.b.k.m.e !== e) return;
-        this.sql.exec("INSERT OR REPLACE INTO zeit_kopie VALUES (?, ?, ?, ?, ?)", z.dim, z.name, z.v, inhalt.byteLength, zeile?.wer || "[]");
+        this.sql.exec("INSERT OR REPLACE INTO zeit_kopie VALUES (?, ?, ?, ?, ?)", z.dim, z.name, z.v, inhalt.bytes.length, zeile?.wer || "[]");
         this._bytes = null;
       }
       (dims[z.dim] ??= {})[z.name] = z.v;

@@ -9,6 +9,7 @@ import { leseweg, nurAngemeldet, ausweisAus } from "./zusehen.js";
 import { ausZwischenspeicher, kachelAntwort } from "./einbau.js";
 import { spielerWege } from "./spielersuche.js";
 import { mitKopie, kopieAntwort } from "./ersatz.js";
+import { ausliefern, packProbe } from "./packung.js";
 
 // Webticket aus dem Team (Discord-Rolle Admin, Mod, Supporter) der Hauptkarte: darf die Kartenliste verwalten wie der Betreiber.
 export async function adminTicket(request, env) {
@@ -49,8 +50,17 @@ export async function entdeckenVerzeichnis(env, kmap, frisch = false) {
 }
 
 export default {
+  // Gepackte alte Staende (packung.js) erst ganz zum Schluss passend zum Leser machen.
   async fetch(request, env, ctx) {
+    const a = await weiter(request, env, ctx);
+    return ausliefern(request, a);
+  },
+};
+
+async function weiter(request, env, ctx) {
     const url = new URL(request.url);
+    // Probe, ob Packen und Ausliefern in dieser Umgebung stimmen: ein kleines festes Stueck, ohne Datenbank und Speicher.
+    if (url.pathname === "/packprobe" && request.method === "GET") return packProbe(env);
     // Die Registry der Karten (src/karten.js): oeffentlich die Liste, die Verwaltung nur mit Betreiber-Schluessel.
     if (url.pathname === "/karten" || url.pathname === "/karten/verwalten") {
       const reg = env.REG.get(env.REG.idFromName("karten"), { locationHint: "weur" });
@@ -196,5 +206,4 @@ export default {
       return new Response("Nur WebSocket", { status: 426 });
     }
     return env.RAUM.get(env.RAUM.idFromName(treffer[1]), { locationHint: "weur" }).fetch(request);
-  },
-};
+}
