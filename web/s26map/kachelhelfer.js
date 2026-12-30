@@ -389,9 +389,9 @@
         K.helferZahl = data.zahl || K.helferZahl;
         K.grenzen = data.grenzen || K.grenzen;
         zellbilder.clear();
-        // Atlas und Blockliste bald holen (sonst wartet jeder Helfer beim ersten Hineinzoomen darauf), aber erst nach der ersten Ansicht.
-        setTimeout(() => { atlasHolen(); bloeckeHolen(); }, 2500);
       }
+      else if (data.vorrat === "texturen") { atlasHolen(); bloeckeHolen(); }   // wann, sagt die Seite (kachelseite.js)
+      else if (data.vorrat === "formen") formenHolen();
       else if (data.vergessen) vergessen();
       else if (data.gk) {
         if (data.gk.e !== K.gk.e) { gkTex.clear(); toene.clear(); pixeltexturenLeeren(); mittelwerte.clear(); laubgrau.clear(); lochdaten.clear(); zellbilder.clear(); }

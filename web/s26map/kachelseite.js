@@ -86,6 +86,25 @@
   }
   setInterval(auftraegePflegen, 250);
 
+  // Was die Helfer auf Vorrat holen, damit das Hineinzoomen nicht darauf wartet. Immer erst, wenn sie eine Sekunde nichts zu tun haben:
+  // Nach fester Zeit geholt, nahm es auf langsamem Netz den Kartenbildern die Leitung weg.
+  //   texturen: Atlas und Blockliste (ueber 1 MB), sobald die erste Ansicht steht.
+  //   formen:   bloecke/modelle.* fuer die raeumliche Ansicht (ueber 800 kB), erst eine Stufe davor: Wer nie so nah geht, laedt sie nie.
+  let vorratRuhe = 0, texturenGeholt = false;
+  const vorratUhr = setInterval(() => {
+    if (!nummer || [...auslastung.values()].some((n) => n)) { vorratRuhe = 0; return; }   // noch nichts bestellt oder noch dabei
+    if (++vorratRuhe < 4) return;
+    const holenLassen = (vorrat) => { for (const w of arbeiter || []) w.postMessage({ vorrat }); };
+    if (!texturenGeholt) {
+      texturenGeholt = true;
+      vorratRuhe = 0;
+      holenLassen("texturen");
+    } else if ([...ebenen].some((e) => e._map && e._map.getZoom() >= RAUM_AB - 1.5)) {
+      clearInterval(vorratUhr);
+      holenLassen("formen");
+    }
+  }, 250);
+
   // ---------- Vorausladen: ruhen die Helfer, kommt die Nachbarschaft schon in den Zwischenspeicher des Browsers ----------
   // Fast die ganze Wartezeit einer neuen Kachel ist der Abruf ihrer Daten. Geholt werden nur Dateien mit Version in der
   // Adresse (sie werden also nur einmal geholt), ohne sie auszupacken, mit niedriger Dringlichkeit und insgesamt begrenzt
