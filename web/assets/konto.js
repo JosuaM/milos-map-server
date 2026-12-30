@@ -51,11 +51,11 @@
     i.alt = "";
     return i;
   };
-  const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M5.8 19.5c.8-3.6 3-5.4 6.2-5.4s5.4 1.8 6.2 5.4"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
+  const MENSCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></svg>';   // ein Maennchen wie bei den Live-Mitgliedern (dort zwei)
   const VERWALTUNG = wurzel + "s26map/verwalten.html";
-  const TEAM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 3v5.5c0 4.5-3 7.8-7.5 9.5-4.5-1.7-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>';
+  const TEAM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z"/></svg>';
   const BRIEFKASTEN = wurzel + "s26map/briefkasten.html";
-  const BRIEF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7.5l8 6 8-6"/></svg>';
+  const BRIEF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2,4H22V20H2V4M4,8V9L12,14L20,9V6L12,11L4,6V8Z"/></svg>';
   // Hatte dieses Konto je die Mod am Kartenserver? Einmal erfragt und dann gemerkt.
   let modFrage = "";
   function hatteMod(me) {

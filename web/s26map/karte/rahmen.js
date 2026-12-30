@@ -142,18 +142,19 @@
   });
 
   // ---------- Eckfeld unten rechts (nur angemeldet) ----------
-  const strich = (d) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  const zeichen = (d) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' + d + "</svg>";
+  // Material Design Icons, dieselben wie in der Mod (tools/karte/symbole.mjs)
   const SYMBOLE = {
-    konto: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 3.8-6 7.5-6s6.5 2 7.5 6"/>',
-    wegpunkte: '<path d="M12 4l8 8-8 8-8-8z"/><path d="M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="currentColor"/>',
-    biome: '<path d="M12 21v-6"/><path d="M12 3l5 7h-2.5l3.5 5H6l3.5-5H7z"/>',
-    alles: '<path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/><rect x="9" y="9" width="6" height="6"/>',
-    aufgaben: '<path d="M4 6.5l1.5 1.5L8.5 5"/><path d="M4 14.5L5.5 16l3-3"/><path d="M12 7h8"/><path d="M12 15h8"/>',
-    postfach: '<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7.5l8 6 8-6"/>',
-    verlauf: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>',
-    verwaltung: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
-    Suche: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
-    Zeichnen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
+    konto: '<path d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/>',
+    wegpunkte: '<path d="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12M8.8,14L10,12.8V4H14V12.8L15.2,14H8.8Z"/>',
+    biome: '<path d="M17.9,17.39C17.64,16.59 16.89,16 16,16H15V13A1,1 0 0,0 14,12H8V10H10A1,1 0 0,0 11,9V7H13A2,2 0 0,0 15,5V4.59C17.93,5.77 20,8.64 20,12C20,14.08 19.2,15.97 17.9,17.39M11,19.93C7.05,19.44 4,16.08 4,12C4,11.38 4.08,10.78 4.21,10.21L9,15V16A2,2 0 0,0 11,18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z"/>',
+    alles: '<path d="M17 4H20C21.1 4 22 4.9 22 6V8H20V6H17V4M4 8V6H7V4H4C2.9 4 2 4.9 2 6V8H4M20 16V18H17V20H20C21.1 20 22 19.1 22 18V16H20M7 18H4V16H2V18C2 19.1 2.9 20 4 20H7V18M16 10V14H8V10H16M18 8H6V16H18V8Z"/>',
+    aufgaben: '<path d="M3,5H9V11H3V5M5,7V9H7V7H5M11,7H21V9H11V7M11,15H21V17H11V15M5,20L1.5,16.5L2.91,15.09L5,17.17L9.59,12.59L11,14L5,20Z"/>',
+    postfach: '<path d="M2,4H22V20H2V4M4,8V9L12,14L20,9V6L12,11L4,6V8Z"/>',
+    verlauf: '<path d="M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3"/>',
+    verwaltung: '<path d="M10,17L6,13L7.41,11.59L10,14.17L16.59,7.58L18,9M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z"/>',
+    Suche: '<path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/>',
+    Zeichnen: '<path d="M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z"/>',
   };
   function taste(id, titel, an, tun) {
     const b = neu("button", "kr-taste" + (an ? " an" : ""));
@@ -161,7 +162,7 @@
     b.title = titel;
     b.setAttribute("aria-label", titel);
     b.dataset.id = id;
-    b.innerHTML = strich(SYMBOLE[id] || '<circle cx="12" cy="12" r="4"/>');   // feste Zeichen von oben, keine Eingaben
+    b.innerHTML = zeichen(SYMBOLE[id] || '<path d="M3,10H7V14H3V10M10,10H14V14H10V10M17,10H21V14H17V10Z"/>');   // feste Zeichen von oben, keine Eingaben
     b.addEventListener("click", () => tun(b));
     return b;
   }

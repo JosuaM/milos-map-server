@@ -1,0 +1,89 @@
+/* Die Leiste auf karte.example.org (map/index.html) im Stil der Mod Milo's Map: eckige dunkle Kaesten in den Ecken wie in der
+   Kartenansicht des Spiels (Karte und Dimension oben links, Koordinaten oben rechts, Suche unten links, Knoepfe unten rechts).
+   Nur html.mod; die Verwaltung behaelt ihre Leiste. Am Handy (Wischleiste) bleibt die Anordnung, nur das Aussehen wechselt. */
+@font-face { font-family: "Monocraft"; font-display: swap; src: url("../fonts/Monocraft.ttf") format("truetype"); }
+html.mod :is(#unten, #u-eck, #u-koord, #welten-menue, #such-ergebnisse, #live-menue, #bio-menue, #tipp-e) {
+  --glas: rgba(16,16,16,.94); --glas-rand: #8a8a8a; --glas-hover: #252525; --glas-weich: #b0b0b0;
+  font-family: "Monocraft", "Lucida Console", Consolas, monospace !important;
+}
+html.mod :is(#u-koord, #welten-menue, #such-ergebnisse, #live-menue, #bio-menue, #tipp-e) {
+  background: var(--glas); border: 1px solid #8a8a8a; border-radius: 0; box-shadow: inset 0 0 0 1px #303030;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html.mod :is(#unten, #u-eck) :is(input, button, a), html.mod #u-koord :is(input, .u-kf, .u-kz), html.mod :is(#welten-menue, #such-ergebnisse, #live-menue, #bio-menue) :is(button, a, .lm-koord) { font-family: inherit; text-shadow: none; }
+html.mod :is(.u-teil, #unten) { background: none; border: 0; border-radius: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0; }
+html.mod :is(.se-eintrag, .wm-eintrag, .lm-eintrag, .bm-schalter, .se-symbol, .se-fallback, .se-bild > img, .se-koepfe img, .lm-kopf, .lm-dim, .nether) { border-radius: 0 !important; }
+html.mod .wm-eintrag.aktiv, html.mod .se-eintrag.aktiv { background: #203040; }
+html.mod .wm-eintrag.aktiv .wm-name { color: #5ff; }
+
+/* Knoepfe wie im Spiel: grau, oben hell, unten dunkel, beim Zeigen weiss gerahmt */
+html.mod .u-knopf, html.mod .u-link {
+  width: 40px; height: 40px; border-radius: 0; background: #6b6b6b; border: 1px solid #000; color: #fff;
+  box-shadow: inset 1px 1px 0 rgba(255,255,255,.35), inset -1px -2px 0 rgba(0,0,0,.4); box-sizing: border-box;
+}
+html.mod .u-knopf:hover, html.mod .u-link:hover { background: #7a86ab; border-color: #fff; }
+html.mod .u-knopf:disabled, html.mod .u-knopf.aus { background: #2c2c2c; color: #a0a0a0; box-shadow: none; }
+html.mod .u-knopf.aus:hover { border-color: #fff; }
+html.mod #u-eck .u-knopf.an { background: #4a5a7a; }
+html.mod .u-strich { display: none; }
+html.mod #u-live::after { border-radius: 0; }
+/* Koordinaten */
+html.mod #u-koord .u-kz, html.mod #u-koord .u-kf, html.mod #u-koord input { font-family: "Monocraft", "Lucida Console", Consolas, monospace; }
+html.mod :is(#u-suchfeld, #u-biofeld) { border-radius: 0 !important; background: #000 !important; border: 1px solid #505050; color: #fff; }
+
+@media not all and (pointer: coarse) and (max-width: 600px) {
+  /* Die Leiste als Gitter gibt es nicht mehr: jede Gruppe sitzt in ihrer Ecke */
+  html.mod #unten { display: contents; }
+  html.mod .u-teil { pointer-events: auto; }
+  /* oben links: Karte und Dimension */
+  html.mod .u-links { position: fixed; top: 12px; left: 12px; z-index: 40; gap: 4px; max-width: min(46vw, 420px); }
+  html.mod #unten .u-name { height: 40px; padding: 0 12px; margin: 0; border-radius: 0; background: rgba(16,16,16,.9); border: 1px solid #808080; text-align: left; min-width: 0; }
+  html.mod #unten .u-name:hover { border-color: #a0a0a0; background: #101010; }
+  /* oben rechts: Koordinaten neben der Uhr der Karte */
+  html.mod #u-koord { top: 12px; bottom: auto; left: auto; right: calc(12px + var(--uhr, 0px)); transform: none; height: 34px; box-sizing: border-box; }
+  html.mod #u-koord.versteckt { transform: none; }
+  /* unten rechts: die Werkzeuge als Spalte, darunter Konto und Wegpunkte als Zeile */
+  html.mod .u-mitte, html.mod .u-rechts { position: fixed; right: 12px; z-index: 40; flex-direction: column; width: 40px; gap: 4px; }
+  html.mod .u-mitte { bottom: 64px; justify-content: flex-end; }
+  html.mod .u-rechts { bottom: calc(64px + var(--mitte, 264px)); }
+  html.mod #u-eck { right: 12px !important; left: auto !important; bottom: 12px !important; flex-direction: row; gap: 4px; min-width: 0 !important; justify-content: flex-end; }
+  html.mod .u-link { width: 40px; padding: 0; justify-content: center; }
+  html.mod .u-link span { display: none; }
+  /* unten links: die Suche als Feld wie im Spiel */
+  html.mod .u-mitte #u-suche { position: fixed; left: 12px; bottom: 12px; width: min(300px, calc(100vw - 260px)); height: 40px; }
+  html.mod #u-suche #u-suchknopf { width: 100%; justify-content: flex-start; gap: 10px; padding: 0 10px; background: rgba(16,16,16,.9); border-color: #808080; box-shadow: none; }
+  html.mod #u-suche:not(.offen) #u-suchknopf::after { content: "Suchen …"; color: #a0a0a0; font-size: 14px; }
+  html.mod .u-mitte #u-suche.offen { position: fixed; width: min(300px, calc(100vw - 260px)); }
+  html.mod .u-mitte #u-suche.offen #u-suchfeld { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 44px 0 12px; box-sizing: border-box; opacity: 1; }
+  html.mod .u-mitte #u-suche.offen #u-suchknopf { position: absolute; right: 4px; left: auto; top: 4px; margin: 0; width: 32px; height: 32px; padding: 0; justify-content: center; background: transparent; border: 0; }
+  html.mod #unten.suche-offen .u-mitte > .u-knopf { visibility: visible; opacity: 1; }
+  html.mod #unten.suche-offen .u-mitte > .u-knopf:disabled { opacity: 1; }
+  /* Aufklapp-Fenster bei ihrem Knopf */
+  html.mod #welten-menue { top: 58px !important; bottom: auto !important; left: 12px !important; transform-origin: 50% 0; }
+  html.mod #such-ergebnisse { left: 12px; bottom: 58px; transform: none; width: min(300px, calc(100vw - 24px)); }
+  html.mod #live-menue { left: auto; right: 60px; bottom: 64px; transform: none; }
+}
+/* Schmal: Koordinaten unter der Uhr, die Suche neben Konto und Wegpunkten */
+@media (max-width: 700px) and (pointer: fine) {
+  html.mod #u-koord { top: 56px; right: 12px; }
+  html.mod .u-mitte #u-suche, html.mod .u-mitte #u-suche.offen { width: min(300px, calc(100vw - 80px)); }
+  html.mod #u-eck { flex-direction: column; }
+}
+@media (pointer: coarse) and (max-width: 600px) {
+  html.mod #unten { background: rgba(16,16,16,.94); border: 1px solid #8a8a8a; border-radius: 0; box-shadow: inset 0 0 0 1px #303030; }
+  html.mod .u-knopf, html.mod .u-link { width: 46px; height: 46px; }
+  html.mod #u-mod, html.mod .u-link { width: auto; }
+  html.mod #unten .u-name { border-radius: 0; background: #101010; border: 1px solid #505050; }
+  html.mod #u-punkte i { border-radius: 0; }
+  html.mod #u-eck { background: none; }
+}
+/* Die Pixelschrift meldet sehr breite Zeichen: Das Feld nimmt nur so viel wie die Zahl darin */
+html.mod #u-koord input { width: 0; min-width: 100%; }
+html.mod #unten .u-name { width: auto !important; }
+@media not all and (pointer: coarse) and (max-width: 600px) { html.mod #welten-menue { width: min(280px, calc(100vw - 24px)) !important; max-height: calc(100vh - 140px); } }
+/* Konto-Fenster (assets/konto.js) im selben Stil */
+html.mod :is(.sk-fenster, .sk-fenster *) { border-radius: 0 !important; }
+html.mod .sk-fenster { font-family: "Monocraft", "Lucida Console", Consolas, monospace !important; background: rgba(16,16,16,.96) !important; border: 1px solid #8a8a8a !important; box-shadow: inset 0 0 0 1px #303030 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.mod .sk-fenster * { font-family: inherit !important; }
+/* Auch auf schmalen Fenstern steht der Kartenname oben links (dort ist er nicht in der Knopfleiste) */
+@media not all and (pointer: coarse) and (max-width: 600px) { html.mod #unten .u-name { display: block; max-width: 180px; } }
