@@ -22,7 +22,7 @@ import { istHoehle, ohneHoehle, trifft, imBereich } from "./hoehlen.js";
 import { GRENZEN as ALTER } from "./alter.js";
 import { auspacken, hex, packen, verbinden } from "./bytes.js";
 import { Zeitstrahl, ZEIT } from "./zeitstrahl.js";
-import { ablegen, packKopf, PACKEN } from "./packung.js";
+import { ablegen, kopie, lesen, packKopf, PACKEN } from "./packung.js";
 const ALTER_MS = ALTER.buendelMs;
 
 export const R2_GRENZEN = {
@@ -108,7 +108,7 @@ export async function kachelAntwort(request, url, env, karten) {
   const objekt = env.KACHELN && Object.hasOwn(karten, t[1]) ? await env.KACHELN.get(schluessel(t[1], t[4], t[2], t[3], t[5])) : null;
   if (!objekt) return new Response("Nicht gefunden", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
   return new Response(objekt.body, {
-    headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*" },
+    headers: { "Content-Type": "application/octet-stream", "Cache-Control": "public, max-age=31536000, immutable", "Access-Control-Allow-Origin": "*", ...packKopf(objekt) },
   });
 }
 
@@ -389,7 +389,7 @@ export class Einbau {
       const da = (dims[z.dim] ??= { t: {}, u: {} }).t;
       da[z.name] = 0;
       if (!objekt) continue;
-      const inhalt = ablegen(new Uint8Array(await objekt.arrayBuffer()), this.env);
+      const inhalt = await kopie(objekt, this.env);
       gepackt += inhalt.roh;
       this.zaehlen(0);
       await this.r2.put(`gemeinschaft/${karte}/geschichte/${lauf.stempel}/kachel/${z.dim}/${z.name}`, inhalt.bytes, inhalt.angaben);
@@ -656,7 +656,12 @@ export class Einbau {
       }
       const offen = [...kacheln.keys()].filter((key) => stand.get(key)?.neu !== s.bis && !this.fehl.kacheln.has(key));
       const behalten = new Set(kacheln.keys());
+      // Packen kostet Rechenzeit (packung.js): ist das Mass fuer dieses Wecken erreicht, geht es im naechsten weiter.
+      let dran = 0;
+      this.gepackt = 0;
       for (const key of offen.slice(0, SCHRITT.kacheln)) {
+        if (this.gepackt >= PACKEN.jeAufruf) break;
+        dran++;
         try {
           await this.kachelBauen(key, stand.get(key), kacheln.get(key), texturen, behalten, e);
         } catch (fehler) {
@@ -669,7 +674,7 @@ export class Einbau {
         }
         if (k.m.e !== e) return "";               // inzwischen geleert
       }
-      if (offen.length > SCHRITT.kacheln) { this.faellig(Date.now() + 1000); return ""; }
+      if (offen.length > dran) { this.faellig(Date.now() + 1000); return ""; }
       return await this.abschliessen(e, kacheln);
     } catch (fehler) {
       const voll = fehler instanceof Voll;
@@ -694,7 +699,7 @@ export class Einbau {
       sp.grund = grund ? grundzahl(grund.getUint16(2 * i, true), grund.getUint16(2 * (65536 + i), true), grund.getUint16(2 * (131072 + i), true),
         grund.getInt16(2 * (196608 + i), true), grund.getInt16(2 * (262144 + i), true), grund.getInt16(2 * (327680 + i), true)) : LEER;
     }
-    let alt = objekt ? new Uint8Array(await objekt.arrayBuffer()) : new Uint8Array(0);
+    let alt = objekt ? await lesen(objekt, true) : new Uint8Array(0);
     let wer = da?.v && objekt ? JSON.parse(da.wer) : [];
     const bisher = alt, bisherWer = wer;
     let neu = await gliederBauen(spalten, texturen), kompakt = 0;
@@ -709,14 +714,16 @@ export class Einbau {
     }
     const inhalt = verbinden([alt, neu.bytes]);
     if (this.k.m.e !== e) return;
-    await this.platz(inhalt.length, { behalten });
-    this.zaehlen(inhalt.length);
-    await this.r2.put(this.schluessel(e, dim, name, s.bis), inhalt);
+    const ablage = ablegen(inhalt, this.env, true);
+    this.gepackt = (this.gepackt || 0) + ablage.roh;
+    await this.platz(ablage.bytes.length, { behalten });
+    this.zaehlen(ablage.bytes.length);
+    await this.r2.put(this.schluessel(e, dim, name, s.bis), ablage.bytes, ablage.angaben);
     if (this.k.mess) this.k.mess.einbauKacheln++;
     // Der Zeitstrahl darf den Einbau nie aufhalten.
     try { await this.zeit?.merken(dim, name, s.bis, spalten, bisher, bisherWer, texturen); } catch (fehler) { console.error("Zeitstrahl", key, fehler); }
     this.sql.exec(`INSERT INTO kacheln VALUES (?1, ?2, 0, 0, '[]', 0, 0, ?3, ?4, ?5, ?6)
-      ON CONFLICT DO UPDATE SET neu = ?3, neuBytes = ?4, neuWer = ?5, neuKompakt = ?6`, dim, name, s.bis, inhalt.length, JSON.stringify(wer.concat(neu.wer)), kompakt);
+      ON CONFLICT DO UPDATE SET neu = ?3, neuBytes = ?4, neuWer = ?5, neuKompakt = ?6`, dim, name, s.bis, ablage.bytes.length, JSON.stringify(wer.concat(neu.wer)), kompakt);
   }
 
   // Alles geschrieben: in einem Zug gueltig machen und die eingebauten Teile loeschen. Was zu einer Kachel gehoert, die sich
@@ -851,7 +858,7 @@ export class Einbau {
     for (const f of fassungen) {
       const objekt = await R2.get(this.schluessel(e, dim, name, f.v));
       if (!objekt) continue;
-      for (const [i, sp] of await gliederLesen(new Uint8Array(await objekt.arrayBuffer()), JSON.parse(f.wer), texturen, passt)) { spalten.delete(i); spalten.set(i, sp); }
+      for (const [i, sp] of await gliederLesen(await lesen(objekt), JSON.parse(f.wer), texturen, passt)) { spalten.delete(i); spalten.set(i, sp); }
     }
     let v = 0, neu = null;
     if (spalten.size) {

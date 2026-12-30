@@ -6,6 +6,7 @@ import { ausweisAus } from "../zusehen.js";
 import { zielDim } from "../welten.js";
 import { gesperrt } from "../zonen.js";
 import { antwort } from "../verwaltung.js";
+import { packKopf } from "../packung.js";
 
 export const lesewegMethoden = {
   // Die HTTP-Wege von Etappe 3. Wer fragt, sagt ein Ticket, ein Kanaltoken oder eine Freigabe im Authorization-Kopf.
@@ -43,7 +44,7 @@ export const lesewegMethoden = {
     const [, , , , dim, name, stand] = teile, [e, v] = stand.split("-");
     const objekt = this.geschuetzt() ? await this.geinbau.r2.get(this.geinbau.schluessel(e, dim, name, v)) : null;
     if (!objekt) return json3({ ok: false, fehler: "nicht_gefunden" }, 404);
-    return new Response(objekt.body, { headers: { ...PRIVATKOPF, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=31536000, immutable" } });
+    return new Response(objekt.body, { headers: { ...PRIVATKOPF, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=31536000, immutable", ...packKopf(objekt) } });
   },
 
   // Wer liest da? Ohne Ausweis nur, was in einem Gebiet liegt, mit dem Ausweis eines Mitglieds alles.

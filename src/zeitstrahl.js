@@ -9,7 +9,7 @@
 // erst danach die aeltesten Grundstaende. Die Liste der Kacheln, wer und wie gross steht nur in der SQLite.
 import { gliederBauen, gliederLesen, Voll } from "./einbau.js";
 import { verbinden } from "./bytes.js";
-import { ablegen, PACKEN } from "./packung.js";
+import { ablegen, kopie, PACKEN } from "./packung.js";
 
 // kacheln: je Wecken; im selben Wecken baut auch der Einbau, und die Aufrufe zu R2 sind je Wecken begrenzt.
 // pauseMs: nach einem Fehler.
@@ -130,7 +130,7 @@ export class Zeitstrahl {
         kopiert++;
         const objekt = await this.b.r2.get(this.b.schluessel(e, z.dim, z.name, z.v));
         if (!objekt) { (dims[z.dim] ??= {})[z.name] = 0; continue; }   // eben ersetzt: die Stunden haben die Aenderung
-        const inhalt = ablegen(new Uint8Array(await objekt.arrayBuffer()), this.b.env);
+        const inhalt = await kopie(objekt, this.b.env);
         gepackt += inhalt.roh;
         const zeile = this.sql.exec("SELECT wer FROM kacheln WHERE dim = ? AND name = ?", z.dim, z.name).toArray()[0];
         await this.platz(inhalt.bytes.length);
