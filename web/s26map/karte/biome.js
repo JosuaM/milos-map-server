@@ -187,13 +187,17 @@
 
   // Wo Monster erscheinen koennen (dunkle Stellen): gehoert nicht zu den Biomen, liegt aber unauffaellig bei ihren Schaltern.
   // Gezeichnet wird in blockkacheln.js; hier nur an und aus.
-  // Sichtbar genau wie der Reiter: Ohne ihn liesse sich das Rot nicht mehr abschalten.
   const mitReiter = () => !!R.app && passt(R.app) && !!index && Object.keys(index.r).length > 0;
+  // Sichtbar genau dann, wenn der Schalter erreichbar ist (den Reiter gibt es nur angemeldet): Nach dem Abmelden
+  // liesse sich das Rot sonst nicht mehr abschalten.
   const spawn = R.ebene({
-    id: "spawn", name: "Wo Monster spawnen", reiter: "biome", vorgabeAus: true, sichtbar: mitReiter,
+    id: "spawn", name: "Wo Monster spawnen", reiter: "biome", vorgabeAus: true,
+    sichtbar: () => !!window.S26Account?.me && mitReiter(),
     zeichne() { window.S26Spawn?.(true); },
     aus() { window.S26Spawn?.(false); },
   });
+
+  window.S26Account?.onChange?.(() => spawn.neu());
 
   let haengt = false;
   function anhaengen(app) {
