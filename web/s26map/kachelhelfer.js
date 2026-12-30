@@ -103,7 +103,7 @@
     const kachel = (dx, dz, welche, tiefe) => {
       const x = bx0 + dx, z = bz0 + dz, t = teil(x, z), s = platzIn(x, z);
       let e = 2;
-      if (art[(dz + m) * w + dx + m] === S26Licht.NASS) e = 0;
+      if (art[(dz + m) * w + dx + m] === S26Licht.NASS || (t.id[s] && /(^|:|_)ice$/.test(blockname(t.id[s]) || ""))) e = 0;
       else while (e > 0 && !t.id[e * EBENE + s]) e--;
       const eigen = t.id[e * EBENE + s];
       if (!eigen) return null;
@@ -160,12 +160,12 @@
       maske = maske === 0xf8f8f8 ? 0xe0e0e0 : maske === 0xe0e0e0 ? 0xc0c0c0 : 0x800000;
     }
     if (!fest.zahl) return { bild: null, luecke: da.luecke() || saeulen.luecke };
-    // Dahinter ist es dunkel: Durch ein Fenster oder in einen Schacht sieht man sonst auf das flache Kartenbild (Kachel -2 liegt immer auf
-    // der Ebene des Bildes, raum.js).
+    // Dahinter ist es dunkel: Durch ein Fenster, in einen Schacht oder neben Gekipptem sieht man sonst auf das flache Kartenbild, alles ein
+    // zweites Mal (Kachel -2 liegt immer auf der Ebene des Bildes, raum.js).
     for (let z = 0; z < n; z++) for (let x = 0; x < n;) {
-      if (!(unter ? sicht(x, z) === sicht(x, z) : steht(x, z))) { x++; continue; }
+      if (sicht(x, z) !== sicht(x, z)) { x++; continue; }
       let bis = x + 1;
-      while (bis < n && (unter ? sicht(bis, z) === sicht(bis, z) : steht(bis, z))) bis++;
+      while (bis < n && sicht(bis, z) === sicht(bis, z)) bis++;
       for (const [ex, ez] of [[x, z], [bis, z], [x, z + 1], [bis, z + 1]]) fest.ecke(ex, ez, 0, 0, 0, -2, 1, F);
       x = bis;
     }

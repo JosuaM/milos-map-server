@@ -59,7 +59,3 @@ html.eingebettet.rahmen-eck.eck-oben #kr-feld { bottom: 138px; }
 @media (pointer: coarse) {
   #kr-eck, #kr-feld { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(46,54,70,.94); }
 }
-
-/* Eingebettet auf karte.example.org: rechts steht die Knopfspalte, oben die Uhr - die Fenster stehen daneben und darunter */
-@media (min-width: 601px), (pointer: fine) { html.eingebettet:not(.verwaltung) :is(#kr-feld, #members-box) { right: 74px !important; top: 60px !important; bottom: 12px !important; max-height: none; } }
-@media (max-width: 700px) and (pointer: fine) { html.eingebettet:not(.verwaltung) :is(#kr-feld, #members-box) { bottom: 66px !important; } }

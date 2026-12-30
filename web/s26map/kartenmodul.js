@@ -358,9 +358,11 @@
       stand = neu;
       ebene.clearLayers();
       if (!felder.size) return;
-      // Am Rand des Ausschnitts enden die Bloecke mitten in einer Kachel: dort laeuft die Linie mit.
-      const in_ = (w, von, weit) => Math.min(von + weit, Math.max(von, w));
-      const ll = ([x, z]) => [meta.height + meta.z0 - in_(z * seite, meta.z0, meta.height), in_(x * seite, meta.x0, meta.width) - meta.x0];
+      // Am Rand des Ausschnitts enden die Bloecke mitten in einer Kachel: dort laeuft die Linie mit, und zwar an der Chunkkante, denn
+      // aufgezeichnet wird in ganzen Chunks. s26eben: Die Linie bleibt auch raeumlich flach (raum.js schneidet dort ab).
+      const chunk = (16 * seite) / KANTE;
+      const in_ = (w, von, weit) => Math.min(Math.ceil((von + weit) / chunk) * chunk, Math.max(Math.floor(von / chunk) * chunk, w));
+      const ll = ([x, z]) => Object.assign(L.latLng(meta.height + meta.z0 - in_(z * seite, meta.z0, meta.height), in_(x * seite, meta.x0, meta.width) - meta.x0), { s26eben: true });
       const linien = kanten(felder).map((k) => k.map(ll));
       const art = { interactive: false, color: "#fff", lineCap: "round", smoothFactor: 0 };
       for (const [weight, opacity] of SCHEIN) L.polyline(linien, { ...art, pane: "s26schein", renderer: unten, weight, opacity }).addTo(ebene);

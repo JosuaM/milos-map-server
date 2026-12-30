@@ -78,11 +78,13 @@
   }
   const EBENE = KANTE * KANTE, platzIn = (x, z) => (z & 255) * KANTE + (x & 255);
   // Hoehe der Oberflaeche einer Saeule: Wasser oben, sonst der unterste Block; NaN: unbekannt.
+  const eis = (nummer) => /(^|:|_)ice$/.test(blockname(nummer) || "");
   function oberflaeche(teil, x, z) {
     const t = teil(x, z);
     if (!t) return NaN;
     const q = platzIn(x, z);
-    if (t.id[q] && flagge(t.id[q]) & WASSER) return t.h[q];
+    // Wasser und eine Eisdecke liegen obenauf: ihre Hoehe zaehlt, nicht die des Grunds darunter.
+    if (t.id[q] && (flagge(t.id[q]) & WASSER || eis(t.id[q]))) return t.h[q];
     for (let e = 2; e >= 0; e--) if (t.id[e * EBENE + q]) return t.h[e * EBENE + q];
     return NaN;
   }
