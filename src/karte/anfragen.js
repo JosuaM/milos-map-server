@@ -5,11 +5,35 @@ import { leseweg, nurAngemeldet, ausweisAus, AUSWEIS } from "../zusehen.js";
 import { kachelAntwort } from "../einbau.js";
 import { antwort } from "../verwaltung.js";
 import { berichtAntwort, kleineAnfrage, GRENZEN, bearerStimmt, zu } from "../grundlagen.js";
-import { Fehlerberichte, BERICHT } from "../fehlerberichte.js";
+import { Fehlerberichte, Verlaeufe, BERICHT, VERLAUF } from "../fehlerberichte.js";
 import { serverAdresse } from "../welten.js";
 import { abdruck } from "../bytes.js";
 
 export const anfrageMethoden = {
+  // Angenommen: Die Mod bekommt den Schluessel fuer Rueckfragen zu genau diesem Bericht.
+  async berichtAngenommen(status, id) {
+    if (status !== 201) return berichtAntwort({ ok: false }, status);
+    const antwort = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+    (this.verlaeufe ??= new Verlaeufe(this.sql)).anlegen(id, await abdruck(antwort));
+    return berichtAntwort({ ok: true, id, antwort }, status);
+  },
+
+  // Lesen und Schreiben eines Verlaufs: der Melder mit seinem Schluessel, sonst wer Berichte lesen darf.
+  async rueckfrage(request, id) {
+    const hat = (request.headers.get("Authorization") || "").slice(7);
+    this.verlaeufe ??= new Verlaeufe(this.sql);
+    const verlauf = this.verlaeufe.holen(id);
+    const melder = !!verlauf && !!hat && (await abdruck(hat)) === verlauf.abdruck;
+    if (!melder && !(await this.darfBerichteLesen(request, hat))) return berichtAntwort({ ok: false }, 401);
+    if (!verlauf) return berichtAntwort({ ok: false }, 404);
+    let status = 200;
+    if (request.method === "POST") {
+      const daten = await kleineAnfrage(request, VERLAUF.text * 4 + 100);
+      status = this.verlaeufe.schreiben(id, melder ? "melder" : "entwickler", daten?.text);
+    }
+    return berichtAntwort({ ok: status < 300, nachrichten: this.verlaeufe.holen(id)?.nachrichten ?? [] }, status);
+  },
+
   async fetch(request) {
     const url = new URL(request.url);
     const [, karte, was] = url.pathname.split("/");
@@ -96,16 +120,20 @@ export const anfrageMethoden = {
     if (was === "verwalten") return this.verwalten(request, karte);
     if (was === "lobby") return this.verw.lobbySetzen(karte, await kleineAnfrage(request, 512));
     if (was === "fehlerbericht") {
+      const zu = url.searchParams.get("verlauf");
+      if (zu !== null) return this.rueckfrage(request, zu);
       if (request.method === "POST" && !request.headers.has("Authorization")) {
         this.fehlerberichte ??= new Fehlerberichte(this.sql);
         if (!this.fehlerberichte.offenFrei(request.headers.get("CF-Connecting-IP") || "lokal")) return berichtAntwort({ ok: false }, 429);
-        const status = this.fehlerberichte.hinzufuegen(await kleineAnfrage(request, BERICHT.anfrage), Date.now(), true);
-        return berichtAntwort({ ok: status === 201 }, status);
+        const id = crypto.randomUUID();
+        const status = this.fehlerberichte.hinzufuegen(await kleineAnfrage(request, BERICHT.anfrage), Date.now(), true, id);
+        return this.berichtAngenommen(status, id);
       }
       const hat = (request.headers.get("Authorization") || "").slice(7);
       if (request.method === "GET") {
         if (!(await this.darfBerichteLesen(request, hat))) return berichtAntwort({ ok: false }, 401);
         this.fehlerberichte ??= new Fehlerberichte(this.sql);
+        if (url.searchParams.has("verlaeufe")) return berichtAntwort({ verlaeufe: (this.verlaeufe ??= new Verlaeufe(this.sql)).liste() });
         const id = url.searchParams.get("id");
         if (id === null) return berichtAntwort({ berichte: this.fehlerberichte.lesen() });
         const einer = this.fehlerberichte.einzeln(id);
@@ -117,9 +145,10 @@ export const anfrageMethoden = {
       if (this.berichtTag.tag !== tag) this.berichtTag = { tag, n: 0 };
       if (this.berichtTag.n >= GRENZEN.berichteAmTag) return berichtAntwort({ ok: false }, 429);
       this.fehlerberichte ??= new Fehlerberichte(this.sql);
-      const status = this.fehlerberichte.hinzufuegen(daten);
+      const id = crypto.randomUUID();
+      const status = this.fehlerberichte.hinzufuegen(daten, Date.now(), false, id);
       if (status === 201) this.berichtTag.n++;
-      return berichtAntwort({ ok: status === 201 }, status);
+      return this.berichtAngenommen(status, id);
     }
     if (was === "welten") {
       const hat = (request.headers.get("Authorization") || "").replace(/^Bearer /, "");

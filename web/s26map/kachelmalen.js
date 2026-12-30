@@ -218,17 +218,23 @@
       d = vorGilt.dims[dim] || (vorGilt.dims[dim] = { ...d, voll: true, u: Object.fromEntries(Object.entries(d.u).filter(([name, e]) => (e.g || 0) === (grund[name] || 0))) });
     }
     // weit: Die ganz weiten Bilder enthalten die Grundbilder ihres Laufs. Sie gelten nur, solange seither keine neue Grundkarte kam.
-    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
+    // wp: Kantenlaenge der ganz weiten Bilder (aeltere Laeufe: 512).
+    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, wp: m.wp || 512, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
   }
+  // Reichen die ganz weiten Bilder bei s Bildpunkten je Block? Eines ersetzt 16 Uebersichtsbilder, das wiegt eine leichte
+  // Vergroesserung (bis anderthalbfach) auf.
+  const reichtWeit = (vor, s) => !!(vor && vor.w) && s <= (vor.wp / 2048) * 1.5;
 
   // Die Uebersichtsbilder unter einer Flaeche holen: je Platz das Versprechen auf die Bilder uebereinander.
-  function uebersichtHolen(dim, bx0, bz0, anzahl, s, stand) {
+  // grob: die weiten Bilder auch dann, wenn sie fuer s zu grob sind (Vorschau, bis die scharfen da sind).
+  function uebersichtHolen(dim, bx0, bz0, anzahl, s, stand, grob = false) {
     const da = verzeichnis(dim, stand).u || {}, plaetze = [], vor = stand ? null : vorFuer(dim);
     // Ganz weit: ein Bild je 2048 statt je 512 Bloecke (schon mit Grundbild und Eingebautem).
-    const weit = !!(vor && vor.w && s <= 0.25);
+    const weit = grob ? !!(vor && vor.w) : reichtWeit(vor, s);
     const kante = weit ? 2048 : 512;
     // Herausgezoomt braucht ein Bild weniger Punkte als seine 1024: gleich so klein dekodieren (naechste Zweierpotenz darueber).
-    const punkte = weit ? 0 : 2 ** Math.ceil(Math.log2(Math.max(64, kante * s)));
+    const voll = weit ? vor.wp : 1024;
+    const punkte = 2 ** Math.ceil(Math.log2(Math.max(64, kante * s)));
     for (let uz = Math.floor(bz0 / kante); uz * kante < bz0 + anzahl; uz++) {
       for (let ux = Math.floor(bx0 / kante); ux * kante < bx0 + anzahl; ux++) {
         const name = `${ux}_${uz}`, v = da[name], neu = vor && !weit && vor.u[name];
@@ -240,16 +246,16 @@
           if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
         }
         if (!adressen.length) continue;
-        plaetze.push({ ux, uz, kante, bilder: Promise.all(adressen.map((adresse) => uebersichtsbild(adresse, punkte < 1024 ? punkte : 0))) });
+        plaetze.push({ ux, uz, kante, bilder: Promise.all(adressen.map((adresse) => uebersichtsbild(adresse, punkte < voll ? punkte : 0))) });
       }
     }
     return plaetze;
   }
 
-  async function ausUebersicht(g, dim, bx0, bz0, anzahl, s, stand, mess = null, pause = async () => true) {
+  async function ausUebersicht(g, dim, bx0, bz0, anzahl, s, stand, mess = null, pause = async () => true, grob = false) {
     const datenT = Date.now();
     let luecke = false;
-    const laden = uebersichtHolen(dim, bx0, bz0, anzahl, s, stand).map(({ ux, uz, kante, bilder: warten }) => warten.then((bs) => {
+    const laden = uebersichtHolen(dim, bx0, bz0, anzahl, s, stand, grob).map(({ ux, uz, kante, bilder: warten }) => warten.then((bs) => {
       const x = Math.floor((ux * kante - bx0) * s), y = Math.floor((uz * kante - bz0) * s);
       const breit = Math.ceil((ux * kante + kante - bx0) * s) - x, hoch = Math.ceil((uz * kante + kante - bz0) * s) - y;
       for (const b of bs) if (b) g.drawImage(b, x, y, breit, hoch); else luecke = true;
@@ -467,6 +473,6 @@
 
   Object.assign(K, {
     EBENE, atlasHolen, ausBloecken, ausUebersicht, blockdaten, dateienHolen, geaendertes, helligkeiten, malen, mitUebersicht,
-    nachtMalen, nachtbilder, oberflaeche, platzIn, spawnMalen, uebersichtHolen, vorFuer,
+    nachtMalen, nachtbilder, oberflaeche, platzIn, reichtWeit, spawnMalen, uebersichtHolen, vorFuer,
   });
 })();

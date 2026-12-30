@@ -65,8 +65,7 @@
     if (ebene.raumebene) {
       ebene.raumebene.remove();
       ebene.raumebene = null;
-      ebene.options.maxNativeZoom = ebene.options.maxZoom;
-      ebene._setView(map.getCenter(), map.getZoom());
+      stufenBis(ebene, ebene.options.maxZoom);
     }
     await lichtHolen();
     if (!spawnAn || !ebene._map || ebene.spawns) return;
@@ -89,8 +88,16 @@
     ebene.raumebene.on("add", () => ebenen.add(ebene.raumebene));
     ebene.raumebene.on("remove", () => ebenen.delete(ebene.raumebene));
     ebene.raumebene.addTo(ebene._map);
-    ebene.options.maxNativeZoom = Math.min(ebene.options.maxZoom, RAUM_AB - 1 - Math.log2(ebene.einheit));
-    ebene._setView(ebene._map.getCenter(), ebene._map.getZoom());
+    stufenBis(ebene, Math.min(ebene.options.maxZoom, RAUM_AB - 1 - Math.log2(ebene.einheit)));
+  }
+  // Bis zu welcher Stufe flache Kacheln gezeichnet werden. Gilt auch fuer die Nacht: Unter der raeumlichen Ansicht (die selbst
+  // dunkelt) saehe sie niemand, und jede Stufe naeher kostete nur.
+  function stufenBis(ebene, stufe) {
+    for (const e of [ebene, ebene.nachts]) {
+      if (!e) continue;
+      e.options.maxNativeZoom = stufe;
+      if (e._map) e._setView(e._map.getCenter(), e._map.getZoom());
+    }
   }
   // Welcher Helfer ein Stueck bekommt: gern der, der die Daten dort schon hat, sonst der mit der kuerzesten Schlange.
   function helferFuer(bx0, bz0) {
@@ -373,7 +380,7 @@
       // Die Nacht-Ebene dazu, erst wenn es zum ersten Mal dunkel wird. Nur die Oberwelt hat Tag und Nacht.
       ebene.nachtebene = () => {
         const n = new Ebene({
-          tileSize: 256, minZoom: unterste - 4, maxZoom, maxNativeZoom: maxZoom, noWrap: true, keepBuffer: 1, bounds: ebene.options.bounds,
+          tileSize: 256, minZoom: unterste - 4, maxZoom, maxNativeZoom: ebene.options.maxNativeZoom, noWrap: true, keepBuffer: 1, bounds: ebene.options.bounds,
           updateWhenZooming: false, pane: "nacht", className: "nacht-kacheln", nacht: true
         });
         Object.assign(n, { stand, dim: ebene.dim, einheit, meta, nacht: true });

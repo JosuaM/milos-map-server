@@ -94,14 +94,14 @@ export class Fehlerberichte {
     return true;
   }
 
-  hinzufuegen(eingabe, jetzt = Date.now(), offen = false) {
+  hinzufuegen(eingabe, jetzt = Date.now(), offen = false, id = crypto.randomUUID()) {
     const diagnose = diagnosePruefen(eingabe);
     if (!diagnose) return 400;
     if (offen) diagnose.ohneKarte = true;
     this.aufraeumen(jetzt);
     const { letzte } = this.sql.exec("SELECT MAX(zeit) AS letzte FROM fehlerberichte").one();
     if (letzte !== null && jetzt - letzte < BERICHT.abstandMs) return 429;
-    this.sql.exec("INSERT INTO fehlerberichte VALUES (?, ?, ?)", crypto.randomUUID(), jetzt, JSON.stringify(diagnose));
+    this.sql.exec("INSERT INTO fehlerberichte VALUES (?, ?, ?)", id, jetzt, JSON.stringify(diagnose));
     // Aelteste weg, bis Anzahl und Groesse passen.
     // Zuerst zaehlen die der Mitglieder, danach die offenen (hoechstens BERICHT.offen): So weichen diese zuerst.
     let anzahl = 0, gesamt = 0, offene = 0;
@@ -128,5 +128,66 @@ export class Fehlerberichte {
     this.aufraeumen(jetzt);
     const z = this.sql.exec("SELECT id, zeit, diagnose FROM fehlerberichte WHERE id = ?", id).toArray()[0];
     return z ? { id: z.id, zeit: z.zeit, bericht: JSON.parse(z.diagnose) } : null;
+  }
+}
+
+// Rueckfragen zu einem Bericht: Entwickler (Home) und Melder schreiben hin und her, auch ohne Kartenzeile. Den Melder weist ein
+// Schluessel aus, den nur seine Mod beim Senden bekommt (hier nur als Abdruck). Der Verlauf lebt laenger als der Bericht.
+export const VERLAUF = {
+  text: 1000,                       // Zeichen je Nachricht
+  nachrichten: 60,                  // je Bericht; aeltere fallen weg
+  inFolge: 5,                       // so viele darf der Melder hintereinander schicken, bevor eine Antwort kommt
+  anzahl: 500,                      // Rueckwege je Karte
+  haltenMs: 90 * 24 * 60 * 60_000,  // nach der letzten Nachricht
+};
+
+export class Verlaeufe {
+  constructor(sql) {
+    this.sql = sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS verlaeufe (id TEXT PRIMARY KEY, abdruck TEXT NOT NULL, zeit INTEGER NOT NULL, nachrichten TEXT NOT NULL)");
+  }
+
+  aufraeumen(jetzt) {
+    this.sql.exec("DELETE FROM verlaeufe WHERE zeit <= ?", jetzt - VERLAUF.haltenMs);
+  }
+
+  anlegen(id, abdruck, jetzt = Date.now()) {
+    this.aufraeumen(jetzt);
+    this.sql.exec("INSERT INTO verlaeufe VALUES (?, ?, ?, '[]')", id, abdruck, jetzt);
+    // Voll: zuerst die aeltesten ohne Nachricht, der neue bleibt immer.
+    const { n } = this.sql.exec("SELECT COUNT(*) AS n FROM verlaeufe").one();
+    if (n > VERLAUF.anzahl) this.sql.exec("DELETE FROM verlaeufe WHERE id IN (SELECT id FROM verlaeufe WHERE id <> ? ORDER BY nachrichten <> '[]', zeit, id LIMIT ?)", id, n - VERLAUF.anzahl);
+  }
+
+  holen(id, jetzt = Date.now()) {
+    this.aufraeumen(jetzt);
+    const z = this.sql.exec("SELECT abdruck, nachrichten FROM verlaeufe WHERE id = ?", id).toArray()[0];
+    return z ? { abdruck: z.abdruck, nachrichten: JSON.parse(z.nachrichten) } : null;
+  }
+
+  // von: "entwickler" oder "melder". Ergebnis ist der HTTP-Status.
+  schreiben(id, von, text, jetzt = Date.now()) {
+    const v = this.holen(id, jetzt);
+    if (!v) return 404;
+    if (typeof text !== "string") return 400;
+    let rein = text.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim().slice(0, VERLAUF.text);
+    // Was vom Melder kommt, wird wie der Bericht bereinigt.
+    if (von === "melder") rein = saeubern(rein).slice(0, VERLAUF.text);
+    if (!rein) return 400;
+    const davor = v.nachrichten.slice(-VERLAUF.inFolge);
+    if (von === "melder" && davor.length === VERLAUF.inFolge && davor.every((m) => m.von === "melder")) return 429;
+    const alle = [...v.nachrichten, { von, text: rein, zeit: jetzt }].slice(-VERLAUF.nachrichten);
+    this.sql.exec("UPDATE verlaeufe SET zeit = ?, nachrichten = ? WHERE id = ?", jetzt, JSON.stringify(alle), id);
+    return 201;
+  }
+
+  // Fuer Home: welche Berichte einen Rueckweg haben und wo es seit dem letzten Mal etwas Neues gibt.
+  liste(jetzt = Date.now()) {
+    this.aufraeumen(jetzt);
+    return this.sql.exec("SELECT id, zeit, nachrichten FROM verlaeufe ORDER BY zeit DESC, id LIMIT ?", VERLAUF.anzahl).toArray()
+      .map(({ id, zeit, nachrichten }) => {
+        const alle = JSON.parse(nachrichten);
+        return { id, zeit, anzahl: alle.length, melder: alle.filter((m) => m.von === "melder").length };
+      });
   }
 }

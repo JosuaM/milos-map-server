@@ -6,7 +6,7 @@
     blockname, bloeckeHolen, dateienHolen, flagge, formbild, formenHolen, freigeben, geaendertes, gemischt, gkTex,
     gruppenSetzen, hatLoecher, helligkeiten, hoehle, istNether, laubfarbe, laubgrau, leinwand, lochdaten, lochfarbe,
     mitUebersicht, mittelwerte, modellFuer, nachtMalen, nachtbilder, oberflaeche, pixelTextur, pixeltexturenLeeren, platzIn,
-    rgbZerlegen, saeulenHolen, seitentextur, slNummer, spawnMalen, staende, texturMessung, toene, uebersichtHolen, vergessen,
+    reichtWeit, vorFuer, rgbZerlegen, saeulenHolen, seitentextur, slNummer, spawnMalen, staende, texturMessung, toene, uebersichtHolen, vergessen,
     zellbilder,
   } = K;
   // ---------- Raum: ein Stueck der Karte als Netz mit Bildern, fuers nahe Heranzoomen (gezeichnet in raum.js) ----------
@@ -235,7 +235,7 @@
   }
 
   if (ARBEITER) {
-    // Zwei Schlangen: neue Kacheln, dann Neuzeichnungen. Abgesagtes verschwindet.
+    // Zwei Schlangen: neue Kacheln, dann Neuzeichnungen und die Nacht. Abgesagtes verschwindet.
     const neue = new Map(), wieder = new Map(), laufend = new Set(), abgesagt = new Set();
     let laeuft = false;
     const atmen = () => new Promise((r) => setTimeout(r));   // Nachrichten (Absagen, neue Auftraege) zu Wort kommen lassen
@@ -248,7 +248,12 @@
     function vorladen(a) {
       if (a.nurNeues) return [];
       if (a.nacht && a.fern) return nachtbilder(a).map((p) => p.bild);
-      if (mitUebersicht(a)) return uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand).map((p) => p.bilder);
+      if (mitUebersicht(a)) {
+        const scharf = uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand).map((p) => p.bilder);
+        // Gibt es eine grobe Vorschau, ist der Auftrag schon mit ihr an der Reihe (zeichnen).
+        const vor = !a.neu && !a.stand && vorFuer(a.dim);
+        return vor && vor.w && !reichtWeit(vor, a.s) ? uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, true).map((p) => p.bilder) : scharf;
+      }
       atlasHolen();   // einmal je Helfer, zaehlt nicht mit
       bloeckeHolen();
       if (a.raum) return dateienHolen(a.dim, a.bx0 - RAUMRAND, a.bz0 - RAUMRAND, a.anzahl + 2 * RAUMRAND, a.stand, 1).laden;
@@ -331,7 +336,12 @@
         if (!a.nurNeues) {
           if (a.nacht) grund = await nachtMalen(g, a, pause);
           else if (a.spawn) grund = await spawnMalen(g, a, pause);
-          else if (mitUebersicht(a)) grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
+          else if (mitUebersicht(a)) {
+            // Die scharfen Bilder sind gross: Vorab das weite, grobe zeigen (wenige kleine Abrufe fuer den ganzen Ausschnitt).
+            const vor = !a.neu && !a.stand && vorFuer(a.dim);
+            if (vor && vor.w && !reichtWeit(vor, a.s) && (await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause, true)) === true) await schicken(nr, c, true, dauern);
+            grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
+          }
           else grund = await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, pause, dauern, null, a.sonne);
         }
         if (grund === "luecke") a.luecke = true;
@@ -379,9 +389,8 @@
         K.helferZahl = data.zahl || K.helferZahl;
         K.grenzen = data.grenzen || K.grenzen;
         zellbilder.clear();
-        // Atlas und Blockliste gleich holen: sonst wartet jeder Helfer beim ersten Hineinzoomen darauf.
-        atlasHolen();
-        bloeckeHolen();
+        // Atlas und Blockliste bald holen (sonst wartet jeder Helfer beim ersten Hineinzoomen darauf), aber erst nach der ersten Ansicht.
+        setTimeout(() => { atlasHolen(); bloeckeHolen(); }, 2500);
       }
       else if (data.vergessen) vergessen();
       else if (data.gk) {
@@ -399,7 +408,8 @@
       }
       else {
         data.angekommen = Date.now();
-        (data.neu ? wieder : neue).set(data.nr, data);
+        // Nachtbilder nach der Karte selbst: Bis sie da sind, liegt dort schon die gleichmaessige Nachtfarbe.
+        (data.neu || data.nacht ? wieder : neue).set(data.nr, data);
         vorbereiten();
         wach();
         abarbeiten();

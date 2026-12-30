@@ -94,9 +94,10 @@
   const vorausGeholt = new Set();
   let vorausListe = [], vorausOffen = 0, ruhigeTakte = 0;
   const belegt = () => [...auslastung.values()].reduce((a, b) => a + b, 0);
-  // Bildpunkte der Kachel je Bildschirmpunkt. Immer zwei, auch auf einfachen Bildschirmen: Der Zoom ist stufenlos, und mit nur einem
-  // waere die Karte zwischen zwei Stufen unscharf. Ganz nah genuegt einer (dort sind die Texturen selbst nur 32 Punkte gross).
-  const aufloesung = (punkte) => (punkte >= 32 ? 1 : 2);
+  // Bildpunkte der Kachel je Bildschirmpunkt. Zwei, auch auf einfachen Bildschirmen: Der Zoom ist stufenlos, und mit nur einem
+  // waere die Karte zwischen zwei Stufen unscharf. Ganz nah genuegt einer (dort sind die Texturen selbst nur 32 Punkte gross),
+  // ganz weit draussen so viele, wie der Bildschirm wirklich hat: Sonst lud schon das Oeffnen Hunderte grosse Bilder.
+  const aufloesung = (punkte) => (punkte >= 32 ? 1 : punkte <= 0.25 ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 2);
   // Welche Kachelstufe zu einem Zoom gehoert: lieber eine feinere verkleinern als eine grobe vergroessern (hoechstens um ein Fuenftel).
   // Zeichnet raum.js nah herangezoomt darueber, genuegt darunter die Stufe davor: Sie steht nur, bis die Netze da sind.
   const kachelstufe = (zoom, hoechste) => Math.min(Math.round(zoom + 0.25), hoechste);
@@ -129,10 +130,10 @@
     const daten = (namen) => {
       for (const name of namen) if (d.dims[dim].t[name]) adressen.push(`${dim}/${name}.bin?v=${d.dims[dim].t[name]}`);
     };
+    // Weit draussen nichts auf Vorrat: Geladen wird, was zu sehen ist.
     if (s > 2) daten(plaetze(KANTE, KANTE, KANTE));                        // nah: ein Rand zum Schieben
-    else if (s <= 0.25) bilder(plaetze(512, -breite / 3, -hoehe / 3));     // ganz weit: die Mitte zum Hineinzoomen
-    else {
-      bilder(plaetze(512, 512, 512));
+    else if (s > 0.5) {
+      bilder(plaetze(512, 256, 256));
       if (breite <= 2048) daten(plaetze(KANTE, -breite / 4, -hoehe / 4));
     }
     return adressen.map((a) => `${basis()}/${a}`);
