@@ -269,10 +269,9 @@
         return L.bounds(b.min.subtract(rand), b.max.add(rand));
       },
       onAdd(map) {
-        Object.assign(this, { _felder: new Map(), _lage: null, _weite: 1, _dunkel: h.nacht() });
+        Object.assign(this, { _felder: new Map(), _lage: null, _wuchs: 0, _weite: 1, _dunkel: h.nacht() });
         kameraAnschliessen(map);
         this._leinwand = document.createElement("canvas");
-        this._leinwand.className = "leaflet-zoom-animated";
         this._leinwand.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:1000";
         this._leinwand.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this._zeichner = null; });
         this._leinwand.addEventListener("webglcontextrestored", () => { this._zeichner = zeichner(this._leinwand, h.zahlen); this.redraw(); });
@@ -289,6 +288,7 @@
         map.off("zoomend", this._feinheitPruefen, this);
         map.off("zoomanim", this._mitzoomen, this);
         cancelAnimationFrame(this._bald);
+        cancelAnimationFrame(this._fahrt);
         this._bald = 0;
         this._gerade(map);
         L.GridLayer.prototype.onRemove.call(this, map);
@@ -394,9 +394,12 @@
             if (!ruhig) Object.assign(neu, { ebene: e, anteil: a });
           }
         }
-        neu.kipp = frei * neu.anteil;
+        // Frisch erschienen oder an einer noch unbekannten Stelle richtet sich die Karte weich auf, statt umzuspringen.
+        if (!neu.bekannt) this._wuchs = 0;
+        else if (this._wuchs < 1) this._wuchs = Math.min(1, this._wuchs + Math.min(50, jetzt - (alt?.zeit || jetzt)) / 300);
+        neu.kipp = frei * neu.anteil * weich(this._wuchs);
         this._lage = { ...neu, mx, mz, punkte, zeit: jetzt };
-        if (!ruhig || this._dunkel !== nacht) this._baldMalen();
+        if (!ruhig || this._dunkel !== nacht || (neu.bekannt && this._wuchs < 1)) this._baldMalen();
         const weite = Math.min(2.2, abstand(Math.min(0, this._lage.tiefste - this._lage.ebene), this._lage.kipp));
         if (Math.abs(weite - this._weite) * Math.max(breite, hoehe) / 2 / punkte > 6) {
           this._weite = weite;
@@ -437,9 +440,31 @@
           if (current && el.malauftrag.k !== k) { el.malauftrag.k = k; h.neuZeichnen(el); }
         }
       },
+      // Waehrend Leaflet animiert zoomt (Doppelklick, Tasten), zeichnet die Ebene jedes Bild selbst, im gleichen Verlauf wie die Kacheln
+      // darunter. Nur das Bild zu vergroessern, liesse die Neigung am Ende auf einen Schlag umspringen.
       _mitzoomen(e) {
-        const map = this._map, ecke = map.containerPointToLatLng([0, 0]);
-        L.DomUtil.setTransform(this._leinwand, map._latLngToNewLayerPoint(ecke, e.zoom, e.center), map.getZoomScale(e.zoom, map.getZoom()));
+        const map = this._map;
+        cancelAnimationFrame(this._fahrt);
+        if (!this._zeichner || this._leinwand.style.display === "none") return;
+        const { x: breite, y: hoehe } = map.getSize(), ecke = map.containerPointToLatLng([0, 0]);
+        const weg = map._latLngToNewLayerPoint(ecke, e.zoom, e.center).subtract(map.containerPointToLayerPoint([0, 0]));
+        const mal = map.getZoomScale(e.zoom, map.getZoom()), punkte = 2 ** map.getZoom() * einheit;
+        const mitte = map.containerPointToLatLng([breite / 2, hoehe / 2]);
+        const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit, seit = performance.now();
+        // Leaflets Verlauf: cubic-bezier(0, 0, 0.25, 1) ueber 250 ms.
+        const verlauf = (x) => {
+          let a = 0, b = 1;
+          for (let i = 0; i < 20; i++) { const u = (a + b) / 2; if (u * u * (0.75 + 0.25 * u) < x) a = u; else b = u; }
+          return a * a * (3 - 2 * a);
+        };
+        const bild = () => {
+          if (!this._map || !this._zeichner || !map._animatingZoom) return;
+          const s = verlauf(Math.min(1, (performance.now() - seit) / 250)), m = 1 + (mal - 1) * s;
+          const x = (breite / 2 - weg.x * s) / m, y = (hoehe / 2 - weg.y * s) / m;
+          this._zeichnen(mx + (x - breite / 2) / punkte, mz + (y - hoehe / 2) / punkte, punkte * m, breite, hoehe);
+          this._fahrt = requestAnimationFrame(bild);
+        };
+        this._fahrt = requestAnimationFrame(bild);
       },
       // Die Stelle der Karte, die am Punkt latlng zu sehen ist: Was naeher an der Bildmitte liegt und hoch genug ist, verdeckt ihn.
       treffer(latlng) {
@@ -464,13 +489,18 @@
         if (!map || !this._zeichner || map._animatingZoom) return;
         const punkte = 2 ** map.getZoom() * einheit, zeigen = map.getZoom() >= this.options.minZoom;
         c.style.display = zeigen ? "" : "none";
-        if (!zeigen) { this._gerade(map); return; }
+        if (!zeigen) { this._lage = null; this._wuchs = 0; this._gerade(map); return; }
         map._s26raum = this;
         const { x: breite, y: hoehe } = map.getSize(), d = dichte(), pw = Math.round(breite * d), ph = Math.round(hoehe * d);
         if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; c.style.width = breite + "px"; c.style.height = hoehe + "px"; }
         L.DomUtil.setTransform(c, map.containerPointToLayerPoint([0, 0]), 1);
         const mitte = map.containerPointToLatLng([breite / 2, hoehe / 2]);
-        const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit, stuecke = [];
+        this._zeichnen((mitte.lng + meta.x0) / einheit, (meta.height + meta.z0 - mitte.lat) / einheit, punkte, breite, hoehe);
+        this._mitnehmen(map);
+      },
+      // mx, mz: der Block in der Bildmitte.
+      _zeichnen(mx, mz, punkte, breite, hoehe) {
+        const stuecke = [];
         for (const name in this._tiles) {
           const feld = this._tiles[name].el;
           if (!feld.stueck) continue;
@@ -479,7 +509,6 @@
         }
         this._lageNachfuehren(mx, mz, punkte, breite, hoehe);
         this._zeichner.malen(stuecke, punkte, breite, hoehe, this._lage, this._dunkel, [kl - mx, ko - mz, kr - mx, ku - mz]);
-        this._mitnehmen(map);
       }
     });
     // Ueber der Nacht der flachen Karte (blockkacheln.js): Diese Ansicht dunkelt selbst.

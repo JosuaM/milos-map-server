@@ -27,22 +27,29 @@
       // Wie Leaflets Fingerzoom: waehrend der Geste werden die vorhandenen Kacheln nur skaliert, erst danach werden die scharfen
       // nachgeladen. (setZoom ohne Animation wuerde bei jedem Rad-Schritt alle Kacheln wegwerfen und neu laden.)
       {
-        let acc = 0, pos = null, frame = 0, endTimer = 0, zooming = false;
-        const step = () => {
+        let acc = 0, pos = null, anker = null, frame = 0, zuletzt = 0, endTimer = 0, zooming = false;
+        const step = (jetzt) => {
           if (map._animatingZoom) { frame = requestAnimationFrame(step); return; } // Zoom-Knopf laeuft noch
           frame = 0;
-          const z = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + acc));
-          acc = 0;
-          if (z === map.getZoom()) return;
+          // Ein Mausrad liefert grosse Schritte: Jedes Bild nimmt nur einen Teil davon, so gleitet die Karte hin statt zu springen
+          // (nah herangezoomt ruettelte es sonst, weil sich mit jeder Raste auch die 3D-Ansicht schlagartig neigte).
+          const rest = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + acc)) - map.getZoom();
+          const dt = zuletzt ? Math.min(50, jetzt - zuletzt) : 16;
+          const teil = ruhig() || Math.abs(rest) < 0.005 ? rest : rest * (1 - Math.exp(-dt / 50));
+          acc = rest - teil;
+          zuletzt = acc ? jetzt : 0;
+          if (!teil) return;
+          const z = map.getZoom() + teil;
           // Der Punkt unter dem Mauszeiger bleibt stehen
           const half = map.getSize().divideBy(2);
-          const center = map.containerPointToLatLng(half.add(pos.subtract(half).multiplyBy(1 - 1 / map.getZoomScale(z))));
+          const center = map.unproject(map.project(anker, z).subtract(pos.subtract(half)), z);
           if (!zooming) { zooming = true; map._stop(); map._moveStart(true, false); }
           map._move(center, z, { pinch: true, round: false });
           clearTimeout(endTimer);
           // Nach einer kurzen Pause die scharfen Kacheln anfordern; bei langen Pausen
           // bleiben die alten Kacheln sonst unnoetig lange vergroessert stehen.
           endTimer = setTimeout(finish, 120);
+          if (acc) frame = requestAnimationFrame(step);
         };
         const finish = () => {
           zooming = false;
@@ -57,6 +64,7 @@
           d = Math.max(-300, Math.min(300, d));
           acc += -d * (e.ctrlKey ? 0.012 : 0.004);
           pos = map.mouseEventToContainerPoint(e);
+          anker = map.containerPointToLatLng(pos);
           map._s26TilePriorityPoint = pos;
           map._s26TilePriorityUntil = Date.now() + 1800;
           if (!frame) frame = requestAnimationFrame(step);
@@ -71,9 +79,12 @@
             acc += Math.log2(e.scale / weite);
             weite = e.scale;
             pos = map.mouseEventToContainerPoint(e);
+            anker = map.containerPointToLatLng(pos);
             if (!frame) frame = requestAnimationFrame(step);
           });
         }
+        // Wer zugreift, will nicht, dass die Karte unter der Hand weitergleitet
+        map.getContainer().addEventListener('pointerdown', () => { acc = 0; zuletzt = 0; }, true);
       }
 
   }
