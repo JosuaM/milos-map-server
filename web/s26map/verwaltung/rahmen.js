@@ -254,6 +254,7 @@ function zeichnen() {
     alter.setAttribute("aria-pressed", String(alterAn));
     neues.append(alter);
   }
+  neues.append(verkehrKasten());
   neues.append(ueberschrift("Letzte Änderungen"));
   if (!stand.verlauf.length) neues.append(neu("div", "nichts", "Noch nichts gesendet."));
   for (const v of stand.verlauf) {

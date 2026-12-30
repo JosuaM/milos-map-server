@@ -77,6 +77,7 @@ import { Alter } from "./alter.js";
 import { Kanal } from "./kanal.js";
 import { Pakete } from "./pakete.js";
 import { Kopie } from "./kopie.js";
+import { Verkehr } from "./verkehr.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { darfVoll } from "./objekte/rechte.js";
 import { naechsterAblauf } from "./inselbot.js";
@@ -142,6 +143,7 @@ export class Karte extends DurableObject {
     // mit dem Befehl "messung" (verwaltung.js).
     this.mess = {
       seit: Date.now(),
+      anfragen: 0,          // Nachrichten und HTTP-Anfragen, die hier ankommen
       an: {},               // Nachrichten je Art (teil, anmelden, ort, verwalten, abgleich, textSonst)
       ms: {},               // ihre Bearbeitungsdauer in ms je Art, ohne das Warten in der Schlange. Die Uhr eines Workers steht,
                             // solange er nur rechnet: Gemessen wird, was auf Speicher und R2 wartet, nicht die Rechenzeit.
@@ -169,6 +171,7 @@ export class Karte extends DurableObject {
       bilder: 0,            // hochgeladene Bilder
       migration: 0,         // Migrationslaeufe
     };
+    this.verkehr = new Verkehr(this.sql, this.mess);   // je Stunde, fuer die Verwaltung (verkehr.js)
     this.einbau.opt.melden = (n) => {
       for (const ws of this.zuseher()) json(ws, n);
       this.anMitglieder((ws) => json(ws, { kartenstand: { schicht: "oeffentlich", ...n } }));

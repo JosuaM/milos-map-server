@@ -376,9 +376,11 @@
       for (const [dim, p] of Object.entries(e.seiten)) {
         const reihe = el("fieldset", "wp-reihe");
         reihe.append(el("legend", "", DIM[dim]));
+        reihe.dataset.koordgruppe = "";   // drei Zahlen einfuegen fuellt X, Y, Z (assets/koordinaten.js)
         for (const achse of ["x", "y", "z"]) {
           const i = feld(reihe, achse.toUpperCase(), eingabe("number"), p, achse);
           i.step = "1";
+          i.dataset.koord = achse;
           i.required = achse !== "y";
         }
         form.append(reihe);

@@ -225,7 +225,11 @@
     plaetze.min = "0";
     plaetze.max = "20";
     const orte = el("div", "au-ort");
-    orte.append(reihe("X", eingabe("x", "number")), reihe("Z", eingabe("z", "number")));
+    const ox = eingabe("x", "number"), oz = eingabe("z", "number");
+    orte.dataset.koordgruppe = "";
+    ox.dataset.koord = "x";
+    oz.dataset.koord = "z";
+    orte.append(reihe("X", ox), reihe("Z", oz));
     box.append(reihe("Titel", eingabe("titel", "text", 80)), reihe("Beschreibung", eingabe("beschreibung", "area", 2000)),
       reihe("Material (je Zeile eines, z. B. „64 Stein“)", eingabe("material", "area", 4000)), reihe("Bereich", bereich), reihe("Art", kategorie), bauen,
       reihe("Personen (0 = beliebig viele)", plaetze), reihe("Notizen", eingabe("notizen", "area", 500)), orte);

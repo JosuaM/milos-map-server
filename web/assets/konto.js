@@ -6,6 +6,7 @@
   "use strict";
   if (window.S26Konto) return;
   const wurzel = new URL("../", document.currentScript.src).href;
+  if (!window.S26Koord) document.head.append(Object.assign(document.createElement("script"), { src: wurzel + "assets/koordinaten.js" }));   // Koordinaten einfuegen
   const installation = window.S26_INSTALLATION || null;   // eigene Installation (Server-Baukasten)
   const lokal = ["localhost", "127.0.0.1"].includes(location.hostname);
   const KARTENSERVER = "";
@@ -132,8 +133,10 @@
     name.value = m.titel; name.maxLength = 40; name.setAttribute("aria-label", "Name des Markers");
     for (const [feld, wert, text] of [[x, m.x, "X"], [zz, m.z, "Z"]]) {
       feld.type = "number"; feld.step = "1"; feld.required = true; feld.value = Math.round(wert); feld.setAttribute("aria-label", text);
+      feld.dataset.koord = text.toLowerCase();
     }
     const lage = neu("div", "sk-lage"), speichern = neu("button", "sk-knopf", "Speichern");
+    lage.dataset.koordgruppe = "";
     speichern.type = "submit";
     lage.append(neu("span", "", "X"), x, neu("span", "", "Z"), zz);
     const unten = neu("div", "sk-zeile");

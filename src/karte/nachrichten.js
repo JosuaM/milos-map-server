@@ -10,6 +10,8 @@ import { abgleichErlaubt, gesperrt } from "../zonen.js";
 
 export const nachrichtMethoden = {
   webSocketMessage(ws, daten) {
+    this.mess.anfragen++;
+    this.verkehr.sichern();
     // Ins Protokoll (npx wrangler tail), sonst bliebe ein Fehler unsichtbar. Die Mod bekommt keine Antwort und verbindet neu.
     return this.reihe(async () => {
       // Erst hier gestartet: Sonst zaehlte jede wartende Nachricht die ganze Dauer der vorigen mit (etwa eines Einbaus).

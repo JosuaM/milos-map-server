@@ -221,6 +221,7 @@ function reiterOeffnen(name) {
   if (name !== "neues") zeiger = null;
   neuMalen();
   if (!offen) return;
+  if (name === "neues") verkehrKasten();
   if (name === "gebiete") zonenLaden();
   if (name === "zugang") { webleserLaden(); schluesselLaden(); fassungenLaden(); }
   if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();

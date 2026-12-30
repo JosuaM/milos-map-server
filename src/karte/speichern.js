@@ -27,6 +27,7 @@ export const speicherMethoden = {
     const schicht = [this.einbau, ...(this.geinbau.s.name ? [this.geinbau] : [])].find((s) => Date.now() - s.s.gefegt >= FEGEN.alleMs);
     if (schicht) await this.einbau.nacheinander(() => schicht.fegen()).catch((fehler) => console.error("Aufraeumen:", fehler));
     this.schreiben(false);
+    this.verkehr.sichern();
     await this.wecker();
   },
 
@@ -154,6 +155,7 @@ export const speicherMethoden = {
     zu(ws, code === 1005 || code === 1006 ? 1000 : code, "");
     this.ortWeg(ws);
     this.zuschauerWeg(ws);
+    this.verkehr.sichern(10000);   // wer geht, hat alles bekommen: der beste Moment, bevor das Objekt einschlaeft
     return this.verlassen(ws);
   },
 

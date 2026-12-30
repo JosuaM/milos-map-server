@@ -35,6 +35,9 @@ export const anfrageMethoden = {
   },
 
   async fetch(request) {
+    // Zuerst sichern, was seit dem letzten Mal dazukam, dann diese Anfrage mitzaehlen.
+    this.mess.anfragen++;
+    this.verkehr.sichern();
     const url = new URL(request.url);
     const [, karte, was] = url.pathname.split("/");
     const kmap = await karten(this.env);

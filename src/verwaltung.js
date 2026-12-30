@@ -28,7 +28,7 @@
 //
 // Rechte im Spiel (worker.js, "verwalten" ueber die Senden-Verbindung): Die Karte hat einen Besitzer (v.besitzer) und ein
 // Team (v.team, uuid -> name). Der Besitzer darf alles bis auf "besitzer", "alter", "sicherung" und "migration"; das Team darf
-// stand, sperren, entsperren, zuruecknehmen, ausblenden, einblenden, welten_setzen, weiter, lobby, mitglied, mitglied_weg,
+// stand, verkehr, sperren, entsperren, zuruecknehmen, ausblenden, einblenden, welten_setzen, weiter, lobby, mitglied, mitglied_weg,
 // helfer, webleser und webleser_ablehnen - aber nichts an Besitzer oder Team (auch nicht deren Webverknuepfung).
 // Nur der Besitzer darf ausserdem entdecken, audit und einsichten.
 //
@@ -407,7 +407,7 @@ export class Verwaltung {
     }
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
-    const TEAM = new Set(["stand", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
+    const TEAM = new Set(["stand", "verkehr", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
     const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten", "bloecke_aus"].includes(was) : rolle === "team" && TEAM.has(was);
     const nein = { status: 403, daten: { fehler: "kein Recht" } };
     if (!darf) return nein;
@@ -791,6 +791,8 @@ export class Verwaltung {
       }
       case "stand":
         break;
+      case "verkehr":
+        return { daten: { verkehr: k.verkehr.lesen() } };
       case "alter":
         if (typeof m.dim !== "string" || !/^[a-z_]{1,32}$/.test(m.dim)) return ungueltig;
         return { daten: { stunde0: STUNDE0, regionen: k.alter.lesen(m.dim) } };

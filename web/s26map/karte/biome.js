@@ -1,4 +1,5 @@
 // Biome auf der Karte: Grenzen und Namen (getrennt schaltbar, beide zuerst aus) und eine Suche nach der naechsten Stelle.
+// Sind die Grenzen an, steht an der Maus der Name des Bioms darunter.
 // Die Werte meldet die Karten-Mod (je 4 x 4 Bloecke), der Kartenserver gibt sie heraus (server-karte/src/biome.js):
 // ohne Anmeldung nur, was in den Gebieten liegt. Geladen wird erst, wenn ein Schalter an ist oder gesucht wird.
 (function () {
@@ -140,10 +141,12 @@
     return (await Promise.all(warten)).filter(Boolean);
   }
 
-  let linienLauf = 0, namenLauf = 0, zeichner = null;
+  let linienLauf = 0, namenLauf = 0, zeichner = null, grenzenAn = false;
   const linien = R.ebene({
     id: "biomgrenzen", name: "Biomgrenzen", reiter: "biome", vorgabeAus: true,
     async zeichne(gruppe, app) {
+      grenzenAn = true;
+      anhaengen(app);
       const lauf = ++linienLauf, liste = await imBlick(app);
       if (lauf !== linienLauf) return;
       gruppe.clearLayers();
@@ -154,7 +157,7 @@
       L.polyline(strecken, { ...art, color: "#101418", weight: 3, opacity: 0.85 }).addTo(gruppe);
       L.polyline(strecken, { ...art, color: "#ffffff", weight: 1, opacity: 0.6 }).addTo(gruppe);
     },
-    aus() { linienLauf++; },
+    aus() { linienLauf++; grenzenAn = false; mausWeg(); },
   });
   const schilder = R.ebene({
     id: "biomnamen", name: "Biomnamen", reiter: "biome", vorgabeAus: true,
@@ -199,11 +202,43 @@
 
   window.S26Account?.onChange?.(() => spawn.neu());
 
+  // ---------- Der Name an der Maus, solange die Grenzen an sind ----------
+  let maus = null, mausLauf = 0;
+  function mausWeg() {
+    mausLauf++;
+    if (maus) maus.hidden = true;
+  }
+  async function beiMaus(app, e) {
+    if (!grenzenAn || !passt(app) || app.lage().alt) return mausWeg();
+    const lauf = ++mausLauf, [x, z] = app.block(e.latlng), rx = Math.floor(x / BLOCK), rz = Math.floor(z / BLOCK);
+    if (!(await indexHolen())) return;
+    const k = await kachelHolen(serverDim(app), rx + "_" + rz);
+    if (lauf !== mausLauf) return;   // die Maus ist schon weiter
+    const nr = k?.zellen?.[Math.floor((z - rz * BLOCK) / 4) * SEITE + Math.floor((x - rx * BLOCK) / 4)];
+    const text = nr ? name(index.n[nr - 1] || "") : "";
+    if (!text) return mausWeg();
+    if (!maus) {
+      maus = document.createElement("div");
+      maus.id = "biom-maus";
+      maus.style.cssText = "position:absolute;left:0;top:0;z-index:700;pointer-events:none;white-space:nowrap;padding:5px 9px;border-radius:999px;background:rgba(30,36,48,.82);border:1px solid rgba(255,255,255,.18);color:#fff;font:600 13px/1.2 Roboto,system-ui,sans-serif";
+      app.map.getContainer().append(maus);
+    }
+    maus.textContent = text;
+    maus.hidden = false;
+    // Rechts unter der Maus, am rechten oder unteren Rand auf die andere Seite.
+    const p = e.containerPoint, raum = app.map.getSize();
+    const links = p.x + 16 + maus.offsetWidth > raum.x ? p.x - 12 - maus.offsetWidth : p.x + 16;
+    const oben = p.y + 20 + maus.offsetHeight > raum.y ? p.y - 12 - maus.offsetHeight : p.y + 20;
+    maus.style.transform = "translate(" + Math.round(links) + "px," + Math.round(oben) + "px)";
+  }
+
   let haengt = false;
   function anhaengen(app) {
     if (haengt) return;
     haengt = true;
     app.map.on("moveend", () => { linien.neu(); schilder.neu(); });
+    app.map.on("mousemove", (e) => beiMaus(app, e));
+    app.map.on("mouseout movestart zoomstart", mausWeg);
   }
 
   // Je Biom die naechste Stelle zur Kartenmitte.
