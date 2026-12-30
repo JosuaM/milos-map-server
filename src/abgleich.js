@@ -33,6 +33,7 @@ export class Abgleich {
   constructor(karte) {
     this.k = karte;
     this.sql = karte.sql;
+    this.pakete = karte.pakete;      // neue Staende; die Tabelle unten hat nur noch die von frueher
     this.sql.exec("CREATE TABLE IF NOT EXISTS abgleich (name TEXT PRIMARY KEY, daten BLOB NOT NULL) WITHOUT ROWID");
     this.regionen = new Map();    // "dim/rx_rz" -> Uint8Array(8192)
     this.neu = new Set();         // Namen, die noch nicht geschrieben sind
@@ -45,11 +46,15 @@ export class Abgleich {
     const name = `${dim}/${cx >> 5}_${cz >> 5}`;
     let daten = this.regionen.get(name);
     if (!daten) {
-      const zeile = this.sql.exec("SELECT daten FROM abgleich WHERE name = ?", name).toArray()[0];
-      if (zeile) daten = new Uint8Array(zeile.daten);
+      let da = this.pakete.holen("g:" + name);
+      if (da === undefined) {
+        const zeile = this.sql.exec("SELECT daten FROM abgleich WHERE name = ?", name).toArray()[0];
+        da = zeile ? new Uint8Array(zeile.daten) : null;
+      }
+      if (da) daten = da;
       else if (!anlegen) return null;
       else {
-        this.anzahl ??= this.sql.exec("SELECT COUNT(*) AS n FROM abgleich").one().n;
+        this.anzahl ??= this.namen().size;
         if (this.anzahl >= GRENZEN.regionen) this.platzMachen();
         if (this.anzahl >= GRENZEN.regionen) return null;
         this.anzahl++;
@@ -64,15 +69,28 @@ export class Abgleich {
   // Voll: die Gegenden vergessen, in denen am laengsten niemand mit der Mod war. Die Karte selbst bleibt, wie sie ist; kommt dort
   // wieder jemand vorbei, wird die Gegend einmal neu gemeldet. Ohne das bliebe jede neue Gegend fuer immer "fehlt" und jede Mod
   // schickte sie bei jedem Besuch von vorn.
+  // Alle gespeicherten Gegenden: die von frueher und die in den Paketen.
+  namen() {
+    const aus = new Set(this.sql.exec("SELECT name FROM abgleich").toArray().map((z) => z.name));
+    for (const [name, e] of this.pakete.eintraege("g:")) if (e) aus.add(name); else aus.delete(name);
+    return aus;
+  }
+
+  entfernen(name) {
+    this.sql.exec("DELETE FROM abgleich WHERE name = ?", name);
+    this.pakete.entfernen("g:" + name);
+  }
+
   platzMachen() {
     const zuletzt = this.k.alter.juengste();
-    const alle = this.sql.exec("SELECT name FROM abgleich").toArray().map((z) => z.name).filter((n) => !this.neu.has(n));
+    const alle = [...this.namen()].filter((n) => !this.neu.has(n));
     alle.sort((a, b) => (zuletzt.get(a) || 0) - (zuletzt.get(b) || 0));
     for (const name of alle.slice(0, Math.ceil(GRENZEN.regionen * GRENZEN.weicht))) {
-      this.sql.exec("DELETE FROM abgleich WHERE name = ?", name);
+      this.entfernen(name);
       this.regionen.delete(name);
       this.anzahl--;
     }
+    this.pakete.festschreiben();
   }
 
   lesen(dim, cx, cz) {
@@ -154,13 +172,16 @@ export class Abgleich {
 
   // In der Transaktion des gebuendelten Schreibens.
   speichern() {
-    for (const name of this.neu) this.sql.exec("INSERT OR REPLACE INTO abgleich VALUES (?, ?)", name, this.regionen.get(name).buffer);
+    for (const name of this.neu) this.pakete.merken("g:" + name, this.regionen.get(name));
     this.neu.clear();
+    this.pakete.festschreiben();
   }
 
   // Es wurde etwas geloescht oder wieder gezeigt: Was der Server zu wissen glaubte, gilt nicht mehr.
   vergessen() {
+    for (const name of this.namen()) this.pakete.entfernen("g:" + name);
     this.sql.exec("DELETE FROM abgleich");
+    this.pakete.festschreiben();
     this.regionen.clear();
     this.neu.clear();
     this.vergeben.clear();

@@ -22,6 +22,7 @@ const ort = (n) => Number.isInteger(n) && Math.abs(n) <= 2000000;
 export class Biome {
   constructor(karte) {
     this.sql = karte.sql;
+    this.pakete = karte.pakete;
     this.sql.exec("CREATE TABLE IF NOT EXISTS biome (name TEXT PRIMARY KEY, v INTEGER NOT NULL, daten BLOB NOT NULL) WITHOUT ROWID");
     this.sql.exec("CREATE TABLE IF NOT EXISTS biome_namen (nr INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE)");
     this.regionen = new Map(); // "dim/rx_rz" -> { v, daten }
@@ -50,11 +51,16 @@ export class Biome {
   region(name, anlegen) {
     let r = this.regionen.get(name);
     if (r) return r;
-    const zeile = this.sql.exec("SELECT v, daten FROM biome WHERE name = ?", name).toArray()[0];
-    if (zeile) r = { v: zeile.v, daten: new Uint8Array(zeile.daten) };
+    let da = this.pakete.holen("b:" + name), v = 0;
+    if (da) v = this.pakete.merkmal("b:" + name);
+    else if (da === undefined) {
+      const zeile = this.sql.exec("SELECT v, daten FROM biome WHERE name = ?", name).toArray()[0];
+      if (zeile) { da = new Uint8Array(zeile.daten); v = zeile.v; }
+    }
+    if (da) r = { v, daten: da };
     else if (!anlegen) return null;
     else {
-      this.anzahl ??= this.sql.exec("SELECT COUNT(*) AS n FROM biome").one().n;
+      this.anzahl ??= this.staende().size;
       if (this.anzahl >= GRENZEN.regionen) return null;
       this.anzahl++;
       r = { v: 0, daten: new Uint8Array(SEITE * SEITE) };
@@ -103,13 +109,24 @@ export class Biome {
   speichern() {
     for (const name of this.neu) {
       const r = this.regionen.get(name);
-      this.sql.exec("INSERT OR REPLACE INTO biome VALUES (?, ?, ?)", name, r.v, r.daten.buffer);
+      this.pakete.merken("b:" + name, r.daten, r.v);
       this._staende?.set(name, r.v);
     }
     this.neu.clear();
+    this.pakete.festschreiben();
   }
 
   // sichtbar(dim, x, z): darf der Fragende den Chunk mit dieser Ecke sehen? mitglied: dann alle Gegenden.
+  // Name -> Stand aller gespeicherten Gegenden. Nur einmal je Wecken gelesen: Sonst kostet jeder Besucher so viele gelesene
+  // Zeilen, wie es Gegenden gibt.
+  staende() {
+    if (!this._staende) {
+      this._staende = new Map(this.sql.exec("SELECT name, v FROM biome").toArray().map((z) => [z.name, z.v]));
+      for (const [name, e] of this.pakete.eintraege("b:")) if (e) this._staende.set(name, e.merkmal); else this._staende.delete(name);
+    }
+    return this._staende;
+  }
+
   uebersicht(sichtbar) {
     const r = {};
     const dazu = (name, v) => {
@@ -117,9 +134,7 @@ export class Biome {
       const [rx, rz] = ab.split("_").map(Number);
       if (sichtbar(dim, rx, rz)) (r[dim] ??= {})[ab] = v;
     };
-    // Nur einmal je Wecken gelesen: Sonst kostet jeder Besucher so viele gelesene Zeilen, wie es Gegenden gibt.
-    this._staende ??= new Map(this.sql.exec("SELECT name, v FROM biome").toArray().map((z) => [z.name, z.v]));
-    for (const [name, v] of this._staende) if (!this.neu.has(name)) dazu(name, v);
+    for (const [name, v] of this.staende()) if (!this.neu.has(name)) dazu(name, v);
     for (const [name, x] of this.regionen) if (this.neu.has(name)) dazu(name, x.v);
     return { n: this.namen(), r };
   }
@@ -140,8 +155,10 @@ export class Biome {
   }
 
   leeren() {
+    for (const name of this.staende().keys()) this.pakete.entfernen("b:" + name);
     this._staende = null;
     this.sql.exec("DELETE FROM biome");
+    this.pakete.festschreiben();
     this.sql.exec("DELETE FROM biome_namen");
     this.regionen.clear();
     this.neu.clear();

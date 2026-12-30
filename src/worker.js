@@ -75,6 +75,7 @@ import { Biome } from "./biome.js";
 import { Saeulen } from "./saeulen.js";
 import { Alter } from "./alter.js";
 import { Kanal } from "./kanal.js";
+import { Pakete } from "./pakete.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { darfVoll } from "./objekte/rechte.js";
 import { naechsterAblauf } from "./inselbot.js";
@@ -111,6 +112,7 @@ export class Karte extends DurableObject {
     }
     this.verw = new Verwaltung(this);
     this.einbau = new Einbau(this);
+    this.pakete = new Pakete(this.sql);   // viele Gegenden in wenigen Zeilen (pakete.js)
     this.abgleich = new Abgleich(this);
     this.biome = new Biome(this);
     this.saeulen = new Saeulen(this);

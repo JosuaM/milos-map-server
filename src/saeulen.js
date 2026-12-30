@@ -22,7 +22,6 @@ export const GRENZEN = {
   entpackt: 512 * 1024,
   bloecke: 1024, toene: 4096, stuecke: 120, alle: 24000,
   stoss: 12, jeSekunde: 1,        // Nachrichten je UUID
-  zeilenAmTag: 30000,             // geschriebene Zeilen (30.12.2026: ein grosser Import darf den Rest nicht verdraengen); Cloudflare erlaubt 100.000 am Tag fuer alles zusammen
   bytes: 512 * 1024 * 1024,       // je Karte; ist es voll, geht zuerst, was am laengsten keiner gemeldet hat, innen vor aussen
   merken: 48,                     // Gegenden im Arbeitsspeicher
 };
@@ -103,6 +102,7 @@ function schreiben(chunks) {
 export class Saeulen {
   constructor(karte, jetzt = () => Date.now()) {
     this.sql = karte.sql;
+    this.pakete = karte.pakete;
     this.jetzt = jetzt;
     this.sql.exec("CREATE TABLE IF NOT EXISTS saeulen (name TEXT PRIMARY KEY, v INTEGER NOT NULL, bytes INTEGER NOT NULL, zeit INTEGER NOT NULL, daten BLOB NOT NULL) WITHOUT ROWID");
     // Die Staende stehen fuer sich: Die grossen Zeilen werden fuer die Uebersicht nie gelesen.
@@ -114,13 +114,14 @@ export class Saeulen {
     this._s = null;
   }
 
-  // { v: hoechster Stand, tag, zeilen, r: { "dim/rx_rz/art": [Stand, Bytes, Zeit] } }
+  // { v: hoechster Stand, r: { "dim/rx_rz/art": [Stand, Bytes, Zeit] } }
   get s() {
     if (!this._s) {
       const z = this.sql.exec("SELECT daten FROM saeulen_stand WHERE id = 1").toArray()[0];
-      this._s = z ? JSON.parse(z.daten) : { v: 0, tag: "", zeilen: 0 };
+      this._s = z ? JSON.parse(z.daten) : { v: 0 };
       this._s.r = {};
       for (const e of this.sql.exec("SELECT name, v, bytes, zeit FROM saeulen").toArray()) this._s.r[e.name] = [e.v, e.bytes, e.zeit];
+      for (const [name, e] of this.pakete.eintraege("s:")) if (e) this._s.r[name] = e.merkmal; else delete this._s.r[name];
     }
     return this._s;
   }
@@ -128,9 +129,10 @@ export class Saeulen {
   region(name, anlegen) {
     let r = this.regionen.get(name);
     if (r) { this.regionen.delete(name); this.regionen.set(name, r); return r; }
-    const zeile = this.s.r[name] && this.sql.exec("SELECT daten FROM saeulen WHERE name = ?", name).toArray()[0];
-    if (!zeile && !anlegen) return null;
-    r = zeile ? lesen(zeile.daten) : new Map();
+    let daten = this.s.r[name] ? this.pakete.holen("s:" + name) : null;
+    if (daten === undefined) daten = this.sql.exec("SELECT daten FROM saeulen WHERE name = ?", name).toArray()[0]?.daten;
+    if (!daten && !anlegen) return null;
+    r = daten ? lesen(daten) : new Map();
     if (this.regionen.size >= GRENZEN.merken) for (const n of this.regionen.keys()) if (!this.neu.has(n)) { this.regionen.delete(n); break; }
     this.regionen.set(name, r);
     return r;
@@ -147,14 +149,7 @@ export class Saeulen {
     return true;
   }
 
-  // Ist heute noch etwas frei? Der Rest bleibt der flachen Karte.
-  frei() {
-    const tag = new Date(this.jetzt()).toISOString().slice(0, 10);
-    if (this.s.tag !== tag) { this.s.tag = tag; this.s.zeilen = 0; }
-    return this.s.zeilen + this.neu.size < GRENZEN.zeilenAmTag;
-  }
-
-  // false = kaputt, Verbindung zu. { spaeter: Sekunden } = zu schnell oder Tagesgrenze: nichts angenommen, spaeter noch einmal.
+  // false = kaputt, Verbindung zu. { spaeter: Sekunden } = zu schnell: nichts angenommen, spaeter noch einmal.
   // Nicht Erlaubtes faellt still weg.
   // ziel(d): Name der Dimension auf dem Server. erlaubt(art, d, cx, cz): darf der Chunk in dieser Art hinein?
   async nachricht(uuid, m, ziel, erlaubt) {
@@ -162,7 +157,6 @@ export class Saeulen {
     if (!DIMS.has(d) || !Array.isArray(c) || !c.length || c.length > GRENZEN.chunks) return false;
     for (const e of c) if (!Array.isArray(e) || e.length !== 4 || !ort(e[0]) || !ort(e[1]) || typeof e[2] !== "string" || typeof e[3] !== "string") return false;
     if (!this.darf(uuid)) return { spaeter: 10 };
-    if (!this.frei()) return { spaeter: 3600 };
     const dim = ziel(d);
     for (const [cx, cz, ...arten] of c) {
       for (let art = 0; art < 2; art++) {
@@ -191,22 +185,21 @@ export class Saeulen {
     const s = this.s, geaendert = new Set(this.neu);
     for (const name of this.neu) {
       const r = this.regionen.get(name);
-      s.zeilen++;
       if (!r.size) {
-        this.sql.exec("DELETE FROM saeulen WHERE name = ?", name);
+        this.entfernen(name);
         delete s.r[name];
         s.v++;
         continue;
       }
       const daten = schreiben(r);
       s.r[name] = [++s.v, daten.length, this.jetzt()];
-      this.sql.exec("INSERT OR REPLACE INTO saeulen VALUES (?, ?, ?, ?, ?)", name, s.v, daten.length, s.r[name][2], daten.buffer);
+      this.pakete.merken("s:" + name, daten, s.r[name]);
     }
     this.neu.clear();
     this.offenBytes = 0;
     for (const name of this.platz()) geaendert.add(name);
-    s.zeilen++;
-    this.sql.exec("INSERT OR REPLACE INTO saeulen_stand VALUES (1, ?)", JSON.stringify({ v: s.v, tag: s.tag, zeilen: s.zeilen }));
+    this.pakete.festschreiben();
+    this.sql.exec("INSERT OR REPLACE INTO saeulen_stand VALUES (1, ?)", JSON.stringify({ v: s.v }));
     const alle = {}, aussen = {};
     for (const name of geaendert) {
       const [dim, ab, art] = name.split("/"), stand = this.stand(`${dim}/${ab}`);
@@ -219,16 +212,20 @@ export class Saeulen {
   stand(gegend) { return ARTEN.map((art) => this.s.r[`${gegend}/${art}`]?.[0] || 0); }
 
   // Ist der Speicher voll: das am laengsten nicht Gemeldete weg, innen vor aussen.
+  entfernen(name) {
+    this.sql.exec("DELETE FROM saeulen WHERE name = ?", name);
+    this.pakete.entfernen("s:" + name);
+  }
+
   platz() {
     const s = this.s, weg = [];
     let summe = Object.values(s.r).reduce((n, e) => n + e[1], 0);
     if (summe <= GRENZEN.bytes) return weg;
     for (const [name, [, bytes]] of Object.entries(s.r).sort((x, y) => (x[0].endsWith("a") - y[0].endsWith("a")) || x[1][2] - y[1][2])) {
       if (summe <= GRENZEN.bytes * 0.98) break;
-      this.sql.exec("DELETE FROM saeulen WHERE name = ?", name);
+      this.entfernen(name);
       this.regionen.delete(name);
       delete s.r[name];
-      s.zeilen++;
       summe -= bytes;
       weg.push(name);
     }
@@ -289,6 +286,8 @@ export class Saeulen {
   }
 
   leeren() {
+    for (const name of Object.keys(this.s.r)) this.pakete.entfernen("s:" + name);
+    this.pakete.festschreiben();
     this.sql.exec("DELETE FROM saeulen");
     this.sql.exec("DELETE FROM saeulen_stand");
     this.regionen.clear();

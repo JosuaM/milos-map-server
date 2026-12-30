@@ -149,11 +149,10 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   Karte. Ist das voll, geht zuerst, was am längsten niemand gemeldet hat, Zimmer und Höhlen vor der Oberfläche.
   Jede Mod schickt nur, was sich geändert hat oder dem Server noch fehlt, und holt ältere eigene Aufnahmen nach und nach nach.
   Dazu gehören auch Höhlen, die ein Mitglied aus Xaeros Weltkarte übernommen hat; Selbstgesehenes geht immer vor.
-  Dafür schreibt der Server höchstens 30 000 Datenbankzeilen am Tag (`zeilenAmTag` in `src/saeulen.js`) von den 100 000,
-  die Cloudflare deinem ganzen Konto kostenlos gibt. Sind die 100 000 verbraucht, ruht die Karte bis Mitternacht (UTC).
-  Teilst du das Konto mit anderem, stell den Wert niedriger.
-  Damit viele gleichzeitig spielen können, sammelt der Server die Zeilen je Gegend bis zu zwei Minuten (`gebietMs` in
-  `src/grundlagen.js`); `node test/last.mjs 40` rechnet nach, was 40 verteilte Spieler schreiben.
+  Cloudflare gibt deinem ganzen Konto kostenlos 100 000 geschriebene Datenbankzeilen am Tag; sind sie verbraucht, ruht die
+  Karte bis Mitternacht (UTC). Der Server sammelt deshalb bis zu zwei
+  Minuten und packt alle Gegenden zusammen in wenige Zeilen (`src/pakete.js`), so hängt der Verbrauch kaum an der Zahl der
+  Spieler; `node test/last.mjs 40` rechnet nach, was 40 verteilte Spieler schreiben.
 
 ## Zeitstrahl (freiwillig)
 

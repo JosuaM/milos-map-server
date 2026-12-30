@@ -11,6 +11,7 @@ export const GRENZEN = { regionen: 12000, weicht: 0.05, buendelMs: 120000 };
 export class Alter {
   constructor(karte) {
     this.sql = karte.sql;
+    this.pakete = karte.pakete;
     this.sql.exec("CREATE TABLE IF NOT EXISTS chunkalter (name TEXT PRIMARY KEY, daten BLOB NOT NULL) WITHOUT ROWID");
     this.regionen = new Map();  // "dim/rx_rz" -> Uint16Array(1024)
     this.neu = new Set();       // Namen, die noch nicht geschrieben sind
@@ -22,11 +23,11 @@ export class Alter {
   region(name, anlegen = true) {
     let daten = this.regionen.get(name);
     if (daten) return daten;
-    const zeile = this.sql.exec("SELECT daten FROM chunkalter WHERE name = ?", name).toArray()[0];
-    if (zeile) daten = new Uint16Array(zeile.daten);
+    const da = this.laden(name);
+    if (da) daten = da;
     else if (!anlegen) return null;
     else {
-      this.anzahl ??= this.sql.exec("SELECT COUNT(*) AS n FROM chunkalter").one().n;
+      this.anzahl ??= this.namen().size;
       if (this.anzahl >= GRENZEN.regionen) this.platzMachen();
       if (this.anzahl >= GRENZEN.regionen) return null;
       this.anzahl++;
@@ -37,10 +38,27 @@ export class Alter {
     return daten;
   }
 
+  // Die gespeicherte Zeile einer Gegend (aus den Paketen, sonst aus der Tabelle von frueher) oder null.
+  laden(name) {
+    let da = this.pakete.holen("a:" + name);
+    if (da === undefined) {
+      const zeile = this.sql.exec("SELECT daten FROM chunkalter WHERE name = ?", name).toArray()[0];
+      da = zeile ? new Uint8Array(zeile.daten) : null;
+    }
+    return da && new Uint16Array(da.slice().buffer);
+  }
+
+  namen() {
+    const aus = new Set(this.sql.exec("SELECT name FROM chunkalter").toArray().map((z) => z.name));
+    for (const [name, e] of this.pakete.eintraege("a:")) if (e) aus.add(name); else aus.delete(name);
+    return aus;
+  }
+
   // Je Gegend die juengste Stunde, in der jemand dort war: Name -> Stunde.
   juengste() {
     const aus = new Map(), max = (d) => { let m = 0; for (let i = 0; i < d.length; i++) if (d[i] > m) m = d[i]; return m; };
     for (const z of this.sql.exec("SELECT name, daten FROM chunkalter")) aus.set(z.name, max(new Uint16Array(z.daten)));
+    for (const [name, e] of this.pakete.eintraege("a:")) if (e) aus.set(name, e.merkmal); else aus.delete(name);
     for (const [name, daten] of this.regionen) aus.set(name, max(daten));
     return aus;
   }
@@ -49,9 +67,11 @@ export class Alter {
     const alle = [...this.juengste()].filter(([name]) => !this.neu.has(name)).sort((a, b) => a[1] - b[1]);
     for (const [name] of alle.slice(0, Math.ceil(GRENZEN.regionen * GRENZEN.weicht))) {
       this.sql.exec("DELETE FROM chunkalter WHERE name = ?", name);
+      this.pakete.entfernen("a:" + name);
       this.regionen.delete(name);
       this.anzahl--;
     }
+    this.pakete.festschreiben();
   }
 
   setzen(dim, cx, cz, jetzt) {
@@ -70,10 +90,10 @@ export class Alter {
     const name = `${dim}/${cx >> 5}_${cz >> 5}`;
     let daten = this.regionen.get(name);
     if (!daten) {
-      const zeile = this.sql.exec("SELECT daten FROM chunkalter WHERE name = ?", name).toArray()[0];
-      if (zeile) daten = new Uint16Array(zeile.daten);
+      const da = this.laden(name);
+      if (da) daten = da;
       else {
-        this.anzahl ??= this.sql.exec("SELECT COUNT(*) AS n FROM chunkalter").one().n;
+        this.anzahl ??= this.namen().size;
         return this.anzahl >= GRENZEN.regionen * (1 - 2 * GRENZEN.weicht);
       }
     }
@@ -111,8 +131,12 @@ export class Alter {
 
   // In einer Transaktion.
   speichern() {
-    for (const name of this.neu) this.sql.exec("INSERT OR REPLACE INTO chunkalter VALUES (?, ?)", name, this.regionen.get(name).buffer);
+    for (const name of this.neu) {
+      const daten = this.regionen.get(name);
+      this.pakete.merken("a:" + name, daten, daten.reduce((a, b) => (b > a ? b : a), 0));
+    }
     this.neu.clear();
+    this.pakete.festschreiben();
   }
 
   // Alle Zeilen einer Dimension: { "rx_rz": base64 der 2048 Bytes }.
@@ -120,12 +144,15 @@ export class Alter {
     const aus = {}, ab = dim.length + 1;
     const base64 = (daten) => btoa(String.fromCharCode(...new Uint8Array(daten)));
     for (const z of this.sql.exec("SELECT name, daten FROM chunkalter WHERE name >= ? AND name < ?", dim + "/", dim + "0")) aus[z.name.slice(ab)] = base64(z.daten);
+    for (const [name, e] of this.pakete.eintraege("a:" + dim + "/")) if (e) aus[name] = base64(this.laden(dim + "/" + name).buffer); else delete aus[name];
     for (const [name, daten] of this.regionen) if (name.startsWith(dim + "/")) aus[name.slice(ab)] = base64(daten.buffer);
     return aus;
   }
 
   leeren() {
+    for (const name of this.namen()) this.pakete.entfernen("a:" + name);
     this.sql.exec("DELETE FROM chunkalter");
+    this.pakete.festschreiben();
     this.regionen.clear();
     this.neu.clear();
     this.anzahl = 0;
