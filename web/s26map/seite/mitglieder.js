@@ -148,7 +148,7 @@ async function loadMembers() {
       // Discord-Namen gibt es nur angemeldet; oeffentlich stehen in der Liste nur Minecraft-Namen.
       const A = window.S26Account;
       const discord = A && A.loggedIn ? await A.api('/mitglieder').catch(() => null) : null;
-      memberData = data.members.map(m => Object.assign({}, m, discord && discord[m.id]));
+      memberData = data.members.filter(m => m.aktiv !== false).map(m => Object.assign({}, m, discord && discord[m.id]));
       if (membersBox.classList.contains('open')) renderMembers();
     }
   } catch (e) { console.warn('Mitglieder konnten nicht geladen werden', e); }

@@ -62,7 +62,7 @@
       vec4 f = flach ? textureGrad(bild, uv / kante, dx / kante, dy / kante) : textureGrad(kacheln, vec3(uv, kachel), dx, dy);
       if (!klar) { if (f.a < 0.45) discard; if (flach) f.rgb /= f.a; f.a = 1.0; }
       else { if (!flach) f.rgb *= f.a; f *= deckung; }
-      float fuss = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
+      float fuss = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
       vec3 c = f.rgb * licht.x * fuss;
       // Unter Wasser schluckt jeder Block Tiefe Licht, Rot zuerst: So sieht man, wo ein See tiefer wird.
       float tiefe = max(0.0, licht.z);

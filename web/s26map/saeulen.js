@@ -134,8 +134,8 @@
   // Tiefe unter dem Wasserspiegel (negativ: darueber oder im Trockenen). Zur Kachel dazu: VORN deckt ab, was bis einen Block darueber liegt;
   // FERN ist nur weiter herausgezoomt zu sehen (raum.js).
   const ZAHLEN = 9, VORN = 100000, FERN = 200000, TROCKEN = -1000;
-  const HELL = { [NORD]: 0.8, [SUED]: 0.8, [OST]: 0.62, [WEST]: 0.62 };   // wie im Spiel
-  const SCHATTEN = 0.74, JE_SCHATTEN = 0.05;   // Boden unter einem Dach liegt im Schatten
+  const HELL = { [NORD]: 0.84, [SUED]: 0.84, [OST]: 0.72, [WEST]: 0.72 };   // wie im Spiel
+  const SCHATTEN = 0.80, JE_SCHATTEN = 0.04;   // Boden unter einem Dach liegt im Schatten
   const DECKEL = 4, JE_DECKEL = 0.09;   // unter einem Dach: je Block weiter hinein dunkler
   const FREI = 9;                       // kein Fuss in der Naehe
   // Sammelt Vierecke. Die Ecken stehen in der Reihenfolge oben links, oben rechts, unten links, unten rechts, von vorn gesehen.

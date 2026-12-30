@@ -249,7 +249,7 @@
   const RAUM_BODEN = 6;                  // so weit wird der Boden unter einer Baumkrone gesucht
   const RAUM_KRONE = 2;                  // Umkreis, dessen niedrigstes Laub die Unterseite der Krone vorgibt
   const RAUM_TIEFSTES = 40;              // mehr Bloecke tief wird eine Wand nicht einzeln belegt
-  const RAUM_HELL_SUED = 0.80, RAUM_HELL_OST = 0.62, RAUM_SCHATTEN = 0.55;
+  const RAUM_HELL_SUED = 0.84, RAUM_HELL_OST = 0.72, RAUM_SCHATTEN = 0.55;
   const FEST = 0, LAUB = 1, NASS = 2;
   // Das Gelaende ohne Gebaeude und Baeume, weich, an den Blockecken (n + 1 je Achse) eines Stuecks. h: Hoehen der Breite n + 2 * RAUM_RAND.
   function grundhoehe(h, n) {

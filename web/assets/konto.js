@@ -221,7 +221,7 @@
     kopf.append(wer);
     inhalt.push(kopf);
 
-    if (!me.member) inhalt.push(neu("p", "sk-klein", "Du bist nicht als Mitglied der Insel eingetragen: Du siehst, was alle sehen."));
+    if (!me.member) inhalt.push(neu("p", "sk-klein", "Du bist nicht als Mitglied eingetragen: Du siehst, was alle sehen."));
 
     // Kurz: seit wann dabei, wann zuletzt da. Alles Weitere steht auf der Stats-Seite.
     const platzKurz = neu("div"), mehrStats = neu("div");

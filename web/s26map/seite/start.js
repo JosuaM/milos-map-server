@@ -20,7 +20,7 @@ function renderAccount() {
   accountBar.innerHTML = '';
   if (!S26Account.enabled) return;
   const me = S26Account.me, text = document.createElement('span'), b = document.createElement('button');
-  text.textContent = !me ? 'Eigene Insel umbenennen?' : 'Angemeldet als ' + me.name + (me.member ? '' : ' (nicht in der Mitgliederliste)');
+  text.textContent = !me ? 'Eigene Insel umbenennen?' : 'Angemeldet als ' + me.name + (me.member ? '' : ' (noch kein Mitglied? Melde dich im Insel-Discord)');
   b.type = 'button';
   b.textContent = me ? 'Abmelden' : 'Mit Discord anmelden';
   b.addEventListener('click', () => me ? S26Account.logout() : S26Account.login());

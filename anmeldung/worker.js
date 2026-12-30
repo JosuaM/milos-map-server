@@ -22,6 +22,8 @@ const STAB_MS = 12 * 36e5;         // so lange gilt die beim Anmelden gesehene D
 const STAB_INSEL = "";
 const ROLLE_MITGLIED = "";
 const ROLLE_DEV = "";
+// Fuer alle, die (noch) nicht als Mitglied eingetragen sind. 
+const KEIN_MITGLIED = "Du bist nicht als Mitglied eingetragen. Wende dich an den Betreiber dieser Karte.";
 // Die CastCrafter-Statistik ist oeffentlich. Geholt wird nur fuer die Person, die ihr eigenes Konto ansieht, und selten.
 const CASTCRAFTER = "";
 const CC_MERKEN_S = 1800;
@@ -99,7 +101,8 @@ async function rights(env, id) {
   const markers = await allMarkers(env);
   const own = markers.filter((m) => mc && String(m.user || "").split(",").some((u) => namen.includes(u.trim().toLowerCase())));
   const uuid = mem?.uuid && String(mem.mc || "").toLowerCase() === mc.toLowerCase() ? mem.uuid : "";
-  return { member: !!mem, mc, uuid, all: !!mem && ["admin", "mod", "support"].includes(mem.group), markers, own: own.map((m) => m.id), eigene: own };
+  // "aktiv": false setzt members_sync.py: auf dem Discord, aber ohne Clan-Tag.
+  return { member: !!mem && mem.aktiv !== false, mc, uuid, all: !!mem && ["admin", "mod", "support"].includes(mem.group), markers, own: own.map((m) => m.id), eigene: own };
 }
 
 // derselbe Anzeigename wie auf der Karte (mapstyle.js): Titel, sonst "<Name>'s Insel"
@@ -555,7 +558,7 @@ export default {
 
       // Discord-Namen und -Kennungen zu den Ersatzkennungen: nur fuer eingetragene Mitglieder und das Team.
       if (url.pathname === "/mitglieder" && request.method === "GET") {
-        if (!(await rights(env, session.id)).member && !(await stabVon(env, session))) return json({ error: "Das sehen nur eingetragene Mitglieder der Insel." }, 403);
+        if (!(await rights(env, session.id)).member && !(await stabVon(env, session))) return json({ error: KEIN_MITGLIED }, 403);
         return json(Object.fromEntries((await privatListe(env)).map((m) => [m.kennung, { discordId: m.id, name: m.name || "", username: m.username || "" }])));
       }
 
@@ -568,7 +571,7 @@ export default {
 
       // Die Verbindungszeile der Karten-Mod: nur fuer eingetragene Mitglieder, nie im Quelltext der Webseite.
       if (url.pathname === "/mod-zeile" && request.method === "GET") {
-        if (!(await rights(env, session.id)).member) return json({ error: "Den Schlüssel sehen nur eingetragene Mitglieder der Insel." }, 403);
+        if (!(await rights(env, session.id)).member) return json({ error: KEIN_MITGLIED }, 403);
         if (!env.MOD_ZEILE) return json({ error: "Der Schlüssel ist noch nicht hinterlegt." }, 503);
         return json({ zeile: env.MOD_ZEILE });
       }
