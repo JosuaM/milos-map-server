@@ -61,12 +61,13 @@ export const aufnehmenMethoden = {
         if (r) { tex = benutzteTexturen(tex, r.dims, r.koerper); ({ dims, koerper } = r); }
         if (!dims.length) continue;
       }
-      if (erlaubt.alt) this.gemerktAlt(dims, koerper, jetzt);
-      else this.gesehen(dims, koerper, jetzt);
+      // Als gesehen gilt erst, was angenommen wurde: Nach "voll" oder "zu oft" schickt die Mod dasselbe noch einmal.
+      const merken = () => (erlaubt.alt ? this.gemerktAlt(dims, koerper, jetzt) : this.gesehen(dims, koerper, jetzt));
       // Was in einem ausgeblendeten Gebiet liegt, wird weder gespeichert noch weitergereicht. Bleibt nichts, merkt kein Zuseher etwas.
       const rest = this.verw.sichtbar(tex, dims, koerper);
-      if (!rest) continue;
+      if (!rest) { merken(); continue; }
       const angenommen = await this.annehmen(a, t, geschuetzt, rest, um, genannt, jetzt);
+      merken();
       if (!geschuetzt && angenommen) nr = angenommen;
     }
     if (this.pufferBytes > GRENZEN.sofortSchreiben) this.schreiben(false);
