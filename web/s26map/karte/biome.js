@@ -185,6 +185,16 @@
     aus() { namenLauf++; },
   });
 
+  // Wo Monster erscheinen koennen (dunkle Stellen): gehoert nicht zu den Biomen, liegt aber unauffaellig bei ihren Schaltern.
+  // Gezeichnet wird in blockkacheln.js; hier nur an und aus.
+  // Sichtbar genau wie der Reiter: Ohne ihn liesse sich das Rot nicht mehr abschalten.
+  const mitReiter = () => !!R.app && passt(R.app) && !!index && Object.keys(index.r).length > 0;
+  const spawn = R.ebene({
+    id: "spawn", name: "Wo Monster spawnen", reiter: "biome", vorgabeAus: true, sichtbar: mitReiter,
+    zeichne() { window.S26Spawn?.(true); },
+    aus() { window.S26Spawn?.(false); },
+  });
+
   let haengt = false;
   function anhaengen(app) {
     if (haengt) return;
@@ -222,7 +232,7 @@
 
   let wort = "";
   R.bereich({
-    id: "biome", name: "Biome", platz: 25, sichtbar: () => !!R.app && passt(R.app) && !!index && Object.keys(index.r).length > 0,
+    id: "biome", name: "Biome", platz: 25, sichtbar: mitReiter,
     zeige(el, app) {
       anhaengen(app);
       const feld = document.createElement("input"), liste = document.createElement("div");
@@ -263,7 +273,7 @@
   };
 
   // Nach dem Anmelden gibt es vielleicht mehr zu sehen als vorher.
-  V.beiAenderung((was) => { if (was === "zustand" && R.app && passt(R.app)) indexHolen().then(() => R.leisteNeu()); });
+  V.beiAenderung((was) => { if (was === "zustand" && R.app && passt(R.app)) indexHolen().then(() => { R.leisteNeu(); spawn.neu(); }); });
 
   // Die Schalter stehen im Reiter "Biome"; sind sie schon an, muss auch ohne ihn nachgezeichnet werden.
   const warte = setInterval(() => {
@@ -271,6 +281,6 @@
     clearInterval(warte);
     anhaengen(R.app);
     // Den Reiter gibt es erst, wenn der Kartenserver Biome hat.
-    if (passt(R.app)) indexHolen().then(() => R.leisteNeu());
+    if (passt(R.app)) indexHolen().then(() => { R.leisteNeu(); spawn.neu(); });
   }, 500);
 })();

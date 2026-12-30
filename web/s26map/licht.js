@@ -469,5 +469,18 @@
   // Die Farbe (0 bis 255), mit der die Karte nachts an einer Stelle mit dieser Helligkeit (0 bis 1) malgenommen wird.
   const nachtfarbe = (hell) => NACHT.map((n, i) => 255 - Math.round((1 - n - (HELL[i] - n) * hell) * 255));
 
-  welt.S26Licht = { FELD, HELLSTES, RAUM_RAND, FEST, LAUB, NASS, nah, rand, reichweite, gelaende, sonnenstufe, beleuchtung, anteile, beleuchtet, grundhoehe, netz, darunter, stamm, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
+  // ---------- Wo Monster erscheinen (core/Glow.java, spawn) ----------
+  // Bloecke, auf oder in denen keines erscheint.
+  const KAHL = /glass|leaves|_slab$|_stairs$|carpet$|rail$|_button$|_pressure_plate$|^(ice|frosted_ice|farmland|dirt_path|bedrock|barrier|lava|magma_block|cactus)$/;
+  const kahl = (name) => !!name && KAHL.test(kurzname(name));
+  // Ein voller, deckender Boden, auf dem nichts liegt, das das Erscheinen verhindert. ids, hoehen: die drei Ebenen einer Saeule
+  // (die letzte ist der Boden, ihre Nummer 0: unbekannt). name, nass, laub: was eine Nummer ist. Das Licht prueft der Aufrufer.
+  function standfest(ids, hoehen, name, nass, laub) {
+    const boden = ids[2];
+    if (!boden || ids.some((n) => n && nass(n)) || laub(boden) || kahl(name(boden))) return false;
+    // Nur was unmittelbar darauf liegt: ein Glasdach weiter oben stoert nicht.
+    return ![0, 1].some((e) => ids[e] && hoehen[e] === hoehen[2] + 1 && kahl(name(ids[e])));
+  }
+
+  welt.S26Licht = { standfest, FELD, HELLSTES, RAUM_RAND, FEST, LAUB, NASS, nah, rand, reichweite, gelaende, sonnenstufe, beleuchtung, anteile, beleuchtet, grundhoehe, netz, darunter, stamm, erde, leuchtet, lichtstufen, helligkeit, nachtfarbe };
 })(typeof self !== "undefined" ? self : globalThis);

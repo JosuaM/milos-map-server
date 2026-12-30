@@ -30,7 +30,7 @@
     window.S26Raum = null;
     const s = document.createElement("script");
     s.src = daneben("raum.js");
-    s.onload = () => { for (const e of [...ebenen]) if (!e.nacht && !e.raum) raumPflegen(e); };
+    s.onload = () => { for (const e of [...ebenen]) if (!e.nacht && !e.spawn && !e.raum) raumPflegen(e); };
     document.head.append(s);
   };
   let daten = null, pfad = "", vorab = null;   // im Arbeiter: was die Seite in window.S26_BLOCKS und S26_VOR hat
@@ -1535,15 +1535,41 @@
     return da === "luecke" || (da && da.luecke()) ? "luecke" : true;
   }
 
+  // ---------- Wo Monster erscheinen koennen: rot auf tragfaehigem Boden ohne jedes Blocklicht (wie in der Mod, core/Glow.java) ----------
+  const SPAWNROT = [255, 40, 40, 120];
+  async function spawnMalen(g, a, pause = async () => true) {
+    const da = await blockdaten(a.dim, a.bx0, a.bz0, a.anzahl, 1, a.stand, pause, null);
+    if (da === false) return false;
+    if (!da || da === "luecke") return da === null ? true : da;
+    const { teil, luecke } = da;
+    const x0 = Math.floor(a.bx0), z0 = Math.floor(a.bz0), n = Math.ceil(a.anzahl) + 1;
+    const hell = helligkeiten(teil, x0, z0, n, n, 1), bild = new ImageData(n, n);
+    const name = (nr) => blockname(nr), nass = (nr) => !!(flagge(nr) & WASSER), laub = (nr) => !!(flagge(nr) & 4);
+    for (let z = 0; z < n; z++) {
+      for (let x = 0; x < n; x++) {
+        const t = teil(x0 + x, z0 + z);
+        if (!t || (hell && hell[z * n + x])) continue;
+        const q = platzIn(x0 + x, z0 + z);
+        if (S26Licht.standfest([t.id[q], t.id[EBENE + q], t.id[2 * EBENE + q]], [t.h[q], t.h[EBENE + q], t.h[2 * EBENE + q]], name, nass, laub)) bild.data.set(SPAWNROT, (z * n + x) * 4);
+      }
+    }
+    const c = leinwand(n);
+    c.getContext("2d").putImageData(bild, 0, 0);
+    g.imageSmoothingEnabled = a.s < 1;
+    g.drawImage(c, (x0 - a.bx0) * a.s, (z0 - a.bz0) * a.s, n * a.s, n * a.s);
+    return luecke() ? "luecke" : true;
+  }
+
   // Eine Kachel zeichnen. Bis 2 Bildschirmpunkte je Block sind die fertigen Uebersichtsbilder (2 Pixel je Block) scharf.
   // Die fertigen Bilder des Nethers enthalten noch alte Staende aus einer Ebene unter der Decke. Er wird darum auch herausgezoomt aus den
   // Blockdaten gezeichnet (wenige Kacheln), wo diese Staende wegfallen.
-  const mitUebersicht = (a) => !a.nacht && a.fern && (a.dim !== "nether" || (!!a.stand && !zeitstand(a.stand))) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
+  const mitUebersicht = (a) => !a.nacht && !a.spawn && a.fern && (a.dim !== "nether" || (!!a.stand && !zeitstand(a.stand))) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
 
   async function malen(g, a) {
     // Ganz weit draussen sind die Aenderungen weniger Tage nicht zu sehen, und alle Kacheln dafuer zu laden waere zu viel.
     if (zeitstand(a.stand) && a.s <= 0.25) a = { ...a, stand: null };
     if (a.nacht) return void await nachtMalen(g, a);
+    if (a.spawn) return void await spawnMalen(g, a);
     if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, undefined, null, null, a.sonne);
     if (mitUebersicht(a) && (!a.stand || zeitstand(a.stand))) await geaendertes(g, a);
   }
@@ -1649,7 +1675,7 @@
       atlasHolen();   // einmal je Helfer, zaehlt nicht mit
       bloeckeHolen();
       if (a.raum) return dateienHolen(a.dim, a.bx0 - RAUMRAND, a.bz0 - RAUMRAND, a.anzahl + 2 * RAUMRAND, a.stand, 1).laden;
-      return dateienHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.stand, a.nacht ? 1 : a.s).laden;
+      return dateienHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.stand, a.nacht || a.spawn ? 1 : a.s).laden;
     }
     function vorbereiten() {
       let laedtSchon = false;
@@ -1727,6 +1753,7 @@
         let grund = true;
         if (!a.nurNeues) {
           if (a.nacht) grund = await nachtMalen(g, a, pause);
+          else if (a.spawn) grund = await spawnMalen(g, a, pause);
           else if (mitUebersicht(a)) grund = await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, dauern, pause);
           else grund = await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, pause, dauern, null, a.sonne);
         }
@@ -1903,7 +1930,7 @@
 
   function vorausPlan(ebene) {
     const map = ebene._map, d = window.S26_BLOCKS, { dim, einheit, meta } = ebene;
-    if (!map || ebene.stand || ebene.nacht || ebene.raum || !d || d.gemeinsam || !d.dims[dim]) return [];
+    if (!map || ebene.stand || ebene.nacht || ebene.spawn || ebene.raum || !d || d.gemeinsam || !d.dims[dim]) return [];
     const punkte = 2 ** kachelstufe(map.getZoom(), flachste(ebene)) * einheit, s = punkte * aufloesung(punkte);
     const g = map.getBounds(), vor = vorFuer(dim), adressen = [];
     const links = (g.getWest() + meta.x0) / einheit, rechts = (g.getEast() + meta.x0) / einheit;
@@ -1988,7 +2015,7 @@
           if (mess) {
             // neu = Neuzeichnung nach einer Aenderung: dort zaehlt der Weg von der Leitung bis hierher.
             if (neu) { if (marke && !marke.gemessen) { marke.gemessen = true; mess.live(performance.now() - marke.t); } }
-            else if (!a.nacht && !a.raum) mess.kachel(a.z, performance.now() - t0, !!a.fern);
+            else if (!a.nacht && !a.spawn && !a.raum) mess.kachel(a.z, performance.now() - t0, !!a.fern);
           }
         }
       }
@@ -2322,7 +2349,7 @@
       if (!gegenden) continue;
       for (const k in ebene._tiles) {
         const feld = ebene._tiles[k].el, a = feld.malauftrag;
-        if (a && !a.nacht && gegenden.some(([x, z]) => x * 128 < a.bx0 + a.anzahl && x * 128 + 128 > a.bx0 && z * 128 < a.bz0 + a.anzahl && z * 128 + 128 > a.bz0)) neuZeichnen(feld);
+        if (a && !a.nacht && !a.spawn && gegenden.some(([x, z]) => x * 128 < a.bx0 + a.anzahl && x * 128 + 128 > a.bx0 && z * 128 < a.bz0 + a.anzahl && z * 128 + 128 > a.bz0)) neuZeichnen(feld);
       }
     }
   }
@@ -2544,7 +2571,7 @@
   // Sonnenstufe der Spielzeit (licht.js, sonnenstufe): Die Schlagschatten fallen wie in der Mod. Die fertigen Uebersichtsbilder weiter
   // draussen, alte Staende, Nether und End behalten die feste Sonne.
   let sonne = 0;
-  const mitSonne = (a) => !a.nacht && !a.fern && !a.stand && /(^|_)overworld$/.test(grunddim(a.dim));
+  const mitSonne = (a) => !a.nacht && !a.spawn && !a.fern && !a.stand && /(^|_)overworld$/.test(grunddim(a.dim));
   const sonneFuer = (a) => (sonne && mitSonne(a) ? sonne : 0);
   function nachtFlaechen(map) {
     if (map._s26Nacht) return map._s26Nacht;
@@ -2582,9 +2609,39 @@
       ebene.nachtWeg = setTimeout(() => { ebene.nachtWeg = 0; if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } }, 1000);
     }
   }
+  // ---------- "Wo Monster erscheinen": eine eigene Ebene ueber Karte und Nacht (Schalter im Reiter Biome, karte/biome.js) ----------
+  // Solange sie an ist, bleibt die Karte flach: Raeumlich kippte Hohes unter dem Rot weg.
+  let spawnAn = false;
+  async function spawnPflegen(ebene) {
+    const map = ebene._map;
+    if (!map) return;
+    if (!spawnAn || ebene.stand || istNether(grunddim(ebene.dim))) {
+      if (ebene.spawns) { ebene.spawns.remove(); ebene.spawns = null; }
+      return;
+    }
+    if (ebene.raumebene) {
+      ebene.raumebene.remove();
+      ebene.raumebene = null;
+      ebene.options.maxNativeZoom = ebene.options.maxZoom;
+      ebene._setView(map.getCenter(), map.getZoom());
+    }
+    await lichtHolen();
+    if (!spawnAn || !ebene._map || ebene.spawns) return;
+    if (!map.getPane("spawn")) Object.assign(map.createPane("spawn").style, { zIndex: 260, pointerEvents: "none" });
+    (ebene.spawns = ebene.spawnebene()).addTo(map);
+  }
+  window.S26Spawn = (an) => {
+    if (an === spawnAn) return;
+    spawnAn = an;
+    for (const e of [...ebenen]) {
+      if (e.nacht || e.spawn || e.raum) continue;
+      spawnPflegen(e);
+      if (!an) raumPflegen(e);
+    }
+  };
   // Die raeumliche Ebene zu einer Blockkarte: sobald raum.js da ist und der Browser WebGL 2 kann.
   function raumPflegen(ebene) {
-    if (ebene.raumebene || !ebene._map || !window.S26Raum || !S26Raum.moeglich() || !helfer().length) return;
+    if (spawnAn || ebene.raumebene || !ebene._map || !window.S26Raum || !S26Raum.moeglich() || !helfer().length) return;
     ebene.raumebene = S26Raum.ebene(ebene, { ab: RAUM_AB - Math.log2(ebene.einheit), auftragen, neuZeichnen, kachelWeg, helferFuer, aufgeschnitten: (dim) => !!hoehle(dim), nacht: () => dunkelheit, zahlen: RAUMZAHL, klein: geraet() !== "rechner" });
     ebene.raumebene.on("add", () => ebenen.add(ebene.raumebene));
     ebene.raumebene.on("remove", () => ebenen.delete(ebene.raumebene));
@@ -2730,7 +2787,7 @@
     nacht(anteil) {
       dunkelheit = anteil;
       let da = false;
-      for (const e of ebenen) if (e.raum) e.nachtWechsel(); else if (!e.nacht) { nachtPflegen(e); da = true; }
+      for (const e of ebenen) if (e.raum) e.nachtWechsel(); else if (!e.nacht && !e.spawn) { nachtPflegen(e); da = true; }
       return da;
     },
     // Die Spielzeit (Takte der Oberwelt, null = unbekannt): Wechselt die Sonnenstufe, werden die sichtbaren Kacheln neu gezeichnet.
@@ -2778,7 +2835,7 @@
           const massstab = 2 ** wo.z;
           const punkte = massstab * einheit;                        // Bildschirmpunkte je Block
           // Ganz nah sind es grosse, glatte Flaechen: da genuegt die einfache Aufloesung.
-          const nacht = !!this.options.nacht, dpr = nacht ? 1 : aufloesung(punkte);
+          const nacht = !!this.options.nacht, spawn = !!this.options.spawn, dpr = nacht || spawn ? 1 : aufloesung(punkte);
           feld.width = feld.height = Math.round(256 * dpr);
           const auftrag = {
             dim: ebene.dim, stand, breite: feld.width, s: punkte * dpr, fern: punkte * dpr <= 2, anzahl: 256 / punkte, z: wo.z,
@@ -2788,6 +2845,8 @@
             bz0: ((wo.y * 256) / massstab + meta.height + meta.z0) / einheit
           };
           if (nacht) Object.assign(auftrag, { nacht, fern: punkte < 1 });
+          else if (spawn) Object.assign(auftrag, { spawn, fern: false });
+          if (spawn && punkte >= 1) feld.style.imageRendering = "pixelated";
           else if (punkte >= d.cell / 2) feld.style.imageRendering = "pixelated";
           feld.malauftrag = Object.assign({}, auftrag);
           const g = feld.getContext("2d");
@@ -2835,7 +2894,7 @@
       const nachfuehren = () => {
         const alt = ebene.options.bounds, neu = bereich();
         if (neu.equals(alt)) return;
-        for (const e of [ebene, ebene.nachts, ebene.raumebene]) {
+        for (const e of [ebene, ebene.nachts, ebene.spawns, ebene.raumebene]) {
           if (!e) continue;
           e.options.bounds = neu;
           if (e._map) { if (neu.contains(alt)) e._update(); else e.redraw(); }
@@ -2871,8 +2930,20 @@
         n.on("tileunload", kachelWeg);
         return n;
       };
-      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); raumHolen(); raumPflegen(ebene); nachtPflegen(ebene); setTimeout(livePruefen); setTimeout(leitungPruefen); });
-      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } if (ebene.raumebene) { ebene.raumebene.remove(); ebene.raumebene = null; } setTimeout(leitungPruefen); });
+      // Die Ebene "Wo Monster erscheinen" dazu, solange der Schalter an ist. Erst ab einem halben Bildschirmpunkt je Block.
+      ebene.spawnebene = () => {
+        const s = new Ebene({
+          tileSize: 256, minZoom: unterste - 2, maxZoom, maxNativeZoom: Math.min(maxZoom, RAUM_AB - 1 - Math.log2(einheit)),
+          noWrap: true, keepBuffer: 1, bounds: ebene.options.bounds, updateWhenZooming: false, pane: "spawn", spawn: true
+        });
+        Object.assign(s, { stand, dim: ebene.dim, einheit, meta, spawn: true });
+        s.on("add", () => ebenen.add(s));
+        s.on("remove", () => ebenen.delete(s));
+        s.on("tileunload", kachelWeg);
+        return s;
+      };
+      ebene.on("add", () => { meldungen.forEach((m) => window.addEventListener(m, nachfuehren)); nachfuehren(); window.dispatchEvent(new Event("s26bereich")); ebenen.add(ebene); ebene._map.on("zoomend", glaetten); glaetten(); raumHolen(); raumPflegen(ebene); nachtPflegen(ebene); spawnPflegen(ebene); setTimeout(livePruefen); setTimeout(leitungPruefen); });
+      ebene.on("remove", () => { meldungen.forEach((m) => window.removeEventListener(m, nachfuehren)); ebenen.delete(ebene); if (ebene._map) ebene._map.off("zoomend", glaetten); if (ebene.nachts) { ebene.nachts.remove(); ebene.nachts = null; } if (ebene.spawns) { ebene.spawns.remove(); ebene.spawns = null; } if (ebene.raumebene) { ebene.raumebene.remove(); ebene.raumebene = null; } setTimeout(leitungPruefen); });
       // Was nicht mehr gebraucht wird, muss der Helfer nicht mehr zeichnen.
       ebene.on("tileunload", kachelWeg);
       return ebene;
