@@ -32,6 +32,23 @@ export const nachrichtMethoden = {
     const raus = (code, grund) => { ws.serializeAttachment({ ...a, weg: true }); zu(ws, code, grund); };
     const art = (await karten(this.env))[a.karte];
 
+    // Viele Meldungen in einer Nachricht (Mod: share/core/Bundle.java): "MMB1", Laenge u32, JSON-Liste, dann ein Teil oder nichts.
+    if (typeof daten !== "string" && a.schritt === 2) {
+      const b = new Uint8Array(daten);
+      if (b.length >= 8 && b[0] === 77 && b[1] === 77 && b[2] === 66 && b[3] === 49) {
+        const n = new DataView(b.buffer, b.byteOffset).getUint32(4, true);
+        let liste = null;
+        if (n <= b.length - 8) try { liste = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + n))); } catch {}
+        if (!Array.isArray(liste) || liste.length > 256 || liste.some((m) => !m || typeof m !== "object" || Array.isArray(m))) return raus(4000, "ungueltig");
+        for (const m of liste) {
+          await this.nachricht(ws, JSON.stringify(m));
+          if (ws.deserializeAttachment().weg) return;
+        }
+        if (b.length > 8 + n) await this.nachricht(ws, b.slice(8 + n).buffer);
+        return;
+      }
+    }
+
     if (typeof daten === "string") {
       let m = null;
       // Angemeldete Mods mit Protokoll 4 duerfen laengere Texte schicken (Objekte, Verlaufsbuendel).
@@ -90,7 +107,7 @@ export const nachrichtMethoden = {
         const ok = { ok: true, abgleich: true, orte: true, uuid, name, verwalten: this.verw.rolle(uuid) || (this.verw.istStab(uuid) ? "besitzer" : undefined), palette: JSON.parse(this.env.PALETTEN || "{}")[a.karte], mod: JSON.parse(this.env.MODS || "{}")[a.karte] };
         if (!(a.p >= 4)) return json(ws, ok);
         const { extra, ereignisse } = await this.kanal.angemeldetP4(ws, angemeldet);
-        json(ws, { ...ok, abgleichAlter: true, biome: true, saeulen: true, ...extra });
+        json(ws, { ...ok, buendel: true, abgleichAlter: true, biome: true, saeulen: true, ...extra });
         this.kanal.verteilen(ereignisse);
         this.taktMelden();
         return;

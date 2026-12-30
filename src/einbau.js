@@ -23,12 +23,12 @@ import { Zeitstrahl, ZEIT } from "./zeitstrahl.js";
 const ALTER_MS = ALTER.buendelMs;
 
 export const R2_GRENZEN = {
-  zertifikat: { monat: 120000, tag: 4000, bytes: 400 * 1024 * 1024 },
+  zertifikat: { monat: 360000, tag: 12000, bytes: 400 * 1024 * 1024 },
   offen: { monat: 6000, tag: 600, bytes: 30 * 1024 * 1024 },
 };
 // Alle Karten zusammen duerfen nicht mehr als das: Mit jeder weiteren Karte wird der Anteil der einzelnen kleiner (bis drei Karten
 // aendert sich nichts). So bleibt auch mit vielen Karten alles in der Freistufe. geschichte: die Checkpoints aller Karten.
-export const GESAMT = { monat: 360000, tag: 12000, bytes: 1200 * 1024 * 1024, geschichte: 1024 * 1024 * 1024 };
+export const GESAMT = { monat: 420000, tag: 14000, bytes: 1200 * 1024 * 1024, geschichte: 1024 * 1024 * 1024 };
 // Einmal die Woche: Dateien in R2, die in keiner Tabelle mehr stehen (abgebrochene Einbauten), gehen weg. Nur, was aelter als ein Tag
 // ist. seiten: Listen zu je 1000 Dateien je Wecken, der Rest kommt beim naechsten.
 export const FEGEN = { alleMs: 7 * 86400000, jungMs: 86400000, seiten: 10 };
@@ -285,6 +285,13 @@ export class Einbau {
     this.sql.exec("UPDATE einbau SET name = ?, art = ?, karten = ? WHERE id = 1", this.s.name, this.s.art, this.s.karten);
   }
 
+  // Wie lange vor dem Einbauen gesammelt wird. Ist heute schon viel geschrieben, laenger: Zu sehen ist es trotzdem sofort,
+  // die Teile kommen ueber die Leitung. So reichen die Schreibaufrufe auch bei sehr vielen Spielern ueber den Tag.
+  get takt() {
+    const g = this.grenzen, heute = this.s.tag === new Date().toISOString().slice(0, 10) ? this.s.heute : 0;
+    return this.art.ms * (heute > g.tag / 2 ? 6 : heute > g.tag / 4 ? 3 : 1);
+  }
+
   // Der Anteil dieser Karte an einer gemeinsamen Grenze.
   anteil(eigen, gesamt) { return Math.min(eigen, Math.floor(gesamt / Math.max(1, this.s.karten))); }
 
@@ -480,7 +487,7 @@ export class Einbau {
 
   async wecker() {
     const k = this.k;
-    if (this.art && !this.s.faellig && (k.puffer.length || this.sql.exec("SELECT 1 FROM teile LIMIT 1").toArray().length)) this.faellig(Date.now() + this.art.ms);
+    if (this.art && !this.s.faellig && (k.puffer.length || this.sql.exec("SELECT 1 FROM teile LIMIT 1").toArray().length)) this.faellig(Date.now() + this.takt);
     let zeit = Math.min(k.puffer.length || k.abgleich.neu.size || k.biome?.neu.size || k.saeulen?.neu.size ? Date.now() + k.buendelMs : Infinity, k.verw.weckzeit());
     // Das Alter je Chunk darf laenger warten (alter.js).
     if (k.alter.neu.size) zeit = Math.min(zeit, Math.max(Date.now() + k.buendelMs, k.alter.seit + ALTER_MS));
