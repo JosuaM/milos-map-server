@@ -50,6 +50,10 @@ export const GRENZEN = {
   // So lange sammelt der Server, bevor er schreibt. Jedes Schreiben zaehlt gegen 100.000 Zeilen am Tag (Gratis-Tarif). Unter den
   // etwa 10 s bleiben, nach denen ein untaetiges Durable Object schlafen geht und den Puffer vergisst.
   buendelMs: 8000,
+  // Zeilen je Gegend warten laenger (speichern.js). Bei einem Neustart des Servers geht hoechstens so viel davon verloren,
+  // die Mod meldet es beim naechsten Besuch neu.
+  gebietMs: 120000,
+  gebietBytes: 24 * 1024 * 1024,    // so viele neue Blocksaeulen warten hoechstens (Arbeitsspeicher)
   doppeltMs: 10000,                 // so lange gilt dieselbe Spalte von einem anderen Spieler als schon gemeldet
   doppeltSpalten: 50000,            // so viele Spalten merkt er sich dafuer hoechstens
 };

@@ -3,10 +3,10 @@
 // Wer es war, steht hier nicht.
 //
 // Gespeichert wird eine Zeile je 32 x 32 Chunks (1024 x u16 Stunden seit STUNDE0, 0 = nie). Geschrieben wird nur, was sich geaendert
-// hat, und hoechstens einmal je GRENZEN.buendelMs: Jede Zeile zaehlt gegen die Schreibgrenze des Gratis-Tarifs.
+// hat, und hoechstens einmal je GRENZEN.buendelMs (2 Minuten): Jede Zeile zaehlt gegen die Schreibgrenze des Gratis-Tarifs.
 export const STUNDE0 = Date.UTC(2026, 0, 1) / 3600000;
 // Sind alle Zeilen belegt, weicht der Anteil "weicht": die Gegenden, in denen am laengsten niemand war.
-export const GRENZEN = { regionen: 12000, weicht: 0.05, buendelMs: 60000 };
+export const GRENZEN = { regionen: 12000, weicht: 0.05, buendelMs: 120000 };
 
 export class Alter {
   constructor(karte) {

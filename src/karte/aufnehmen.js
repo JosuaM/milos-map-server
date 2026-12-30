@@ -70,7 +70,7 @@ export const aufnehmenMethoden = {
       const angenommen = await this.annehmen(a, t, geschuetzt, rest, um, genannt, jetzt);
       if (!geschuetzt && angenommen) nr = angenommen;
     }
-    if (this.pufferBytes > GRENZEN.sofortSchreiben) this.schreiben();
+    if (this.pufferBytes > GRENZEN.sofortSchreiben) this.schreiben(false);
     if (this.m.bytes > GRENZEN.speicher / 4) this.einbau.draengt();
     if (this.gm.bytes > GRENZEN.speicher / 4) this.geinbau.draengt();
     await this.einbau.wecker();   // stellt den Wecker fuers Schreiben, ein frueherer bleibt

@@ -7,7 +7,7 @@ import { verbinden } from "../bytes.js";
 export const speicherMethoden = {
   // Der eine Wecker des Durable Objects: erst Angenommenes schreiben, dann einbauen, wenn es dran ist.
   async alarm() {
-    this.schreiben();
+    this.schreiben(false);
     this.kanal.objekte.haltenAlle();
     this.kanal.ablauf();
     // Ticketmeldungen und befristete Wegpunkt-Sets verschwinden auch dann, wenn nichts Neues kommt.
@@ -25,17 +25,33 @@ export const speicherMethoden = {
     // Hoechstens eine Schicht je Wecken, wegen der erlaubten Aufrufe.
     const schicht = [this.einbau, ...(this.geinbau.s.name ? [this.geinbau] : [])].find((s) => Date.now() - s.s.gefegt >= FEGEN.alleMs);
     if (schicht) await this.einbau.nacheinander(() => schicht.fegen()).catch((fehler) => console.error("Aufraeumen:", fehler));
-    this.schreiben();
+    this.schreiben(false);
     await this.wecker();
   },
 
   // Gebuendelt schreiben, beide Schichten in einem Zug.
-  schreiben() {
+  // alles = false (Wecker, voller Puffer): Die Teile gleich, die Zeilen je Gegend (Abgleich, Biome, Blocksaeulen) erst nach
+  // GRENZEN.gebietMs. Wer erkundet, aendert dieselbe Gegend viele Male; so kostet sie eine Zeile statt einer je Buendel
+  // (Lastprobe test/last.mjs). Der Wecker laeuft solange weiter, das Objekt schlaeft also nicht ein.
+  gebieteFaellig(alles) {
+    if (!this.abgleich.neu.size && !this.biome.neu.size && !this.saeulen.neu.size) {
+      this.gebietSeit = 0;
+      return false;
+    }
+    this.gebietSeit ||= Date.now();
+    // Blocksaeulen sind gross: Liegt zu viel davon im Arbeitsspeicher, geht es frueher.
+    if (!alles && Date.now() - this.gebietSeit < this.gebietMs && this.saeulen.offenBytes < GRENZEN.gebietBytes) return false;
+    this.gebietSeit = 0;
+    return true;
+  },
+
+  schreiben(alles = true) {
+    const gebiete = this.gebieteFaellig(alles);
     if (!this.puffer.length && !this.gpuffer.length) {
-      if (this.abgleich.neu.size || this.biome.neu.size || this.saeulen.neu.size || this.alter.faellig()) {
+      if (gebiete || this.alter.faellig()) {
         let neu = null;
         this.mess.sqlSchreiben++;
-        this.ctx.storage.transactionSync(() => { this.abgleich.speichern(); this.biome.speichern(); neu = this.saeulen.speichern(); if (this.alter.faellig()) this.alter.speichern(); });
+        this.ctx.storage.transactionSync(() => { if (gebiete) { this.abgleich.speichern(); this.biome.speichern(); neu = this.saeulen.speichern(); } if (this.alter.faellig()) this.alter.speichern(); });
         this.saeulenMelden(neu);
       }
       return;
@@ -46,9 +62,11 @@ export const speicherMethoden = {
       if (this.puffer.length) this.teileSchreiben(this.sql, this.m, this.puffer, this.einbau.s.zu_id);
       if (this.gpuffer.length) this.teileSchreiben(this.g.sql, this.gm, this.gpuffer, this.geinbau.s.zu_id);
       this.verw.protokollSpeichern();
-      this.abgleich.speichern();
-      this.biome.speichern();
-      neu = this.saeulen.speichern();
+      if (gebiete) {
+        this.abgleich.speichern();
+        this.biome.speichern();
+        neu = this.saeulen.speichern();
+      }
       if (this.alter.faellig()) this.alter.speichern();
     });
     this.saeulenMelden(neu);
@@ -151,8 +169,8 @@ export const speicherMethoden = {
     if (!p4 && !letzter) return;
     return this.reihe(async () => {
       if (p4) await this.kanal.getrennt(ws);
-      // Sonst schlaeft das Durable Object ein, bevor das Alter der Chunks (bis zu 60 s gesammelt) geschrieben ist.
-      if (letzter && this.alter.neu.size) {
+      // Sonst schlaeft das Durable Object ein, bevor das Gesammelte (Gegenden, Alter der Chunks) geschrieben ist.
+      if (letzter) {
         this.schreiben();
         this.ctx.storage.transactionSync(() => this.alter.speichern());
       }

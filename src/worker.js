@@ -118,6 +118,8 @@ export class Karte extends DurableObject {
     this.puffer = [];               // angenommen und verteilt, aber noch nicht geschrieben
     this.pufferBytes = 0;
     this.buendelMs = GRENZEN.buendelMs;
+    this.gebietMs = GRENZEN.gebietMs;
+    this.gebietSeit = 0;
     this.geschuetzteSchicht();
     this.tempo = new Map();         // UUID -> { zeit, teile, bytes }
     this.ortTempo = new Map();      // UUID -> { zeit, frei }

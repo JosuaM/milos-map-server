@@ -104,6 +104,7 @@ export class Biome {
     for (const name of this.neu) {
       const r = this.regionen.get(name);
       this.sql.exec("INSERT OR REPLACE INTO biome VALUES (?, ?, ?)", name, r.v, r.daten.buffer);
+      this._staende?.set(name, r.v);
     }
     this.neu.clear();
   }
@@ -116,7 +117,9 @@ export class Biome {
       const [rx, rz] = ab.split("_").map(Number);
       if (sichtbar(dim, rx, rz)) (r[dim] ??= {})[ab] = v;
     };
-    for (const z of this.sql.exec("SELECT name, v FROM biome")) dazu(z.name, z.v);
+    // Nur einmal je Wecken gelesen: Sonst kostet jeder Besucher so viele gelesene Zeilen, wie es Gegenden gibt.
+    this._staende ??= new Map(this.sql.exec("SELECT name, v FROM biome").toArray().map((z) => [z.name, z.v]));
+    for (const [name, v] of this._staende) if (!this.neu.has(name)) dazu(name, v);
     for (const [name, x] of this.regionen) if (this.neu.has(name)) dazu(name, x.v);
     return { n: this.namen(), r };
   }
@@ -137,6 +140,7 @@ export class Biome {
   }
 
   leeren() {
+    this._staende = null;
     this.sql.exec("DELETE FROM biome");
     this.sql.exec("DELETE FROM biome_namen");
     this.regionen.clear();

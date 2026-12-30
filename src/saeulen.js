@@ -22,7 +22,7 @@ export const GRENZEN = {
   entpackt: 512 * 1024,
   bloecke: 1024, toene: 4096, stuecke: 120, alle: 24000,
   stoss: 12, jeSekunde: 1,        // Nachrichten je UUID
-  zeilenAmTag: 60000,             // geschriebene Zeilen (Entscheidung des Nutzers, 28.12.2026); Cloudflare erlaubt 100.000 am Tag fuer alles zusammen
+  zeilenAmTag: 30000,             // geschriebene Zeilen (30.12.2026: ein grosser Import darf den Rest nicht verdraengen); Cloudflare erlaubt 100.000 am Tag fuer alles zusammen
   bytes: 512 * 1024 * 1024,       // je Karte; ist es voll, geht zuerst, was am laengsten keiner gemeldet hat, innen vor aussen
   merken: 48,                     // Gegenden im Arbeitsspeicher
 };
@@ -109,6 +109,7 @@ export class Saeulen {
     this.sql.exec("CREATE TABLE IF NOT EXISTS saeulen_stand (id INTEGER PRIMARY KEY, daten TEXT NOT NULL)");
     this.regionen = new Map();    // "dim/rx_rz/art" -> Map Stelle -> { uuid, daten }
     this.neu = new Set();
+    this.offenBytes = 0;          // neu gemeldet, noch nicht geschrieben
     this.tempo = new Map();
     this._s = null;
   }
@@ -177,6 +178,7 @@ export class Saeulen {
         if (da && gleich(da.daten, daten)) continue;
         r.set(stelle, { uuid, daten });
         this.neu.add(name);
+        this.offenBytes += daten.length;
       }
     }
     return true;
@@ -201,6 +203,7 @@ export class Saeulen {
       this.sql.exec("INSERT OR REPLACE INTO saeulen VALUES (?, ?, ?, ?, ?)", name, s.v, daten.length, s.r[name][2], daten.buffer);
     }
     this.neu.clear();
+    this.offenBytes = 0;
     for (const name of this.platz()) geaendert.add(name);
     s.zeilen++;
     this.sql.exec("INSERT OR REPLACE INTO saeulen_stand VALUES (1, ?)", JSON.stringify({ v: s.v, tag: s.tag, zeilen: s.zeilen }));
