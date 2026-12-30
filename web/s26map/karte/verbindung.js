@@ -50,19 +50,15 @@
   }
 
   // ---------- Spielerorte ----------
-  // Angemeldet in der Sicht "Mitglieder" ersetzt die Liste des Kanals die oeffentliche (blockkacheln.js schweigt solange).
-  let orteVorrang = null;
+  // Orte liefert nur der Kanal "mitglieder", und nur an Mitglieder. Wer sie zeigen will, hoert auf "s26orte"
+  // ([[Name, Dimension, x, z], ...]; alter[i]: vor wie vielen Millisekunden Eintrag i gemeldet wurde).
+  let orte = null;
   function orteZeigen(liste, alter) {
     window.dispatchEvent(new CustomEvent("s26orte", { detail: Object.assign([...liste], { alter }) }));
   }
   function orteNeu() {
-    const an = zustand.angemeldet && !!orteVorrang;
-    window.S26_ORTE_VORRANG = an;
-    if (an) orteZeigen(orteVorrang.orte, orteVorrang.alter);
-    else {
-      const o = window.S26_ORTE_OEFFENTLICH || [];
-      orteZeigen(o, o.alter);
-    }
+    if (zustand.angemeldet && orte) orteZeigen(orte.orte, orte.alter);
+    else orteZeigen([]);
   }
 
   // ---------- Objekte ----------
@@ -109,7 +105,7 @@
     ausweis = "";
     schicht()?.weg();
     mitglieder.clear();
-    orteVorrang = null;
+    orte = null;
     if (war) { orteNeu(); melden("objekte"); melden("zustand"); }
   }
 
@@ -225,6 +221,8 @@
         spielerquelle: a.spielerquelle || null, postfach: a.postfach || { ungelesen: 0 }, bis: a.bis,
       };
       erneuern(Date.parse(a.bis));
+      // Orte bekommen nur Mitglieder: Wer keines (mehr) ist, behaelt auch keine alten Punkte.
+      if (!a.voll && orte) { orte = null; orteNeu(); }
       // Die blosse Verlaengerung (alle paar Minuten) ist keine Aenderung: ein offenes Feld bliebe sonst nicht stehen.
       if (JSON.stringify({ ...zustand, bis: null }) !== vorher) melden("zustand");
     } else if (m.objektStand) {
@@ -233,7 +231,7 @@
       melden("objekte");
     } else if (m.objektNeu) ereignis(mitglieder, m.objektNeu);
     else if (m.orte) {
-      orteVorrang = { orte: m.orte, alter: m.alter };
+      orte = { orte: m.orte, alter: m.alter };
       orteNeu();
     } else if (m.objektAntwort) antwort("objekt", m.objektAntwort);
     else if (m.personenAntwort) antwort("personen", m.personenAntwort);

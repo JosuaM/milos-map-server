@@ -189,6 +189,6 @@ export const speicherMethoden = {
     const a = ws.deserializeAttachment();
     if (!a.ort) return;
     ws.serializeAttachment({ ...a, ort: null, weg: true });
-    this.orteMelden(!a.nurMitglieder);
+    this.orteMelden();
   },
 };

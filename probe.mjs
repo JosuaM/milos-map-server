@@ -950,18 +950,31 @@ async function ortePruefen() {
     method: "POST", headers: { Authorization: "Bearer " + process.env.BETREIBER }, body: JSON.stringify(daten),
   })).json();
   console.log("Positionen");
-  const z = await zuseher();
+  // Orte gehen nur an Mitglieder: zugesehen wird ueber den Kanal einer dritten Mod. lies() ueberspringt alles andere.
+  const clara = await verbinde("senden"), claraUuid = "0".repeat(31) + "3";
+  clara.sag({ schluessel, p: 4, objektformat: 1 });
+  const { zufall } = await clara.lies();
+  clara.sag({ uuid: claraUuid, name: "Clara", positionen: true, ...testAusweis(claraUuid, "Clara", karteInZeile(), zufall) });
+  const { mitglieder } = await clara.lies();
+  const betrachter = async () => {
+    const k = await verbinde("mitglieder");
+    k.sag({ anmelden: { objektformat: 1, kanalToken: mitglieder.token, objekte: false, schichten: false } });
+    return { ws: k.ws, async lies(ms) { for (;;) { const m = await k.lies(ms); if (m.orte || m.nichts || m.zu) return m; } } };
+  };
+  const z = await betrachter(), ohne = await zuseher();
   const anna = await sender(schluessel, UUID, "Anna"), bert = await sender(schluessel, "0".repeat(31) + "2", "Bert");
   anna.sag({ ort: { d: "overworld", x: 10.5, z: -20.25 } });
   let m = await z.lies();
-  pruefe(JSON.stringify(m.orte) === '[["Anna","overworld",10.5,-20.25]]', "Zusehende bekommen Name und Ort (gebrochen)");
+  pruefe(JSON.stringify(m.orte) === '[["Anna","overworld",10.5,-20.25]]', "Mitglieder bekommen Name und Ort (gebrochen)");
+  pruefe((await ohne.lies(1500)).nichts, "ohne Anmeldung kommt kein Ort an");
+  ohne.ws.close();
   anna.sag({ ort: { d: "overworld", x: 10.5, z: -20.25, afk: true } });
   m = await z.lies();
   pruefe(JSON.stringify(m.orte) === '[["Anna","overworld",10.5,-20.25,true]]', "AFK kommt als fuenftes Feld mit");
   bert.sag({ ort: { d: "nether", x: 1, z: 2 } });
   m = await z.lies();
   pruefe(m.orte?.length === 2, "beide stehen in einer Liste");
-  const spaet = await zuseher();
+  const spaet = await betrachter();
   m = await spaet.lies();
   pruefe(m.orte?.length === 2, "wer neu zusieht, bekommt sie gleich");
   spaet.ws.close();
@@ -973,7 +986,7 @@ async function ortePruefen() {
   pruefe(Array.isArray(m.orte) && !m.orte.length, "Verbindung zu: Bert ist weg");
   await verw({ was: "ausblenden", dim: "overworld", x1: 100, z1: 100, x2: 120, z2: 120, name: "geheim" });
   await z.lies(1500);
-  const z2 = await zuseher();
+  const z2 = await betrachter();
   anna.sag({ ort: { d: "overworld", x: 110, z: 110 } });
   m = await z2.lies();
   pruefe(Array.isArray(m.orte) && !m.orte.length, "in einem ausgeblendeten Gebiet wird niemand gezeigt");

@@ -169,8 +169,8 @@ Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann
   der Kartenserver nicht. Ohne Mitgliederliste gilt jeder Spieler mit deiner Verbindungszeile als Mitglied.
 - Hochgeladene Bilder wandelt der Server in WebP um (Cloudflare Images, gratis bis 5.000 Umwandlungen im Monat; darüber
   bleibt das Original).
-- Die Karte in deinen Gebieten und die Standorte darin kann **jeder sehen, der die Adresse kennt**, außer du hast „Nur
-  Angemeldete“ gewählt.
+- Die Karte in deinen Gebieten kann **jeder sehen, der die Adresse kennt**, außer du hast „Nur Angemeldete“ gewählt.
+- Die **Standorte der Spieler** sehen nur angemeldete Mitglieder. Ohne Anmeldung (siehe oben) sieht sie im Web niemand.
 - Was die Mod sendet, steht auf `…/seiten/daten.html`. Sag deinen Spielern davon. Du bist als Betreiber dafür
   verantwortlich; je nach Land brauchst du zusätzlich ein Impressum.
 - Du (und dein Team) könnt Nachrichten und Verläufe ansehen. Jede Einsicht wird vermerkt.

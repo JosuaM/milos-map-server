@@ -10,8 +10,6 @@ export const bestandMethoden = {
     json(ws, this.einbau.gruss());
     this.teileSeit(this.sql, this.puffer, seit, (nummer, teil) => { ws.send(rahmen(nummer, teil)); this.mess.raus++; this.mess.rausBytes += teil.length + 4; });
     json(ws, { stand: this.m.nr });
-    const paket = this.ortePaket();
-    if (paket.orte.length) json(ws, paket);
     this.taktMelden();
     if (this.m.bytes) this.ctx.waitUntil(this.einbau.vormerken());
   },

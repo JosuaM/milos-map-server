@@ -316,7 +316,7 @@ export class Kanal {
       this.k.messArt = "ort";
       ws.serializeAttachment({ ...an, positionen: m.positionen, ...(m.positionen ? {} : { ort: null }) });
       this.verlauf.schalter(an.segment, m.positionen);
-      if (!m.positionen) this.k.orteMelden(!an.nurMitglieder);
+      if (!m.positionen) this.k.orteMelden();
       else this.k.taktMelden();
       return true;
     }
@@ -410,7 +410,7 @@ export class Kanal {
     if (typeof m.orte === "boolean") {
       this.k.messArt = "ort";
       ws.serializeAttachment({ ...a, orte: m.orte });
-      if (m.orte) json(ws, this.k.ortePaket(darfVoll(this.akteur(a))));
+      if (m.orte && darfVoll(this.akteur(a))) json(ws, this.k.ortePaket());
       return this.k.taktMelden();
     }
     if (m.verwalten !== undefined && a.uuid) {
@@ -474,9 +474,9 @@ export class Kanal {
     await k.wecker();
     if (erneuern) return;
     k.mess.mitgliederNeu++;
-    // Wo gerade wer steht, auch ausserhalb der Gebiete (nur hier, nie fuer Zusehende).
-    if (neu.orte) {
-      const paket = k.ortePaket(darfVoll(akteur));
+    // Wo gerade wer steht: nur fuer Mitglieder.
+    if (neu.orte && darfVoll(akteur)) {
+      const paket = k.ortePaket();
       if (paket.orte.length) json(ws, paket);
       k.taktMelden();
     }

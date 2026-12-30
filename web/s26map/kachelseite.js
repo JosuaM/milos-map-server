@@ -518,7 +518,6 @@
         return;
       }
       const m = JSON.parse(daten);
-      if (m.orte) spielerMelden(m.orte, m.alter);
       if (m.objektStand || m.objektNeu) objekteMelden(m);
       if (m.saeulen) saeulenMelden(m.saeulen);
       if (m.stand !== undefined) liveBereit = true;
@@ -700,13 +699,6 @@
     },
   };
 
-  // Wo die Spieler mit der Mod gerade sind ([[Name, Dimension, x, z], ...]): Wer das zeigen will, hoert auf "s26orte".
-  // orte.alter[i]: vor wie vielen Millisekunden Eintrag i gemeldet wurde (zum Zwischenrechnen, kartenmodul.js).
-  // Angemeldet liefert der Kanal "mitglieder" die volle Liste (karte/verbindung.js); dann bleibt die oeffentliche nur gemerkt.
-  const spielerMelden = (orte, alter) => {
-    window.S26_ORTE_OEFFENTLICH = Object.assign(orte, { alter });
-    if (!window.S26_ORTE_VORRANG) window.dispatchEvent(new CustomEvent("s26orte", { detail: orte }));
-  };
   // Oeffentliche Objekte (Wegpunkte, Aufgaben): nur, wenn eine Ebene sie verlangt (window.S26_OBJEKTE).
   const objekteMelden = (detail) => window.dispatchEvent(new CustomEvent("s26objekte", { detail }));
 
