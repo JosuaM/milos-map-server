@@ -83,6 +83,9 @@ export function wranglerVon(e, lokal) {
     vars.ANSEHEN = je({ basis: `${adresse}/kacheln/hd/daten`, bloecke: `${adresse}/s26map/bloecke/bloecke.json` });
     vars.MODS = je("https://raw.githubusercontent.com/JosuaM/milos-map/main/download/fassung.json");
   }
+  // Nur die Original-Mod darf senden (src/original.js), umstellbar in der Verwaltung unter "Zugang". FASSUNG_VORGABE "alle"
+  // nur, bis die erste Mod mit Pruefung veroeffentlicht ist. Nicht beim Ausprobieren: Dort sendet auch das Testfeld.
+  if (!lokal) Object.assign(vars, { ORIGINALE: "https://raw.githubusercontent.com/JosuaM/milos-map/main/download/", FASSUNG_VORGABE: "alle" });
   if (e.speicher) {
     vars.EINBAU = je({ ms: 600000 });
     vars.ERKUNDUNG = je({ bytes: 201326592, monat: 45000, tag: 1100 });

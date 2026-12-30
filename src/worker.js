@@ -16,6 +16,10 @@
 //               Angenommen wird nur, was in den Gebieten dieser Welt liegt. Aendert der Betreiber sie: Schliessen mit 1012 "Gebiete neu".
 //          3. -> binaer: ein Teil (gzip, Format aus s26map/mod_live.py)  <- {"nr":N}  oder  {"fehler":"zu oft"|"zu gross"|"ungueltig"|"voll"}
 //             Abgelehnt: Schliessen mit 4002 "Ausweis ungueltig: <grund>", grund = format, abgelaufen, mojang oder unterschrift.
+//             Steht ORIGINALE in wrangler.jsonc und laesst der Betreiber nur die Original-Mod zu (Vorgabe, karten.js), schickt die
+//             Mod in 2 dazu "fassung":{"version","beweis"}, beweis = SHA-256(zufall als Text + Bytes der JAR) in hex. Ohne
+//             "fassung": Schliessen mit 4005 "Fassung: mod". Kein passender Beweis: 4002 "Ausweis ungueltig: original".
+//             Originale gerade nicht lesbar: 1012. Gebraucht nur zum Senden, nicht fuer offene Karten (original.js).
 //             Nennt PALETTEN fuer die Karte eine Adresse, steht sie als "palette" in der ok-Antwort: {"ab":20000,"bloecke":[[Name,Flags],...]},
 //             die Bloecke, deren Bild die Karte kennt (Nummer = ab + Stelle). Pflege: texturen.mjs der Mod (Home, apps/minecraft-karte).
 //             Nennt MODS eine, steht sie als "mod" darin: dort liegt {"version":"1.2.3","link":"https://..."}, die neueste Mod (link freiwillig).
@@ -77,6 +81,7 @@ import { istTeam, darfVoll } from "./objekte/rechte.js";
 import { Verwaltung, antwort, benutzteTexturen, ohne, KOPFZEILEN } from "./verwaltung.js";
 import { finden, darin, istLobby, serverAdresse, zielDim, DIMS } from "./welten.js";
 import { Karten, karten, kartenNamen, kartenCacheLeeren } from "./karten.js";
+import { originalPruefen } from "./original.js";
 import { spielerquelle } from "./spielerquelle.js";
 import { spielerWege } from "./spielersuche.js";
 import { naechsterAblauf } from "./inselbot.js";
@@ -1173,6 +1178,13 @@ export class Karte extends DurableObject {
         if (a.zugang && a.zugang !== uuid) return raus(4002, "Ausweis ungueltig: zugang");
         if (a.zugang && !(await this.mitgliedErlaubt(a.karte, art, uuid, name))) return raus(4002, "Ausweis ungueltig: kein Mitglied");
         if (this.verw.gesperrt(uuid)) return raus(4002, "Ausweis ungueltig: gesperrt");
+        if (art !== "offen" && await this.nurOriginal()) {
+          // Grund "Fassung: mod" (muss auf "mod" enden): Eine Mod ohne Pruefung meldet dann "Mod veraltet".
+          if (!m.fassung || typeof m.fassung !== "object") return raus(4005, "Fassung: mod");
+          const echt = await originalPruefen(this.env.ORIGINALE, a.zufall, m.fassung);
+          if (echt === null) return raus(1012, "Originale gerade nicht lesbar");
+          if (!echt) return raus(4002, "Ausweis ungueltig: original");
+        }
         if (istLobby(this.verw.lobbys(a.karte), m.welt)) return raus(4006, "Welt");
         const liste = this.verw.gebiete(a.karte);
         const welt = liste ? finden(liste, m.welt) : null;
@@ -1280,6 +1292,18 @@ export class Karte extends DurableObject {
       this.mess.abgelehnt++;
       json(ws, { fehler: e.message });
     }
+  }
+
+  // Darf nur die veroeffentlichte Mod senden? Die Einstellung liegt bei der Kartenliste (karten.js) und gilt fuer alle Karten.
+  // Ohne ORIGINALE (wrangler.jsonc) gibt es nichts zu vergleichen.
+  async nurOriginal() {
+    if (!this.env.ORIGINALE) return false;
+    let erlaubt = this.env.FASSUNG_VORGABE;
+    try {
+      const a = await this.env.REG.get(this.env.REG.idFromName("karten"), { locationHint: "weur" }).fetch("https://karten/fassungen");
+      if (a.ok) ({ erlaubt } = await a.json());
+    } catch {}
+    return erlaubt !== "alle";
   }
 
   // Wo ein Spieler gerade steht. Gemerkt nur an seiner Verbindung (Arbeitsspeicher, nie geschrieben): Sie zu, Ort weg.

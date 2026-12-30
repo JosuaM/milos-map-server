@@ -170,6 +170,16 @@ Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann
   verantwortlich; je nach Land brauchst du zusätzlich ein Impressum.
 - Du (und dein Team) könnt Nachrichten und Verläufe ansehen. Jede Einsicht wird vermerkt.
 
+## Nur die Original-Mod
+
+Der Kartenserver kann prüfen, dass nur die unveränderte, veröffentlichte Mod sendet. Umbauten (etwa mit X-Ray) weist er
+dann ab, auch wenn sie eine gültige Verbindungszeile haben. Du stellst das in der Verwaltung unter „Zugang“ ein („Welche
+Mod darf senden“), nur als Betreiber; es gilt für alle Karten. „Nur die Original-Mod“ weist auch veraltete Mods ab, die
+noch keine Prüfung mitschicken: Sag deinen Spielern vorher, dass sie aktualisieren sollen. Solange du nichts wählst, steht
+es zurzeit auf „Auch veränderte Versionen“, weil die Mod mit der Prüfung noch nicht veröffentlicht ist.
+
+Die Prüfung hält einfache Umbauten ab, ist aber kein sicherer Kopierschutz: Wer auch die Prüfung umbaut, kommt durch.
+
 ## Blöcke ausblenden
 
 Der Besitzer der Karte kann in der Verwaltung unter „Zugang“ Truhen, Schilder, Banner, Köpfe und Schalter ausblenden. Das gilt für die Webkarte und im Spiel; gespeichert wird weiter alles.

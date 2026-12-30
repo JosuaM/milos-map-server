@@ -818,7 +818,7 @@
     neuMalen();
     if (!offen) return;
     if (name === "gebiete") zonenLaden();
-    if (name === "zugang") { webleserLaden(); schluesselLaden(); }
+    if (name === "zugang") { webleserLaden(); schluesselLaden(); fassungenLaden(); }
     if (name === "welten" && betreiber() && !kartenGeladen) kartenZeigen();
     if (name === "protokoll") protokollZeigen(protokollArt);
   }
@@ -1047,6 +1047,22 @@
     }
     if (!a.karten.length) liste.append(neu("div", "nichts", "Noch keine Karten."));
   }
+
+  // ---------- Zugang: nur die Original-Mod oder auch veränderte (eine Einstellung für den ganzen Server) ----------
+  const fassungWahl = () => [...el("fassungenTeil").querySelectorAll("input")];
+  function fassungZeigen(a) {
+    el("fassungenTeil").hidden = !a?.pruefbar;
+    for (const k of fassungWahl()) k.checked = k.value === a?.erlaubt;
+  }
+  async function fassungenLaden() {
+    if (!betreiber()) return fassungZeigen(null);
+    fassungZeigen(await reg({ was: "fassungen" }));
+  }
+  el("fassungenTeil").addEventListener("change", async (e) => {
+    const erlaubt = e.target.value;
+    if (erlaubt === "original" && !(await ja("Nur noch die Original-Mod zulassen?", "Veränderte und veraltete Mods werden bei der nächsten Verbindung abgewiesen. Wer eine alte Mod hat, muss sie zuerst aktualisieren.", "Umstellen"))) return fassungenLaden();
+    fassungZeigen(await reg({ was: "fassungen", erlaubt }));
+  });
 
   el("karteNeu").addEventListener("click", () => {
     kAktion = { art: "anlegen" };

@@ -5,6 +5,7 @@
 //   GET  /alle                    nur fuer den Worker selbst: alle Eintraege mit Art
 //   GET  /karten                  oeffentlich: {"karten":[{"id","name"}]} (worker.js reicht das durch)
 //   POST /karten/verwalten        nur mit SCHLUESSEL_BETREIBER (prueft worker.js vorher), Befehle unten in verwalten()
+//   GET  /fassungen               nur fuer die Karten selbst: {"erlaubt":"original"|"alle"}, welche Mod senden darf (original.js)
 //
 // worker.js fragt diese Liste bei Bedarf ueber karten()/kartenNamen() und haelt sie pro Isolate 60 s.
 import { DurableObject } from "cloudflare:workers";
@@ -27,6 +28,13 @@ export class Karten extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec("CREATE TABLE IF NOT EXISTS karten (id TEXT PRIMARY KEY, name TEXT NOT NULL, art TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS einstellungen (name TEXT PRIMARY KEY, wert TEXT NOT NULL)");
+  }
+
+  // Welche Mod senden darf: die Wahl des Betreibers, sonst FASSUNG_VORGABE (wrangler.jsonc), sonst nur das Original.
+  erlaubt() {
+    const gewaehlt = this.sql.exec("SELECT wert FROM einstellungen WHERE name = 'fassungen'").toArray()[0]?.wert;
+    return gewaehlt || (this.env.FASSUNG_VORGABE === "alle" ? "alle" : "original");
   }
 
   // env.KARTEN (deploy-zeitlich) plus die Eintraege hier. Der Name kommt aus der Registry (sonst die ID selbst),
@@ -45,6 +53,7 @@ export class Karten extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/alle") return antwort({ karten: await this.alle() });
+    if (request.method === "GET" && url.pathname === "/fassungen") return antwort({ erlaubt: this.erlaubt() });
     if (request.method === "GET" && url.pathname === "/karten") {
       return antwort({ karten: (await this.alle()).map(({ id, name }) => ({ id, name })) });
     }
@@ -96,6 +105,14 @@ export class Karten extends DurableObject {
           return { ...k, welten, zuletzt };
         }));
         return antwort({ karten });
+      }
+      // {"was":"fassungen"} liest, mit "erlaubt":"original"|"alle" stellt um. Gilt ab der naechsten Verbindung.
+      case "fassungen": {
+        if (m.erlaubt !== undefined) {
+          if (!["original", "alle"].includes(m.erlaubt)) return antwort({ fehler: "ungueltig" }, 400);
+          this.sql.exec("INSERT OR REPLACE INTO einstellungen VALUES ('fassungen', ?)", m.erlaubt);
+        }
+        return antwort({ erlaubt: this.erlaubt(), pruefbar: !!this.env.ORIGINALE });
       }
       default:
         return antwort({ fehler: "ungueltig" }, 400);
