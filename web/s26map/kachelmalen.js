@@ -373,7 +373,12 @@
     if (zeitstand(a.stand) && a.s <= 0.25) a = { ...a, stand: null };
     if (a.nacht) return void await nachtMalen(g, a);
     if (a.spawn) return void await spawnMalen(g, a);
-    if (!a.nurNeues) await (mitUebersicht(a) ? ausUebersicht : ausBloecken)(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, undefined, null, null, a.sonne);
+    // Getrennt aufrufen: Die beiden nehmen nach stand Verschiedenes. Gemeinsam bekam ausUebersicht null als pause, und ohne
+    // Zeichen-Helfer (Browser ohne OffscreenCanvas) blieb die herausgezoomte Karte schwarz.
+    if (!a.nurNeues) {
+      if (mitUebersicht(a)) await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand);
+      else await ausBloecken(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand, undefined, null, null, a.sonne);
+    }
     if (mitUebersicht(a) && (!a.stand || zeitstand(a.stand))) await geaendertes(g, a);
   }
 
