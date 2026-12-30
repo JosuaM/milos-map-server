@@ -145,6 +145,8 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   auf Dauer wachsen soll, brauchst du R2.
 - Mit dem Speicher R2 (dauerhafte Karte, ältere Stände, Bilder an Aufgaben) verlangt Cloudflare ein Zahlungsmittel.
   Der Server begrenzt sich selbst, prüfe trotzdem ab und zu den Verbrauch im Cloudflare-Dashboard.
+- Die Kartenkacheln belegen in R2 höchstens etwa 6 GB (öffentlich 1,8 GB, außerhalb der Gebiete 2 GB, Zeitstrahl 1 GB,
+  Checkpoints 0,5 GB); gratis sind 10 GB. Liegt noch anderes in deinem R2-Konto, senke `ERKUNDUNG` und `R2_GRENZEN`/`GESAMT`.
 - Die echten Blöcke für die räumliche Karte (Wände, Fenster, Zimmer, Höhlen) liegen im Kartenserver selbst, höchstens 512 MB je
   Karte. Ist das voll, geht zuerst, was am längsten niemand gemeldet hat, Zimmer und Höhlen vor der Oberfläche.
   Jede Mod schickt nur, was sich geändert hat oder dem Server noch fehlt, und holt ältere eigene Aufnahmen nach und nach nach.

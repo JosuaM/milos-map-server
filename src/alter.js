@@ -15,6 +15,7 @@ export class Alter {
     this.sql.exec("CREATE TABLE IF NOT EXISTS chunkalter (name TEXT PRIMARY KEY, daten BLOB NOT NULL) WITHOUT ROWID");
     this.regionen = new Map();  // "dim/rx_rz" -> Uint16Array(1024)
     this.neu = new Set();       // Namen, die noch nicht geschrieben sind
+    this.leer = new Set();      // Gegenden, die noch niemand gesehen hat: nicht bei jeder Spalte neu in der Datenbank suchen
     this.seit = 0;              // seit wann der aelteste davon wartet
     this.anzahl = null;
   }
@@ -23,15 +24,20 @@ export class Alter {
   region(name, anlegen = true) {
     let daten = this.regionen.get(name);
     if (daten) return daten;
+    if (!anlegen && this.leer.has(name)) return null;
     const da = this.laden(name);
     if (da) daten = da;
-    else if (!anlegen) return null;
-    else {
+    else if (!anlegen) {
+      if (this.leer.size > 4096) this.leer.clear();
+      this.leer.add(name);
+      return null;
+    } else {
       this.anzahl ??= this.namen().size;
       if (this.anzahl >= GRENZEN.regionen) this.platzMachen();
       if (this.anzahl >= GRENZEN.regionen) return null;
       this.anzahl++;
       daten = new Uint16Array(1024);
+      this.leer.delete(name);
     }
     if (this.regionen.size > 512) for (const n of this.regionen.keys()) if (!this.neu.has(n)) this.regionen.delete(n);
     this.regionen.set(name, daten);
@@ -87,15 +93,11 @@ export class Alter {
   // War dieser Chunk schon einmal gemeinsam zu sehen? Ist das Gedaechtnis fast voll, wurde vielleicht schon etwas vergessen: Dann gilt
   // er als gesehen, und es wird nichts Altes importiert. (platzMachen gibt weniger frei, als hier Abstand ist.)
   gesehen(dim, cx, cz) {
-    const name = `${dim}/${cx >> 5}_${cz >> 5}`;
-    let daten = this.regionen.get(name);
+    // Gefragt wird je Spalte eines Imports: Die Gegend muss im Arbeitsspeicher bleiben, sonst liest jede Spalte eine Zeile.
+    const daten = this.region(`${dim}/${cx >> 5}_${cz >> 5}`, false);
     if (!daten) {
-      const da = this.laden(name);
-      if (da) daten = da;
-      else {
-        this.anzahl ??= this.namen().size;
-        return this.anzahl >= GRENZEN.regionen * (1 - 2 * GRENZEN.weicht);
-      }
+      this.anzahl ??= this.namen().size;
+      return this.anzahl >= GRENZEN.regionen * (1 - 2 * GRENZEN.weicht);
     }
     return daten[(cz & 31) * 32 + (cx & 31)] !== 0;
   }
@@ -154,6 +156,7 @@ export class Alter {
     this.sql.exec("DELETE FROM chunkalter");
     this.pakete.festschreiben();
     this.regionen.clear();
+    this.leer.clear();
     this.neu.clear();
     this.anzahl = 0;
   }

@@ -14,7 +14,9 @@
 // Kosten: nie. Jeder schreibende Aufruf an R2 wird vorher gezaehlt, an der Grenze bleibt alles in der SQLite liegen.
 // Wird der Speicher knapp, faellt Altes weg (platz): erst aufgehobene Staende, dann vorherige, zuletzt die am laengsten
 // unveraenderten Kacheln. Der Einbau bleibt nie dauerhaft stehen.
-// Milo darf 450.000 Aufrufe im Monat und 9 GB (discord-bewerbung/dienst/src/r2.rs), frei sind 1 Million und 10 GB.
+// Frei sind 10 GB und 1 Million Schreibaufrufe im Monat; darueber kostet es Geld. Verplant sind hoechstens 8 GB:
+//   Karte oeffentlich 1,9 (GESAMT.bytes), geschuetzt 2,3 (ERKUNDUNG), Zeitstrahl 1,1, Checkpoints 0,5, Bilder 0,1, Milo hd/ und
+//   archiv/ 2 (heute 1,05). Schreibaufrufe: hier hoechstens 535.000, Milo 450.000 (discord-bewerbung/dienst/src/r2.rs).
 import { filtern } from "./verwaltung.js";
 import { istHoehle, ohneHoehle, trifft, imBereich } from "./hoehlen.js";
 import { GRENZEN as ALTER } from "./alter.js";
@@ -23,12 +25,12 @@ import { Zeitstrahl, ZEIT } from "./zeitstrahl.js";
 const ALTER_MS = ALTER.buendelMs;
 
 export const R2_GRENZEN = {
-  zertifikat: { monat: 360000, tag: 12000, bytes: 400 * 1024 * 1024 },
+  zertifikat: { monat: 360000, tag: 12000, bytes: 600 * 1024 * 1024 },
   offen: { monat: 6000, tag: 600, bytes: 30 * 1024 * 1024 },
 };
 // Alle Karten zusammen duerfen nicht mehr als das: Mit jeder weiteren Karte wird der Anteil der einzelnen kleiner (bis drei Karten
 // aendert sich nichts). So bleibt auch mit vielen Karten alles in der Freistufe. geschichte: die Checkpoints aller Karten.
-export const GESAMT = { monat: 420000, tag: 14000, bytes: 1200 * 1024 * 1024, geschichte: 1024 * 1024 * 1024 };
+export const GESAMT = { monat: 420000, tag: 14000, bytes: 1800 * 1024 * 1024, geschichte: 512 * 1024 * 1024 };
 // Einmal die Woche: Dateien in R2, die in keiner Tabelle mehr stehen (abgebrochene Einbauten), gehen weg. Nur, was aelter als ein Tag
 // ist. seiten: Listen zu je 1000 Dateien je Wecken, der Rest kommt beim naechsten.
 export const FEGEN = { alleMs: 7 * 86400000, jungMs: 86400000, seiten: 10 };
@@ -319,9 +321,9 @@ export class Einbau {
 
   gruss() {
     // Die Tabelle nur nach einer Aenderung lesen: Jeder Besucher braucht das, und gelesene Zeilen zaehlen (5 Mio. am Tag).
-    this.staende ??= this.sql.exec("SELECT dim, name, v FROM kacheln WHERE v > 0").toArray();
+    this.staende ??= new Map(this.sql.exec("SELECT dim, name, v FROM kacheln WHERE v > 0").toArray().map((z) => [`${z.dim}/${z.name}`, z]));
     const k = {}, offen = this.k.verw.offeneKacheln();
-    for (const z of this.staende) if (!offen.has(`${z.dim}/${z.name}`)) (k[z.dim] ??= {})[z.name] = z.v;
+    for (const [key, z] of this.staende) if (!offen.has(key)) (k[z.dim] ??= {})[z.name] = z.v;
     return { e: this.k.m.e, r: this.k.verw.v.r, b: this.s.b, k };
   }
 
@@ -615,7 +617,6 @@ export class Einbau {
     if (!art) return "";
     if (k.verw.teileOffen()) { this.faellig(Date.now() + 60000); return "Verwaltung laeuft"; }
     k.schreiben();
-    this.summe = null;
     try {
       // Das Paket: die aeltesten Teile, begrenzt nach Groesse und verschiedenen Spalten. Ein laufendes (zu_id) wird genauso
       // wieder gelesen; endet es jetzt woanders (ein Stand von vor diesen Grenzen), zaehlt nichts Halbes mehr.
@@ -629,18 +630,25 @@ export class Einbau {
         if (!alles) break;
       }
       if (zu !== s.zu_id || paket.bis !== s.bis) {
-        this.sql.exec("UPDATE kacheln SET neu = 0, neuBytes = 0, neuWer = '', neuKompakt = 0 WHERE neu > 0 AND neu != ?", paket.bis);
+        // Halb Fertiges gibt es nur, wenn ein Paket offen war; sonst bliebe es bei einem Lesen aller Kacheln je Paket.
+        if (s.zu_id) {
+          this.sql.exec("UPDATE kacheln SET neu = 0, neuBytes = 0, neuWer = '', neuKompakt = 0 WHERE neu > 0 AND neu != ?", paket.bis);
+          this.summe = null;
+        }
         this.sql.exec("UPDATE einbau SET zu_id = ?, bis = ? WHERE id = 1", zu, paket.bis);
         s.zu_id = zu;
         s.bis = paket.bis;
-        this.summe = null;
       }
       if (!zu) { this.faellig(0); return ""; }
       if (!this.rundeBis) this.rundeBis = k.m.nr;
       if (this.fehl.bis !== s.bis) this.fehl = { bis: s.bis, kacheln: new Set(), grund: "" };
 
+      // Nur die Kacheln dieses Pakets lesen: Jede gelesene Zeile zaehlt gegen 5 Millionen am Tag.
       const stand = new Map();
-      for (const z of this.sql.exec("SELECT * FROM kacheln").toArray()) stand.set(`${z.dim}/${z.name}`, z);
+      for (const key of kacheln.keys()) {
+        const z = this.zeile(key);
+        if (z) stand.set(key, z);
+      }
       const offen = [...kacheln.keys()].filter((key) => stand.get(key)?.neu !== s.bis && !this.fehl.kacheln.has(key));
       const behalten = new Set(kacheln.keys());
       for (const key of offen.slice(0, SCHRITT.kacheln)) {
@@ -650,6 +658,7 @@ export class Einbau {
           if (fehler instanceof Voll) throw fehler;
           // Eine kaputte oder unerreichbare Kachel haelt die anderen nicht auf: ihre Spalten bleiben liegen.
           console.error("Einbau", key, fehler);
+          this.summe = null;                      // vielleicht gezaehlt, aber nicht geschrieben
           this.fehl.kacheln.add(key);
           this.fehl.grund = String((fehler && fehler.message) || fehler);
         }
@@ -660,10 +669,16 @@ export class Einbau {
     } catch (fehler) {
       const voll = fehler instanceof Voll;
       console.error("Einbau:", fehler);
+      this.summe = null;
       this.rundeBis = 0;
       this.faellig(Date.now() + (voll ? WIEDER.voll : WIEDER.fehler));
       return String((fehler && fehler.message) || fehler);
     }
+  }
+
+  zeile(key) {
+    const [dim, name] = key.split("/");
+    return this.sql.exec("SELECT * FROM kacheln WHERE dim = ? AND name = ?", dim, name).toArray()[0];
   }
 
   // Die neuen Spalten einer Kachel an ihren Stand in R2 anhaengen. Gueltig wird er erst mit abschliessen().
@@ -722,17 +737,23 @@ export class Einbau {
     if (k.m.e !== e) return "";
     // Zusehende behalten alle Teile nach b: Was liegen bleibt, steckt noch in keiner Kachel.
     const b = erste ? Math.min(bis, erste - 1) : bis;
-    const geaendert = {}, weg = [];
+    const geaendert = {}, weg = [], neueStaende = [];
+    let mehr = 0;
     k.schreiben();
     k.ctx.storage.transactionSync(() => {
       const offen = k.verw.offeneKacheln();
-      for (const z of this.sql.exec("SELECT * FROM kacheln WHERE neu = ?", bis).toArray()) {
+      for (const key of kacheln.keys()) {
+        const z = this.zeile(key);
+        if (z?.neu !== bis) continue;
+        neueStaende.push([key, { dim: z.dim, name: z.name, v: z.neu }]);
         if (!offen.has(`${z.dim}/${z.name}`)) (geaendert[z.dim] ??= {})[z.name] = z.neu;
         if (z.vorher) weg.push(this.schluessel(e, z.dim, z.name, z.vorher));
         const aufheben = z.neuKompakt === 1 && z.v, verwerfen = z.neuKompakt === 2 && z.v;
         if (aufheben) this.sql.exec("INSERT OR REPLACE INTO alt VALUES (?, ?, ?, ?, ?)", z.dim, z.name, z.v, z.bytes, z.wer);
         if (verwerfen) weg.push(this.schluessel(e, z.dim, z.name, z.v));
         const davor = !aufheben && !verwerfen;
+        // Was jetzt wegfaellt: der vorherige Stand, und der bisherige, wenn er nicht aufgehoben wird.
+        mehr -= z.vorherBytes + (verwerfen ? z.bytes : 0);
         this.sql.exec("UPDATE kacheln SET v = neu, bytes = neuBytes, wer = neuWer, vorher = ?, vorherBytes = ?, neu = 0, neuBytes = 0, neuWer = '', neuKompakt = 0 WHERE dim = ? AND name = ?",
           davor ? z.v : 0, davor ? z.bytes : 0, z.dim, z.name);
       }
@@ -749,11 +770,11 @@ export class Einbau {
       this.sql.exec("UPDATE meta SET bytes = ? WHERE id = 1", k.m.bytes);
       this.sql.exec("UPDATE einbau SET zu_id = 0, bis = 0, b = ? WHERE id = 1", b);
     });
-    this.staende = null;
+    for (const [key, z] of neueStaende) this.staende?.set(key, z);
     s.b = b;
     s.zu_id = 0;
     s.bis = 0;
-    this.summe = null;
+    if (this.summe !== null) this.summe += mehr;
     this.fehl = { bis: 0, kacheln: new Set(), grund: "" };
     if (Object.values(geaendert).some((k) => Object.keys(k).length)) {
       // Der erste Checkpoint zaehlt ab der ersten Aenderung: Sonst schoebe ihn jede weitere vor sich her.

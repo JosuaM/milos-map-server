@@ -88,7 +88,7 @@ export function wranglerVon(e, lokal) {
   if (!lokal) Object.assign(vars, { ORIGINALE: "https://raw.githubusercontent.com/JosuaM/milos-map/main/download/", FASSUNG_VORGABE: "alle" });
   if (e.speicher) {
     vars.EINBAU = je({ ms: 600000 });
-    vars.ERKUNDUNG = je({ bytes: 201326592, monat: 45000, tag: 1100 });
+    vars.ERKUNDUNG = je({ bytes: 2147483648, monat: 100000, tag: 5000 });
     vars.BLOBS = je(50331648);
   }
   if (!lokal && e.nurAngemeldet) vars.ZUSEHEN = je("angemeldet");
