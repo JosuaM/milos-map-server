@@ -22,6 +22,7 @@ export const speicherMethoden = {
     // Nie neben der oeffentlichen Schicht: beide teilen sich den Abgleich und die Aufrufe je Wecken.
     if (this.geinbau.s.name) await this.einbau.nacheinander(() => this.geinbau.wennFaellig());
     await this.einbau.geschichteFaellig().catch(() => {});
+    await this.einbau.nacheinander(() => this.kopie.lauf()).catch((fehler) => console.error("Kopie:", fehler));
     // Hoechstens eine Schicht je Wecken, wegen der erlaubten Aufrufe.
     const schicht = [this.einbau, ...(this.geinbau.s.name ? [this.geinbau] : [])].find((s) => Date.now() - s.s.gefegt >= FEGEN.alleMs);
     if (schicht) await this.einbau.nacheinander(() => schicht.fegen()).catch((fehler) => console.error("Aufraeumen:", fehler));

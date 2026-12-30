@@ -154,6 +154,10 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   Minuten und packt alle Gegenden zusammen in wenige Zeilen (`src/pakete.js`), so hängt der Verbrauch kaum an der Zahl der
   Spieler; `node test/last.mjs 40` rechnet nach, was 40 verteilte Spieler schreiben.
 
+Mit R2 legt der Server außerdem fertige Kopien der öffentlichen Karte ab (`src/kopie.js`): Ist die Datenbank an der
+Tagesgrenze, zeigt die Seite diesen Stand samt 3D weiter. Höchstens alle 10 Minuten, mit eigenem Deckel (1000 Schreibaufrufe
+am Tag, 100 MB), nie bei Karten nur für Angemeldete.
+
 ## Zeitstrahl (freiwillig)
 
 Steht bei deiner Karte in `EINBAU` (`wrangler.jsonc`) `"zeitstrahl": true`, kann man die Karte Stunde für Stunde zurückblättern. Gespeichert wird je Stunde nur, was sich geändert hat, höchstens 1 GiB (`zeitstrahlBytes`).

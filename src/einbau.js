@@ -487,6 +487,8 @@ export class Einbau {
     if (this.art && this.s.faellig) zeit = Math.min(zeit, this.s.faellig);
     const historie = this.historieFaellig();
     if (historie) zeit = Math.min(zeit, Math.max(Date.now() + 15000, historie));
+    const kopie = k.kopie?.faellig();
+    if (kopie) zeit = Math.min(zeit, Math.max(Date.now() + 15000, kopie));
     if (zeit === Infinity) return;
     const gestellt = await k.ctx.storage.getAlarm();
     if (gestellt === null || gestellt > zeit) await k.ctx.storage.setAlarm(zeit);

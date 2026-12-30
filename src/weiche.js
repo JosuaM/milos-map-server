@@ -8,6 +8,7 @@ import { PROTOKOLL, betreiberStimmt, PRIVATKOPF, bearerStimmt, berichtAntwort, p
 import { leseweg, nurAngemeldet, ausweisAus } from "./zusehen.js";
 import { ausZwischenspeicher, kachelAntwort } from "./einbau.js";
 import { spielerWege } from "./spielersuche.js";
+import { mitKopie, kopieAntwort } from "./ersatz.js";
 
 // Webticket aus dem Team (Discord-Rolle Admin, Mod, Supporter) der Hauptkarte: darf die Kartenliste verwalten wie der Betreiber.
 export async function adminTicket(request, env) {
@@ -70,6 +71,11 @@ export default {
       if (request.method !== "GET") return antwort({ fehler: "nur GET" }, 405);
       return entdeckenVerzeichnis(env, kmap, request.headers.get("Cache-Control") === "no-cache");
     }
+    // Die Begruessung der Leitung als fertige Kopie, fuer Seiten, bei denen die Leitung nicht zustande kommt.
+    const stand = /^\/([a-z0-9]{1,24})\/stand$/.exec(url.pathname);
+    if (stand && Object.hasOwn(kmap, stand[1]) && request.method === "GET") {
+      return (!nurAngemeldet(env, stand[1]) && await kopieAntwort(env, stand[1], "stand.json")) || antwort({ fehler: "nicht_gefunden" }, 404);
+    }
     // Karte nur fuer Angemeldete (zusehen.js): Ihre Lesewege prueft das Durable Object.
     const lese = leseweg(url.pathname);
     if (lese && Object.hasOwn(kmap, lese[0]) && nurAngemeldet(env, lese[0])) {
@@ -83,6 +89,11 @@ export default {
     }
     const kachel = await ausZwischenspeicher(request, url, ctx, () => kachelAntwort(request, url, env, kmap));
     if (kachel) return kachel;
+    // Lesewege mit fertiger Kopie (ersatz.js): schonen die Datenbank und gehen auch, wenn sie nicht geht.
+    if (lese && Object.hasOwn(kmap, lese[0]) && request.method === "GET" && !request.headers.has("Authorization")) {
+      const fertig = await mitKopie(request, url, env, ctx, lese[0]);
+      if (fertig) return fertig;
+    }
     const info = /^\/([a-z0-9]{1,24})\/info$/.exec(url.pathname);
     if (info && Object.hasOwn(kmap, info[1])) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: KOPFZEILEN });

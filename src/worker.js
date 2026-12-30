@@ -76,6 +76,7 @@ import { Saeulen } from "./saeulen.js";
 import { Alter } from "./alter.js";
 import { Kanal } from "./kanal.js";
 import { Pakete } from "./pakete.js";
+import { Kopie } from "./kopie.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { darfVoll } from "./objekte/rechte.js";
 import { naechsterAblauf } from "./inselbot.js";
@@ -117,6 +118,7 @@ export class Karte extends DurableObject {
     this.biome = new Biome(this);
     this.saeulen = new Saeulen(this);
     this.alter = new Alter(this);
+    this.kopie = new Kopie(this);         // fertige Kopien fuer den Fall, dass die Datenbank nicht geht (kopie.js)
     this.puffer = [];               // angenommen und verteilt, aber noch nicht geschrieben
     this.pufferBytes = 0;
     this.buendelMs = GRENZEN.buendelMs;

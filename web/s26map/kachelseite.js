@@ -691,6 +691,22 @@
   // Oeffentliche Objekte (Wegpunkte, Aufgaben): nur, wenn eine Ebene sie verlangt (window.S26_OBJEKTE).
   const objekteMelden = (detail) => window.dispatchEvent(new CustomEvent("s26objekte", { detail }));
 
+  // Kommt die Leitung nicht zustande (Kartenserver voll oder gestoert), zeigt die Seite den zuletzt fertig abgelegten Stand
+  // (server-karte/src/kopie.js). Die Leitung versucht es weiter; steht sie, laeuft alles wieder live.
+  let ersatzGeholt = false;
+  async function ersatzStand() {
+    if (gemeinE || ersatzGeholt || ohneAusweisGesperrt()) return;
+    ersatzGeholt = true;
+    try {
+      const a = await holen(window.S26_GEMEINSCHAFT.replace(/^ws/, "http") + "stand", { cache: "no-store" });
+      if (!a.ok) throw new Error(a.status);
+      const m = await a.json();
+      if (!gemeinE && m.e) gemeinKette = gemeinKette.then(() => gemeinStand(m)).catch((e) => console.warn("Gemeinschaftskarte:", e));
+    } catch (e) {
+      ersatzGeholt = false;   // beim naechsten Abbruch noch einmal
+    }
+  }
+
   function leitungAuf() {
     const frage = [gemeinE ? `ab=${gemeinE}.${gemeinNr}.${gemeinR}` : "", window.S26_OBJEKTE ? "objekte=1" : ""].filter(Boolean).join("&");
     // Der Ausweis steht nie in der Adresse: Er geht als Unterprotokoll mit.
@@ -705,6 +721,7 @@
       if (K.leitung !== ws) return;
       K.leitung = null;
       spielerMelden([]);
+      ersatzStand();
       leitungPause = Date.now() - seit > 30000 ? 1000 : Math.min(120000, leitungPause * 2);
       clearTimeout(leitungUhr);
       leitungUhr = setTimeout(leitungPruefen, leitungPause + Math.random() * 1000);
