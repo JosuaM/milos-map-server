@@ -1,0 +1,44 @@
+/* Die Anordnung der Leiste auf karte.example.org (map/index.html) wie in der Kartenansicht der Mod Milo's Map: Karte und Dimension
+   oben links, Koordinaten oben rechts, Suche unten links, Knoepfe unten rechts. Das Aussehen bleibt das Glas der Webseite.
+   Nur html.ecken (nicht in der Verwaltung). Am Handy (Wischleiste) bleibt die Leiste, wie sie ist. */
+@media not all and (pointer: coarse) and (max-width: 600px) {
+  /* Die Leiste als Gitter gibt es nicht mehr: jede Gruppe sitzt in ihrer Ecke */
+  html.ecken #unten { display: contents; }
+  html.ecken .u-teil { pointer-events: auto; }
+  html.ecken .u-strich { display: none !important; }
+  /* oben links: Karte und Dimension */
+  html.ecken .u-links { position: fixed; top: 12px; left: 12px; z-index: 40; max-width: min(46vw, 420px); border-radius: 999px; border: 1px solid var(--glas-rand); }
+  html.ecken #unten .u-name { display: block; width: auto; max-width: 220px; min-width: 0; }
+  /* oben rechts: Koordinaten neben der Uhr der Karte */
+  html.ecken #u-koord { top: 12px; bottom: auto; left: auto; right: calc(12px + var(--uhr, 0px)); transform: none; }
+  html.ecken #u-koord.versteckt { transform: none; }
+  /* unten rechts: die Werkzeuge als Spalte, darunter das Eck als Zeile */
+  html.ecken .u-mitte, html.ecken .u-rechts { position: fixed; right: 12px; z-index: 40; flex-direction: column; width: auto; border-radius: 999px; border: 1px solid var(--glas-rand); }
+  html.ecken .u-mitte { bottom: 72px; justify-content: flex-end; }
+  /* Die Suche steht darin, gehoert aber nach links unten: Ein Weichzeichner an der Spalte selbst wuerde sie festhalten, darum liegt das Glas dahinter */
+  html.ecken .u-mitte { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; transform: none; }
+  html.ecken .u-mitte::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; background: var(--glas); border: 1px solid var(--glas-rand); -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18); }
+  html.ecken .u-rechts { bottom: calc(72px + var(--mitte, 300px)); }
+  html.ecken #u-eck { right: 12px !important; left: auto !important; bottom: 12px !important; min-width: 0 !important; justify-content: flex-end; }
+  html.ecken .u-link { padding: 0; width: 40px; justify-content: center; }
+  html.ecken .u-link span { display: none; }
+  /* unten links: die Suche als Feld */
+  html.ecken .u-mitte #u-suche, html.ecken .u-mitte #u-suche.offen { position: fixed; left: 12px; bottom: 12px; width: min(300px, calc(100vw - 260px)); height: 44px; }
+  html.ecken #u-suche:not(.offen) #u-suchknopf { width: 100%; height: 100%; justify-content: flex-start; gap: 10px; padding: 0 14px; border-radius: 999px; background: var(--glas); border: 1px solid var(--glas-rand); -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.18); backdrop-filter: blur(20px) saturate(165%) brightness(1.18); }
+  html.ecken #u-suche:not(.offen) #u-suchknopf::after { content: "Suchen …"; color: var(--glas-weich); font-size: 14px; }
+  html.ecken .u-mitte #u-suche.offen #u-suchfeld { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0 48px 0 16px; box-sizing: border-box; opacity: 1; background: var(--glas); border: 1px solid var(--glas-rand); }
+  html.ecken .u-mitte #u-suche.offen #u-suchknopf { position: absolute; right: 4px; left: auto; top: 4px; margin: 0; width: 36px; height: 36px; }
+  /* Das Suchfeld sitzt fuer sich: die anderen Knoepfe bleiben */
+  html.ecken #unten.suche-offen .u-mitte > .u-knopf { visibility: visible; opacity: 1; }
+  html.ecken #unten.suche-offen :is(.u-links, .u-rechts) { opacity: 1; pointer-events: auto; }
+  /* Aufklapp-Fenster bei ihrem Knopf */
+  html.ecken #welten-menue { top: 70px !important; bottom: auto !important; left: 12px !important; transform-origin: 50% 0; max-height: calc(100vh - 150px); }
+  html.ecken #such-ergebnisse { left: 12px; bottom: 64px; transform: none; width: min(300px, calc(100vw - 24px)); }
+  html.ecken #live-menue { left: auto; right: 72px; bottom: 72px; transform: none; }
+}
+/* Schmal: Koordinaten unter der Uhr, die Suche neben dem Eck */
+@media (max-width: 700px) and (pointer: fine) {
+  html.ecken #u-koord { top: 68px; right: 12px; }
+  html.ecken .u-mitte #u-suche, html.ecken .u-mitte #u-suche.offen { width: min(300px, calc(100vw - 88px)); }
+  html.ecken #u-eck { flex-direction: column; }
+}

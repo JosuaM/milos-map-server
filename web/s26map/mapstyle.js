@@ -95,17 +95,7 @@
 
   // Wegpunkt-Zeichen wie auf der grossen Karte der Mod Milo's Map (waypoints/Marker.java): ein kleiner Kreis in der Farbe des
   // Punkts mit dunklem Rand, mit Symbol ein dunkler Kreis mit farbigem Ring; unter der Maus wird der Rand weiss.
-  const MARKE = 18, SYMBOL = 36;
-  // Die Kreise der Mod sind Pixelkreise (Marker.circle): je Zeile ein Streifen, ein Spielpunkt = 3 Bildpunkte.
-  const pixelKreis = (mitte, r, klasse) => {
-    let d = "";
-    for (let dy = -r; dy < r; dy++) {
-      const halb = Math.round(Math.sqrt(r * r - (dy + 0.5) ** 2));
-      d += `M${mitte - halb} ${mitte + dy}h${2 * halb}v1h-${2 * halb}z`;
-    }
-    return `<path class="${klasse}" d="${d}"/>`;
-  };
-  const kreise = (groesse, aussen, innen) => `<svg viewBox="0 0 ${groesse} ${groesse}" width="${groesse * 3}" height="${groesse * 3}" shape-rendering="crispEdges" aria-hidden="true">${pixelKreis(groesse / 2, aussen, "rand")}${pixelKreis(groesse / 2, innen, "kern")}</svg>`;
+  const MARKE = 18, SYMBOL = 30;
   const SYMBOL_FARBE = { dorf: "#f2cf55", schaufel: "#e8913a" };
   const wegpunktFarbe = (m) => (/^#[0-9a-f]{6}$/i.test(m.color || "") ? m.color : SYMBOL_FARBE[m.icon] || "#ffff55");
   function fmtDate(d) {
@@ -221,7 +211,7 @@
   // (Beschreibung, Koordinaten, Kopieren-Knopf). Die Spitze sitzt immer genau auf der Position.
   // Kopf (im Namensfeld) bevorzugt ueber die UUID (aus members_map.js, vom Admin ermittelt): zuverlaessiger als der Name
   const headKey = (u) => (window.S26_MEMBER_UUIDS || {})[String(u).toLowerCase()] || u;
-  const LINK_ICON = '<svg class="pin-link" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z"/></svg>';
+  const LINK_ICON = '<svg class="pin-link" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14L21 3M21 3h-6M21 3v6M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"/></svg>';
 
   // Knopf "Kopf + Name": fuehrt zum Mitglied in der Mitgliederliste
   function userButton(user, label, cls) {
@@ -258,8 +248,8 @@
     const w = zeichen ? MARKE : icon ? SYMBOL : 24, h = w;
     const tipH = h;
     const unten = hasCoords ? [m.coordX, m.coordY, m.coordZ].filter(v => v != null).join(" ") : "";
-    const full = zeichen ? `<span class="wp-zeichen" style="--farbe:${wegpunktFarbe(m)}">${kreise(6, 3, 2)}</span>`
-      : icon ? `<span class="wp-symbol" style="--ring:${wegpunktFarbe(m)}">${kreise(12, 6, 5)}${iconSvg(icon, 24)}</span>`
+    const full = zeichen ? `<span class="wp-zeichen" style="background:${wegpunktFarbe(m)}"></span>`
+      : icon ? `<span class="wp-symbol" style="--ring:${wegpunktFarbe(m)}">${iconSvg(icon, 20)}</span>`
       : fotoSvg();
     // Beim Aufklappen steht bei genau einem Mitglied dessen Kopf direkt neben dem Namen
     const solo = !isPhoto && !opts.noDetails && users.length === 1;
@@ -368,18 +358,11 @@
     .label-marker.wp .label-marker-dot { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; filter: none; }
     .label-marker.wp.show .pin-full, .label-marker.wp.open .pin-full { display: flex; }
     .label-marker.wp .pin-tip { display: none; }
-    .wp-zeichen { display: block; width: 18px; height: 18px; }
-    .wp-zeichen .rand { fill: #101010; }
-    .wp-zeichen .kern { fill: var(--farbe); }
-    .wp-symbol { display: grid; place-items: center; width: 36px; height: 36px; }
-    .wp-symbol > * { grid-area: 1 / 1; position: relative; }
-    .wp-symbol > svg:first-child { z-index: 0 !important; }
-    .wp-symbol > * + * { z-index: 1 !important; }
-    .wp-symbol > svg:first-child { width: 36px; height: 36px; }
-    .wp-symbol .rand { fill: var(--ring); }
-    .wp-symbol .kern { fill: #181c20; fill-opacity: .88; }
-    .wp-symbol .pin-icon, .wp-symbol svg + svg { width: 24px; height: 24px; }
-    .label-marker.wp.show .rand, .label-marker.wp.open .rand { fill: #fff; }
+    .wp-zeichen { display: block; box-sizing: border-box; width: 18px; height: 18px; border: 3px solid #101010; border-radius: 50%; }
+    .label-marker.wp.show .wp-zeichen, .label-marker.wp.open .wp-zeichen { border-color: #fff; }
+    .wp-symbol { display: grid; place-items: center; box-sizing: border-box; width: 30px; height: 30px; border-radius: 50%; background: rgba(24,28,32,.88); border: 3px solid var(--ring); }
+    .wp-symbol .pin-icon, .wp-symbol svg { width: 20px; height: 20px; }
+    .label-marker.wp.show .wp-symbol, .label-marker.wp.open .wp-symbol { border-color: #fff; }
     .wp-foto { display: grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin: 0 auto; background: #202020; border: 2px solid #9fb0c0; color: #fff; }
     .wp-foto svg { width: 16px; height: 16px; }
     .label-marker.photo.show .wp-foto { border-color: #fff; }

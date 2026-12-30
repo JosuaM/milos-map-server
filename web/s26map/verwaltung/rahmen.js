@@ -61,7 +61,7 @@ function ausweisGeben() {
   zusage().then((z) => fenster()?.S26Bloecke?.zusehenAusweis(z)).catch(() => {});
 }
 
-// Die eingebettete Karte bringt in der Verwaltung noch den eckigen Stil mit (karte/mod.css). Darueber liegt hier das
+// Die eingebettete Karte bringt in der Verwaltung noch den eckigen Stil mit (karte/verwaltung.css). Darueber liegt hier das
 // helle Glas von karte.example.org, dazu dieselben Strich-Symbole auf den Knoepfen fuer Marker, Bereiche und Zoom.
 const GLAS = `
     html.verwaltung { --v-glas: rgba(46,54,70,.56); --v-rand: rgba(255,255,255,.16); }
