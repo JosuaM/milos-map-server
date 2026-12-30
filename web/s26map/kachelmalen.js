@@ -218,8 +218,8 @@
       d = vorGilt.dims[dim] || (vorGilt.dims[dim] = { ...d, voll: true, u: Object.fromEntries(Object.entries(d.u).filter(([name, e]) => (e.g || 0) === (grund[name] || 0))) });
     }
     // weit: Die ganz weiten Bilder enthalten die Grundbilder ihres Laufs. Sie gelten nur, solange seither keine neue Grundkarte kam.
-    // wp: Kantenlaenge der ganz weiten Bilder (aeltere Laeufe: 512).
-    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, wp: m.wp || 512, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
+    // wp: Kantenlaenge der ganz weiten Bilder (aeltere Laeufe: 512). wk: dieselben mit 512 Punkten daneben (nicht in aelteren Laeufen).
+    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, wp: m.wp || 512, wk: d.wk || null, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
   }
   // Reichen die ganz weiten Bilder bei s Bildpunkten je Block? Eines ersetzt 16 Uebersichtsbilder, das wiegt eine leichte
   // Vergroesserung (bis anderthalbfach) auf.
@@ -240,13 +240,19 @@
         const name = `${ux}_${uz}`, v = da[name], neu = vor && !weit && vor.u[name];
         // Das Vorgerenderte zeigt alles (ab rv 5). Aeltere Bilder zeigen nur das Eingebaute: Dann gehoert das Grundbild darunter.
         const adressen = [];
-        if (weit) { if (vor.w[name]) adressen.push(`../vor/${dim}/w/${name}-${vor.w[name]}.webp`); }
+        if (weit) {
+          // Reichen 512 Punkte (Handy weit draussen, oder die grobe Vorschau), genuegt das kleine Bild: ein Drittel der Daten.
+          const klein = vor.wk && vor.wk[name] && (grob || punkte <= 512);
+          if (klein) adressen.push(`../vor/${dim}/wk/${name}-${vor.wk[name]}.webp`);
+          else if (vor.w[name]) adressen.push(`../vor/${dim}/w/${name}-${vor.w[name]}.webp`);
+        }
         else {
           if (v && !(neu && neu.f && vor.voll)) adressen.push(stand && !zeitstand(stand) ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
           if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
         }
         if (!adressen.length) continue;
-        plaetze.push({ ux, uz, kante, bilder: Promise.all(adressen.map((adresse) => uebersichtsbild(adresse, punkte < voll ? punkte : 0))) });
+        const hat = (adresse) => (adresse.includes("/wk/") ? 512 : voll);   // so viele Punkte hat die Datei
+        plaetze.push({ ux, uz, kante, bilder: Promise.all(adressen.map((adresse) => uebersichtsbild(adresse, punkte < hat(adresse) ? punkte : 0))) });
       }
     }
     return plaetze;
