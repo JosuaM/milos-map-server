@@ -52,7 +52,10 @@ body.has-topbar { padding-top: 60px; }
   color: rgba(255,255,255,0.88); font: 500 14.5px "Roboto", system-ui, sans-serif; text-decoration: none; cursor: pointer;
 }
 .tn-link:hover, .tn-item.open .tn-link, .tn-item:hover .tn-link { background: rgba(255,255,255,0.13); color: #fff; }
-.tn-link.active { background: rgba(255,255,255,0.16); color: #fff; }
+.tn-link { position: relative; }
+.tn-link.active { color: #fff; }
+/* Die Markierung der offenen Seite ist ein eigenes Teil: Beim Seitenwechsel gleitet sie zum neuen Menuepunkt. */
+.tn-link.active::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 5px; background: rgba(255,255,255,0.16); view-transition-name: pille; }
 .tn-caret { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-2px); opacity: 0.7; }
 .tn-dd { position: absolute; top: 100%; left: 0; display: none; gap: 0; padding: 14px 16px; border-radius: 6px; }
 .tn-item:hover .tn-dd, .tn-item.open .tn-dd { display: flex; }
@@ -130,3 +133,67 @@ html input[type="checkbox"]:not([role="switch"]):focus-visible { outline: 2px so
 .sk-neben > .sk-team { color: var(--team, #e0a030); }
 .sk-neben > .sk-team:hover { background: rgba(224,160,48,0.18); }
 .sk-neben > [hidden] { display: none; }
+
+/* Der Konto-Knopf steht von Anfang an rechts, nicht erst, wenn konto.css nachgeladen ist. */
+.topbar-inner > .top-konto { margin-left: auto; flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; overflow: hidden; border: 0; background: none; color: #fff; }
+.topbar-inner > .sk-neben + .top-konto { margin-left: 0; }
+
+/* ---------- Uebergaenge zwischen den Seiten (Richtung setzt site.js) ----------
+   Die Menueleiste bleibt stehen; darunter schiebt die neue Seite die alte hinaus. */
+@view-transition { navigation: auto; }
+#topbar { view-transition-name: leiste; }
+::view-transition-group(leiste) { z-index: 2; animation-duration: 0.42s; }
+::view-transition-group(pille) { z-index: 3; animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+::view-transition-old(leiste) { display: none; }
+::view-transition-new(leiste) { animation: none; }
+::view-transition-image-pair(root) { isolation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation-duration: 0.42s; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); animation-fill-mode: both; }
+html[data-richtung="vor"]::view-transition-old(root) { animation-name: raus-links; }
+html[data-richtung="vor"]::view-transition-new(root) { animation-name: rein-rechts; }
+html[data-richtung="zurueck"]::view-transition-old(root) { animation-name: raus-rechts; }
+html[data-richtung="zurueck"]::view-transition-new(root) { animation-name: rein-links; }
+@keyframes raus-links { to { transform: translateX(-100%); } }
+@keyframes raus-rechts { to { transform: translateX(100%); } }
+@keyframes rein-links { from { transform: translateX(-100%); } }
+@keyframes rein-rechts { from { transform: translateX(100%); } }
+
+/* Ankunft von karte.example.org (und in Browsern ohne Ueberblenden): Nur der Inhalt faehrt herein. */
+html[data-ankunft] { overflow-x: hidden; }
+html[data-ankunft="vor"] body > :not(#topbar, #navMount, script, .vorhang) { animation: herein-rechts 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+html[data-ankunft="zurueck"] body > :not(#topbar, #navMount, script, .vorhang) { animation: herein-links 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes herein-rechts { from { opacity: 0; transform: translateX(8vw); } }
+@keyframes herein-links { from { opacity: 0; transform: translateX(-8vw); } }
+
+/* Vorhang beim Wechsel zwischen Webseite und Karte, und das Ladebild der Karte */
+.vorhang { position: fixed; inset: 0; z-index: 2850; animation: rein-rechts 0.36s cubic-bezier(0.65, 0, 0.35, 1) both; }
+.vorhang.zurueck { animation-name: rein-links; }
+.seiten-schleier { background: linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.55)), #1f1f1f url("../startseite - webp/background.webp") center/cover no-repeat; }
+.karten-schleier { display: grid; place-items: center; overflow: hidden; color: #fff; background: #1b2430; }
+.karten-schleier::before { content: ""; position: absolute; inset: -40px; background: url("../startseite - webp/karte-dorf.webp") center/cover no-repeat; filter: blur(14px) brightness(0.55) saturate(1.1); }
+.ks-mitte { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; font: 500 16px "Roboto", system-ui, sans-serif; text-shadow: 0 2px 10px rgba(0,0,0,0.6); }
+.ks-balken { width: 180px; height: 4px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.22); }
+.ks-balken i { display: block; width: 40%; height: 100%; border-radius: 4px; background: #fff; animation: ks-lauf 1.1s ease-in-out infinite; }
+@keyframes ks-lauf { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .vorhang, html[data-ankunft] body > * { animation: none !important; }
+}
+
+/* ---------- Fusszeile (site.js) ---------- */
+.seitenfuss { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px 22px; text-align: center; color: rgba(255,255,255,0.72); font: 400 13px/1.45 "Roboto", system-ui, sans-serif; text-shadow: 0 1px 6px rgba(0,0,0,0.6); }
+.seitenfuss nav { display: flex; gap: 18px; }
+.seitenfuss a { color: rgba(255,255,255,0.92); font-size: 14px; font-weight: 500; text-decoration: none; padding: 4px 2px; }
+.seitenfuss a:hover { text-decoration: underline; }
+.seitenfuss small { font-size: 12px; max-width: 520px; }
+
+/* ---------- Video erst auf Klick (site.js) ---------- */
+button.video-klick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box; width: 100%; height: 100%; margin: 0; padding: 14px; border: 0; cursor: pointer; text-align: center; color: #fff; font-family: "Roboto", system-ui, sans-serif; background: radial-gradient(120% 120% at 50% 0%, #3a2430 0%, #191c26 60%, #12141b 100%); }
+button.video-klick.twitch { background: radial-gradient(120% 120% at 50% 0%, #3b2a5c 0%, #1c1a2b 60%, #12141b 100%); }
+button.video-klick b { font-size: 15px; font-weight: 500; }
+button.video-klick small { font-size: 12px; opacity: .65; }
+.vk-spielen { position: relative; flex: none; width: 58px; height: 58px; border-radius: 50%; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.35); transition: transform .18s ease, background-color .18s ease; }
+.vk-spielen::after { content: ""; position: absolute; left: 23px; top: 18px; border-style: solid; border-width: 11px 0 11px 17px; border-color: transparent transparent transparent #fff; }
+button.video-klick:hover .vk-spielen, button.video-klick:focus-visible .vk-spielen { transform: scale(1.08); background: rgba(255,255,255,0.28); }
+button.video-klick:focus-visible { outline: 2px solid #9fc3ff; outline-offset: -4px; }
+@media (max-width: 420px) { button.video-klick { gap: 6px; padding: 8px; } .vk-spielen { width: 42px; height: 42px; } .vk-spielen::after { left: 16px; top: 12px; border-width: 8px 0 8px 13px; } button.video-klick b { font-size: 13px; } button.video-klick small { font-size: 11px; } }

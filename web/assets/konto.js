@@ -180,6 +180,14 @@
   // ---------- Fenster ----------
   let fenster = null, anker = null, lauf = 0;
 
+  // Impressum und Datenschutz sind auch von der Karte aus erreichbar (dort gibt es keine Fusszeile).
+  function rechtliches() {
+    if (installation) return [];
+    const z = neu("div", "sk-zeile");
+    z.append(link("Impressum", wurzel + "seiten/impressum.html", "sk-link"), link("Datenschutz", wurzel + "seiten/datenschutz.html", "sk-link"));
+    return [z];
+  }
+
   function fuellen() {
     if (!fenster) return;
     const me = konto().me, inhalt = [], diesmal = ++lauf;
@@ -190,7 +198,7 @@
         if (konto().loggedIn) s.append(neu("p", "sk-klein", "Lädt …"));
         else s.append(knopf("Mit Discord anmelden", "sk-discord", () => konto().login()));
       }
-      fenster.replaceChildren(s);
+      fenster.replaceChildren(s, ...rechtliches());
       return;
     }
     const kopf = neu("div", "sk-kopf"), wer = neu("div", "sk-wer"), bild = kopfbild(me, 96);
@@ -270,7 +278,7 @@
     if (me.stab && !installation) fuss.append(link("Verwaltung", VERWALTUNG, "sk-knopf"));
     if (!installation) fuss.append(link("Deine Daten", wurzel + "seiten/daten.html", "sk-link"));
     fuss.append(knopf("Abmelden", "", () => konto().logout()));
-    inhalt.push(fuss);
+    inhalt.push(fuss, ...rechtliches());
     const zu = knopf("×", "sk-zu", schliesse);
     zu.setAttribute("aria-label", "Schließen");
     fenster.replaceChildren(zu, ...inhalt);

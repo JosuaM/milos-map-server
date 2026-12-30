@@ -68,14 +68,31 @@ async function allMarkers(env) {
   }
   return out;
 }
+// Die volle Mitgliederliste mit Discord (s26map/members_sync.py laedt sie hoch). Oeffentlich steht in members.json statt
+// der Discord-Kennung nur die Ersatzkennung; hier findet das Paar wieder zusammen.
+async function privatListe(env) {
+  return (await env.NAMES?.get("mitglieder", "json"))?.members || [];
+}
+// Unter welchen Kennungen steht diese Discord-ID in den oeffentlichen Dateien?
+const ersatzIds = (privat, id) => (privat?.kennung ? [privat.kennung, String(id)] : [String(id)]);
+// Zwei Geheimnisse vergleichen, ohne ueber die Laufzeit etwas zu verraten.
+function gleich(a, b) {
+  if (!b || b.length < 32 || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
 // Wer ist das auf der Insel? Discord-ID -> Mitglied (members.json) -> Minecraft-Name (Zuordnung aus der Verwaltung)
 async function rights(env, id) {
   const members = JSON.parse(await siteFile(env, "members.json")).members || [];
   const mapFile = await siteFile(env, "members_map.js");
-  const mem = members.find((m) => m.id === id);
-  const nomc = (readVar(mapFile, "S26_MEMBER_NOMC") || []).includes(id);
+  const privat = (await privatListe(env)).find((m) => m.id === String(id));
+  const ids = ersatzIds(privat, id);
+  // Die volle Liste kennt auch Namen, die oeffentlich fehlen; ohne sie gilt die oeffentliche.
+  const mem = privat || members.find((m) => ids.includes(m.id));
+  const nomc = (readVar(mapFile, "S26_MEMBER_NOMC") || []).some((x) => ids.includes(x));
   // members.json traegt den heutigen Namen (auch nach einer Umbenennung) und in "eintrag", wofuer er ermittelt wurde.
-  const zuordnung = String((readVar(mapFile, "S26_MEMBER_MAP") || {})[id] || "").trim();
+  const zuordnung = String(ids.map((k) => (readVar(mapFile, "S26_MEMBER_MAP") || {})[k]).find(Boolean) || "").trim();
   const gilt = !zuordnung || [mem?.mc, mem?.eintrag].some((n) => String(n || "").toLowerCase() === zuordnung.toLowerCase());
   const mc = !mem || nomc || mem.nomc ? "" : String((gilt ? mem.mc : zuordnung) || "").trim();
   const namen = [mc, gilt ? mem?.eintrag : ""].map((n) => String(n || "").trim().toLowerCase()).filter(Boolean);
@@ -214,7 +231,8 @@ async function imageType(buf) {
 // Discord-Bot pflegt (gilt sofort, auch bei alter Anmeldung), sonst der Blick beim Anmelden, solange er frisch genug ist.
 async function stabVon(env, session) {
   try {
-    const m = (JSON.parse(await siteFile(env, "members.json")).members || []).find((x) => x.id === String(session.id));
+    const ids = ersatzIds((await privatListe(env)).find((x) => x.id === String(session.id)), session.id);
+    const m = (JSON.parse(await siteFile(env, "members.json")).members || []).find((x) => ids.includes(x.id));
     if (m && ["admin", "mod", "support"].includes(m.group)) return m.group;
   } catch {}
   return session.stab && session.stabAt > Date.now() - STAB_MS ? session.stab : "";
@@ -500,6 +518,22 @@ export default {
         return new Response(r.value, { headers: { "Content-Type": (r.metadata && r.metadata.type) || "image/jpeg", "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", ...cors } });
       }
 
+      // Volle Mitgliederliste: hinein kommt sie vom Abgleich (MITGLIEDER_SCHLUESSEL), heraus nur an Karten- und Stats-Server,
+      // deren Adresse das zweite Geheimnis (MITGLIEDER_LESEN) traegt.
+      if (url.pathname === "/intern/mitglieder" && request.method === "PUT") {
+        if (!gleich((request.headers.get("Authorization") || "").replace(/^Bearer /, ""), env.MITGLIEDER_SCHLUESSEL || "")) return json({ error: "Nicht erlaubt." }, 403);
+        const b = await readJson(request, 300000);
+        if (!Array.isArray(b?.members) || b.members.length < 5 || b.members.length > 2000 || !b.members.every((m) => /^\d{5,20}$/.test(m?.id) && /^m[0-9a-f]{16}$/.test(m?.kennung))) return json({ error: "Ungültige Liste." }, 400);
+        const neu = JSON.stringify({ members: b.members });
+        if ((await env.NAMES.get("mitglieder")) !== neu) await env.NAMES.put("mitglieder", neu);
+        return json({ ok: true });
+      }
+      if (url.pathname.startsWith("/intern/mitglieder/") && request.method === "GET") {
+        if (!gleich(url.pathname.slice("/intern/mitglieder/".length), env.MITGLIEDER_LESEN || "")) return json({ error: "Nicht gefunden." }, 404);
+        const members = await privatListe(env);
+        return members.length ? json({ members }) : json({ error: "Noch keine Liste." }, 503);
+      }
+
       const session = await verify((request.headers.get("Authorization") || "").replace(/^Bearer /, ""), env.SESSION_SECRET);
       // Sitzungen aus der frueheren Passwort-Anmeldung gelten nicht mehr.
       if (!session || session.pw) return json({ error: "Bitte neu anmelden." }, 401);
@@ -517,6 +551,12 @@ export default {
             return { id: m.id, titel: n?.name && n.orig === shownName(m) ? n.name : shownName(m), x: pos ? pos.x : m.coordX, z: pos ? pos.z : m.coordZ };
           }),
         });
+      }
+
+      // Discord-Namen und -Kennungen zu den Ersatzkennungen: nur fuer eingetragene Mitglieder und das Team.
+      if (url.pathname === "/mitglieder" && request.method === "GET") {
+        if (!(await rights(env, session.id)).member && !(await stabVon(env, session))) return json({ error: "Das sehen nur eingetragene Mitglieder der Insel." }, 403);
+        return json(Object.fromEntries((await privatListe(env)).map((m) => [m.kennung, { discordId: m.id, name: m.name || "", username: m.username || "" }])));
       }
 
       // Die eigene CastCrafter-Statistik: nur fuer den Minecraft-Namen, der zu diesem Discord-Konto eingetragen ist.

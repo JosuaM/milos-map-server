@@ -6,6 +6,70 @@
   // so stimmen sie auf der Startseite und auch auf Seiten in Unterordnern (seiten/, s26map/)
   const root = document.currentScript ? new URL('../', document.currentScript.src).href : '';
   const abs = (h) => { try { return new URL(h, root || location.href).href; } catch (e) { return h; } };
+  const KARTENHOST = '', SEITENHOST = '';   // eine Adresse fuer alles
+  const aufKarte = !!KARTENHOST && location.hostname === KARTENHOST;
+  const inselHost = (h) => !!SEITENHOST && (h === SEITENHOST || h === 'www.' + SEITENHOST || h === KARTENHOST);
+  // Von der Karte fuehren die Menuepunkte gleich zur Webseite. Ueber die Weiche dort ginge es nur mit Umleitung.
+  const ziel = (h) => aufKarte && !/^[a-z]+:/i.test(h) ? new URL(h, 'https://' + SEITENHOST + '/').href : abs(h);
+
+  // ---------- Uebergaenge: Die neue Seite schiebt sich von der Seite herein, auf der ihr Menuepunkt steht ----------
+  // Muss vor dem ersten Zeichnen laufen: Deshalb steht site.js ohne "defer" gleich nach <div id="navMount">.
+  // Die Bewegung selbst steht in site.css (@view-transition und html[data-richtung]).
+  const rang = (adresse) => {
+    const u = new URL(adresse, location.href), p = u.pathname.toLowerCase();
+    if (u.hostname.startsWith('karte.') || /\/map(\/|$)/.test(p)) return 1;
+    if (/\/mod(\/|$)/.test(p)) return 1.5;
+    if (p.includes('/stats')) return 2;
+    if (p.includes('/seiten/mitglieder')) return 0.5;
+    if (p.includes('/seiten/regeln')) return 4;
+    if (p.includes('/seiten/galerie')) return 3;
+    if (p.includes('/seiten/')) return 3.1;
+    return 0;
+  };
+  const html = document.documentElement;
+  // Zwischen zwei Hosts kann der Browser nicht ueberblenden. Dort merkt sich ein kurzes Cookie, von wo man kommt, und die
+  // Seite faehrt selbst herein.
+  const keks = /(?:^|; )insel_von=([\d.]+)/.exec(document.cookie);
+  if (keks) {
+    document.cookie = 'insel_von=; max-age=0; path=/; domain=.' + SEITENHOST + '; SameSite=Lax';
+    if (rang(location.href) !== 1) html.dataset.ankunft = rang(location.href) < Number(keks[1]) ? 'zurueck' : 'vor';
+  } else if (!('onpagereveal' in window) && document.referrer && new URL(document.referrer).host === location.host) {
+    // Browser ohne Ueberblenden zwischen Seiten (Firefox): nur die neue Seite faehrt herein.
+    if (rang(document.referrer) !== rang(location.href)) html.dataset.ankunft = rang(location.href) < rang(document.referrer) ? 'zurueck' : 'vor';
+  }
+  if (html.dataset.ankunft) setTimeout(() => delete html.dataset.ankunft, 700);
+  addEventListener('pagereveal', (e) => {
+    const vt = e.viewTransition, von = window.navigation?.activation?.from;
+    if (!vt) return;
+    if (!von?.url) return;
+    let d = rang(location.href) - rang(von.url);
+    if (!d && new URL(von.url).pathname === location.pathname) { vt.skipTransition(); return; }
+    if (!d) d = navigation.activation.navigationType === 'traverse' && navigation.activation.entry.index < von.index ? -1 : 1;
+    html.dataset.richtung = d < 0 ? 'zurueck' : 'vor';
+    vt.finished.finally(() => delete html.dataset.richtung);
+  });
+  // Klick auf einen Verweis zum anderen Host: Ein Vorhang faehrt herein (zur Karte ist es schon ihr Ladebild), dann geht es los.
+  addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href]');
+    if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || a.target === '_blank' || a.hasAttribute('download')) return;
+    const u = new URL(a.href, location.href);
+    if (u.host === location.host || !inselHost(u.hostname) || !inselHost(location.hostname) || window.top !== window) return;
+    e.preventDefault();
+    document.cookie = 'insel_von=' + rang(location.href) + '; max-age=20; path=/; domain=.' + SEITENHOST + '; SameSite=Lax';
+    const karte = u.hostname === KARTENHOST, v = document.createElement('div');
+    v.className = 'vorhang ' + (karte ? 'karten-schleier' : 'seiten-schleier') + ' ' + (rang(u.href) < rang(location.href) ? 'zurueck' : 'vor');
+    if (karte) v.innerHTML = window.InselSchleier;
+    document.body.appendChild(v);
+    setTimeout(() => { location.href = u.href; }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 380);
+  });
+  addEventListener('pageshow', (e) => { if (e.persisted) document.querySelectorAll('.vorhang').forEach((v) => v.remove()); });
+  // Inhalt des Ladebilds der Karte; map/index.html traegt denselben gleich im Quelltext.
+  window.InselSchleier = '<div class="ks-mitte"><svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/></svg><div class="ks-titel">Karte wird geladen</div><div class="ks-balken"><i></i></div></div>';
+  // Das zuletzt gezeigte Hintergrundbild steht sofort da, die Diashow blendet von dort aus weiter.
+  try {
+    const bild = sessionStorage.getItem('insel_bild'), wand = document.getElementById('wallpaper');
+    if (bild && wand) Object.assign(wand.style, { backgroundImage: 'url("' + bild + '")', backgroundSize: 'cover', backgroundPosition: 'center' });
+  } catch (e) {}
 
   // Tab-Symbol: dasselbe Logo wie in der Menüleiste
   if (!document.querySelector('link[rel~="icon"]')) {
@@ -59,10 +123,15 @@
     }
     return false;
   }
-  const overlay = document.body.dataset.topbar === 'overlay' || startsWithHero();
-  if (!overlay) document.body.classList.add('has-topbar');
+  // data-topbar="platz" oder "overlay" entscheidet sofort; ohne Angabe erst, wenn die Seite ganz gelesen ist.
+  const platzMachen = () => { if (document.body.dataset.topbar === 'platz' || (document.body.dataset.topbar !== 'overlay' && !startsWithHero())) document.body.classList.add('has-topbar'); };
+  if (document.body.dataset.topbar || document.readyState !== 'loading') platzMachen();
+  else if (/\/seiten\//.test(location.pathname)) {} // die Unterseiten beginnen alle mit einem Bild
+  else document.addEventListener('DOMContentLoaded', platzMachen);
 
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+  // Impressum, Datenschutz und Videos gehoeren dem Betreiber.
 
   // Zeichen vor den Menuepunkten, nach ihrer Aufschrift.
   const ZEICHEN = {
@@ -78,16 +147,16 @@
     : '';
 
   // Unterseiten: das Bild der Seite bleibt beim Scrollen stehen (site.css), darunter erscheint nichts Graues.
-  if (/\/seiten\/(?!galerie)/.test(location.pathname)) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('festes-bild'));
+  if (/\/seiten\/(?!galerie)/.test(location.pathname)) document.body.classList.add('festes-bild');
 
   function buildTopbar(sideMenu) {
     const topnav = document.getElementById('topnav');
     if (!topnav || !sideMenu) return;
     // Dieselbe Seite, mit oder ohne "index.html" und ".html" in der Adresse.
     const seite = (adresse) => { const u = new URL(adresse, location.href); return u.host + u.pathname.toLowerCase().replace(/(index)?\.html$/, ''); };
-    const here = seite(location.href);
-    const file = (a) => seite(abs(a.getAttribute('href')));
-    const linkAttrs = (a) => `href="${esc(abs(a.getAttribute('href')))}"` + (a.target ? ` target="${esc(a.target)}" rel="noopener"` : '');
+    const here = aufKarte ? seite('https://' + KARTENHOST + '/') : seite(location.href);
+    const file = (a) => seite(ziel(a.getAttribute('href')));
+    const linkAttrs = (a) => `href="${esc(ziel(a.getAttribute('href')))}"` + (a.target ? ` target="${esc(a.target)}" rel="noopener"` : '');
     let html = '';
 
     [...sideMenu.children].forEach((el) => {
@@ -135,14 +204,23 @@
 
   // Das Seitenmenü (Hamburger) aus nav.html holen und bedienbar machen,
   // auf Seiten mit <div id="navMount" data-menue>.
-  async function menueLaden() {
+  function menueLaden() {
     const mount = document.querySelector('#navMount[data-menue]');
     if (!mount) return;
-    try {
-      const antwort = await fetch(abs('assets/nav.html'), { cache: 'no-store' });
+    // Gleich aus dem Gedaechtnis des Browsers, damit die Leiste vom ersten Bild an vollstaendig ist. Frisch geholt wird nebenher.
+    let gemerkt = '';
+    try { gemerkt = localStorage.getItem('insel_nav') || ''; } catch (e) {}
+    if (gemerkt) menueEinbauen(mount, gemerkt);
+    fetch(abs('assets/nav.html'), { cache: 'no-cache' }).then((antwort) => {
       if (!antwort.ok) throw new Error('nav.html: ' + antwort.status);
-      mount.innerHTML = await antwort.text();
-    } catch (e) { console.warn(e); return; }
+      return antwort.text();
+    }).then((text) => {
+      try { localStorage.setItem('insel_nav', text); } catch (e) {}
+      if (!gemerkt) menueEinbauen(mount, text);
+    }).catch((e) => console.warn(e));
+  }
+  function menueEinbauen(mount, text) {
+    mount.innerHTML = text;
     const el = (id) => document.getElementById(id);
     const knopf = el('hamburger'), menue = el('sideMenu'), hinten = el('menuBackdrop');
     const stelle = (offen) => {
@@ -175,7 +253,7 @@
     const sideMenu = document.getElementById('sideMenu');
     if (!sideMenu) return false;
     // Links des Seitenmenues (Hamburger) auf echte Adressen umstellen, egal in welchem Ordner die Seite liegt
-    sideMenu.querySelectorAll('a[href]').forEach((a) => a.setAttribute('href', abs(a.getAttribute('href'))));
+    sideMenu.querySelectorAll('a[href]').forEach((a) => a.setAttribute('href', ziel(a.getAttribute('href'))));
     buildTopbar(sideMenu);
     sideMenu.querySelectorAll(':scope > .menu-item').forEach((a) => { if (!a.querySelector('svg')) a.insertAdjacentHTML('afterbegin', zeichen(a.textContent.trim())); });
     sideMenu.querySelectorAll(':scope > .menu-toggle > span:first-child').forEach((s) => { if (!s.querySelector('svg')) s.insertAdjacentHTML('afterbegin', zeichen(s.textContent.trim())); });
