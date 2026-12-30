@@ -634,8 +634,12 @@
     return roh.then(async (t) => {
       if (!t) return t;
       await bloeckeHolen();
-      const neu = { ...t, id: t.id.slice() };
-      for (let i = 0; i < neu.id.length; i++) if (neu.id[i] && verborgen(blockname(neu.id[i]))) neu.id[i] = 0;
+      const neu = { ...t, id: t.id.slice() }, id = neu.id;
+      const urteil = new Uint8Array(65536);   // je Blocknummer nur einmal nachsehen: 1 bleibt, 2 ausgeblendet
+      for (let i = 0; i < id.length; i++) {
+        const n = id[i];
+        if (n && (urteil[n] || (urteil[n] = verborgen(blockname(n)) ? 2 : 1)) === 2) id[i] = 0;
+      }
       return neu;
     });
   }
@@ -2120,22 +2124,35 @@
     window.addEventListener(art, () => { benutzt = Date.now(); }, { passive: true, capture: true });
   }
 
+  // zellen: Dimension -> Chunks "cx_cz". Jeder Name wird nur einmal zerlegt: Beim Oeffnen koennen es ueber hunderttausend sein, und sie
+  // je Kachel neu zu zerlegen hielte die Seite spuerbar an.
   function betroffeneNeu(zellen, marke) {
+    const zerlegt = new Map();   // Dimension -> [cx, cz, cx, cz, …]
+    const chunks = (dim) => {
+      let aus = zerlegt.get(dim);
+      if (!aus) {
+        zerlegt.set(dim, (aus = []));
+        for (const name of zellen[dim] || []) {
+          const [cx, cz] = name.split("_");
+          aus.push(Number(cx), Number(cz));
+        }
+      }
+      return aus;
+    };
     for (const ebene of ebenen) {
       if (ebene.stand) continue;
       for (const k in ebene._tiles) {
         const feld = ebene._tiles[k].el, a = feld.malauftrag;
         if (!a) continue;
-        const namen = echteDims(a.dim).flatMap((d) => [...(zellen[d] || [])]);
-        const rand = a.fern ? 0 : RAND;
-        for (const name of namen) {
-          const [cx, cz] = name.split("_").map(Number);
-          if (cx * 16 < a.bx0 + a.anzahl + rand && cx * 16 + 16 > a.bx0 - rand && cz * 16 < a.bz0 + a.anzahl + rand && cz * 16 + 16 > a.bz0 - rand) {
-            if (marke) feld.marke = marke;
-            neuZeichnen(feld);
-            break;
-          }
-        }
+        const rand = a.fern ? 0 : RAND, x0 = a.bx0 - rand, x1 = a.bx0 + a.anzahl + rand, z0 = a.bz0 - rand, z1 = a.bz0 + a.anzahl + rand;
+        const trifft = echteDims(a.dim).some((dim) => {
+          const c = chunks(dim);
+          for (let i = 0; i < c.length; i += 2) if (c[i] * 16 < x1 && c[i] * 16 + 16 > x0 && c[i + 1] * 16 < z1 && c[i + 1] * 16 + 16 > z0) return true;
+          return false;
+        });
+        if (!trifft) continue;
+        if (marke) feld.marke = marke;
+        neuZeichnen(feld);
       }
     }
   }
@@ -2409,11 +2426,11 @@
     arbeiter = null;
     for (const w of alte) { w.terminate(); auslastung.delete(w); }
     offen.clear();
-    abgesagte.clear();
     dateien.clear();
     vergessen();
     for (const teil of alleTeile()) aufnehmen(teil);
     for (const ebene of ebenen) ebene.redraw();
+    abgesagte.clear();   // erst danach: das Abraeumen der alten Kacheln sagt noch Auftraege der beendeten Helfer ab
   }
   const frischBald = () => { frischUhr ||= setTimeout(frischZeichnen, 200); };
   document.addEventListener("visibilitychange", () => {
@@ -2829,6 +2846,15 @@
             this._noPrune = !!ohneRaeumen;
           }
           this._setZoomTransforms(mitte, zoom);
+        },
+        // Leaflets redraw() nimmt den Zoom selbst als Kachelstufe und uebergeht _setView: Beim stufenlosen Zoom entstuenden Kacheln in
+        // krummen Stufen (Luecken im Bild). Darum legt es die Kacheln auf demselben Weg neu an wie ein Zoom.
+        redraw() {
+          if (!this._map) return this;
+          this._removeAllTiles();
+          this._tileZoom = undefined;
+          this._setView(this._map.getCenter(), this._map.getZoom());
+          return this;
         },
         createTile(wo, fertig) {
           const feld = document.createElement("canvas");

@@ -245,6 +245,15 @@
         }
         this._setZoomTransforms(mitte, zoom);
       },
+      // Leaflets redraw() legt Stuecke auch dann an, wenn weit herausgezoomt gar keine zu sehen sind, und zwar fuer die ganze Karte:
+      // Tausende Netze auf einmal. Darum entscheidet auch hier _setView.
+      redraw() {
+        if (!this._map) return this;
+        this._removeAllTiles();
+        this._tileZoom = undefined;
+        this._setView(this._map.getCenter(), this._map.getZoom());
+        return this;
+      },
       // Tieferes als die Ebene rueckt vom Rand herein: Ringsum gehoert so viel mehr dazu.
       _getTiledPixelBounds(mitte) {
         const b = L.GridLayer.prototype._getTiledPixelBounds.call(this, mitte), rand = b.getSize().multiplyBy((this._weite - 1) / 2);

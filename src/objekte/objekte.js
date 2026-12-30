@@ -27,7 +27,7 @@ export const SYSTEM = { art: "system", name: "Server" };
 
 // Was ein Client bekommt: die Huelle aus dem Vertrag, ohne die inneren Felder.
 export function ausgabe(o) {
-  const { war, geloescht, aenderung, ...rumpf } = o;
+  const { war, geloescht, aenderung, gehalten, ...rumpf } = o;
   const aus = { ...rumpf, aufbewahrung: o.typ === "notice" || o.daten.bis ? { art: "bis", bis: o.daten.bis } : o.typ === "death" || o.typ === "trace" ? { art: "kontingent" } : { art: "manuell" } };
   if (o.typ === "drawing") {
     const { p, ...daten } = o.daten;
@@ -205,7 +205,8 @@ export class Objekte {
       }
       if (!eintrag) continue;
       const laenge = JSON.stringify(eintrag).length;
-      if (menge + laenge > SEITE && menge) {
+      // Ohne Merkpunkt (nur Zeiten auf der Seite) gaebe es kein Weiterblaettern: Dann waechst diese Seite ueber das Mass.
+      if (menge + laenge > SEITE && menge && letzte !== null) {
         weiter = letzte;
         break;
       }

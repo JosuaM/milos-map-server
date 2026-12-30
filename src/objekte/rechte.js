@@ -123,7 +123,8 @@ export function gekuerzt(a, o) {
   // Wer die Zeit gemeldet hat und wie sicher sie ist, geht hoechstens das Team an.
   if (o.typ === "time") for (const feld of ["gemeldetVon", "vertrauen", "quellen"]) delete aus.daten[feld];
   if (o.typ === "time") delete aus.erstelltVon;
-  if (aus.daten.uebernommen && oeffentlich) aus.daten.uebernommen = aus.daten.uebernommen.map((p) => ({ name: p.name }));
+  // Uebernommen hat auch, wer nur ueber Discord angemeldet ist (Verwaltung): dessen Kennung geht nur das Team an.
+  if (aus.daten.uebernommen) aus.daten.uebernommen = aus.daten.uebernommen.map((p) => (!oeffentlich && /^[0-9a-f]{32}$/.test(p.id) ? p : { name: p.name }));
   for (const feld of ["uebernommenVon", "erledigtVon", "spieler", "sender", "empfaenger", "quelle", "gestartetVon", "beendetVon", "globalGeloeschtVon"]) {
     if (aus.daten[feld]) aus.daten[feld] = wer(aus.daten[feld]);
   }

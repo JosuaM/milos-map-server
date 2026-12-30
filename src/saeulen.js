@@ -153,13 +153,15 @@ export class Saeulen {
     return this.s.zeilen + this.neu.size < GRENZEN.zeilenAmTag;
   }
 
-  // false = kaputt, Verbindung zu. Zu schnell Geschicktes und nicht Erlaubtes faellt still weg.
+  // false = kaputt, Verbindung zu. { spaeter: Sekunden } = zu schnell oder Tagesgrenze: nichts angenommen, spaeter noch einmal.
+  // Nicht Erlaubtes faellt still weg.
   // ziel(d): Name der Dimension auf dem Server. erlaubt(art, d, cx, cz): darf der Chunk in dieser Art hinein?
   async nachricht(uuid, m, ziel, erlaubt) {
     const { d, c } = m || {};
     if (!DIMS.has(d) || !Array.isArray(c) || !c.length || c.length > GRENZEN.chunks) return false;
     for (const e of c) if (!Array.isArray(e) || e.length !== 4 || !ort(e[0]) || !ort(e[1]) || typeof e[2] !== "string" || typeof e[3] !== "string") return false;
-    if (!this.darf(uuid) || !this.frei()) return true;
+    if (!this.darf(uuid)) return { spaeter: 10 };
+    if (!this.frei()) return { spaeter: 3600 };
     const dim = ziel(d);
     for (const [cx, cz, ...arten] of c) {
       for (let art = 0; art < 2; art++) {

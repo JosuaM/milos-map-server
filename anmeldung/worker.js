@@ -127,7 +127,10 @@ const isNum = (v, max) => typeof v === "number" && Number.isFinite(v) && Math.ab
 async function readJson(request, max = 1500000) {
   const raw = await request.text();
   if (raw.length > max) fail("Die Anfrage ist zu groß.", 413);
-  try { return JSON.parse(raw || "{}"); } catch { return fail("Ungültige Daten."); }
+  let daten;
+  try { daten = JSON.parse(raw || "{}"); } catch { return fail("Ungültige Daten."); }
+  // Immer ein Objekt: "null" oder eine Zahl liefen sonst als Serverfehler (500) auf.
+  return daten && typeof daten === "object" ? daten : fail("Ungültige Daten.");
 }
 
 function checkObjekt(o) {
@@ -344,8 +347,10 @@ async function roleOf(env, id, session) {
 const DATEN = /^s26map\/((markers|areas)(_lule|_vyt3xx|_lotterkiwi)?|members_map|dorf|schloss)\.js$/;
 const FOTO = /^s26map\/fotos\/[A-Za-z0-9_-]{1,60}\.(webp|jpg)$/;
 
+// Kopfkommentare: Ein "//"-Kommentar endet in JavaScript auch an \r, U+2028 und U+2029. Darum gehoeren die nicht in die
+// Zeile, sonst stuende hinter ihnen Programmcode, den die Pruefung fuer Kommentar haelt.
 export function nurDaten(text) {
-  const rumpf = String(text).replace(/^(\s*\/\/[^\n]*\n)+/, "").trim();
+  const rumpf = String(text).replace(/^(\s*\/\/[^\n\r\u2028\u2029]*\r?\n)+/, "").trim();
   const teile = rumpf.split(/;\s*(?=window\.[A-Z0-9_]+ = )/);
   return teile.length > 0 && teile.every((teil) => {
     const m = /^window\.[A-Z0-9_]+ = ([\s\S]*?);?$/.exec(teil);
@@ -357,7 +362,7 @@ export function nurDaten(text) {
 const WALLPAPER = "assets/wallpaper.js";   // Hintergrundbilder der Startseite (Verwaltung, Reiter Galerie)
 
 export function nurWallpaper(text) {
-  const m = /^(?:\s*\/\/[^\n]*\n)*\s*window\.INSEL_WALLPAPER = (\[[\s\S]*?\]);\s*$/.exec(String(text));
+  const m = /^(?:\s*\/\/[^\n\r\u2028\u2029]*\r?\n)*\s*window\.INSEL_WALLPAPER = (\[[\s\S]*?\]);\s*$/.exec(String(text));
   if (!m) return false;
   try {
     const bilder = JSON.parse(m[1]);
@@ -565,7 +570,7 @@ export default {
         const marker = r.markers.find((m) => m.id === match[1]);
         if (!marker) return json({ error: "Diesen Marker gibt es nicht." }, 404);
         if (!r.all && !r.own.includes(marker.id)) return json({ error: "Das ist nicht dein Marker." }, 403);
-        const body = await request.json().catch(() => ({}));
+        const body = await readJson(request, 2000);
         const all = await names();
         const eintrag = { ...all[marker.id] };
         if ("name" in body) {
@@ -576,7 +581,7 @@ export default {
         }
         if ("x" in body || "z" in body) {
           const x = Math.round(Number(body.x)), z = Math.round(Number(body.z));
-          if (!isNum(x, 30000000) || !isNum(z, 30000000) || body.x === "" || body.z === "") return json({ error: "Ungültige Position." }, 400);
+          if (!isNum(x, 30000000) || !isNum(z, 30000000) || body.x === "" || body.z === "" || body.x === null || body.z === null) return json({ error: "Ungültige Position." }, 400);
           if (x === marker.coordX && z === marker.coordZ) delete eintrag.pos;
           else eintrag.pos = { x, z, ox: marker.coordX, oz: marker.coordZ };
         }

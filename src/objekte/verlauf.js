@@ -131,11 +131,11 @@ export class Verlauf {
       Object.assign(aus, { welt: e.welt ?? null, dimension: dimension(e.dimension), x: koordinate(e.x), z: koordinate(e.z) });
       if (e.y !== undefined && e.y !== null) aus.y = koordinate(e.y);
       if (e.typ === "block_setzen" || e.typ === "block_entfernen") {
-        if (!BLOCK.test(e.block)) return null;
+        if (typeof e.block !== "string" || !BLOCK.test(e.block)) return null;
         aus.block = e.block;
       } else if (e.typ === "aktion") {
         if (!details) return null;
-        if (e.block !== undefined && BLOCK.test(e.block)) aus.block = e.block;
+        if (typeof e.block === "string" && BLOCK.test(e.block)) aus.block = e.block;
       }
       return aus;
     } catch {

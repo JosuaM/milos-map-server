@@ -58,7 +58,7 @@ export const ort = (o) => {
   return { x: koordinate(o.x), y: hoehe(o.y), z: koordinate(o.z) };
 };
 const kennung = (v, was = "ID") => (typeof v === "string" && /^[a-z0-9_-]{1,80}$/i.test(v) ? v : falsch(was));
-const farbe = (v) => (v === undefined || v === null || v === "" ? undefined : /^#[0-9a-fA-F]{6}$|^[a-z]{1,20}$/.test(v) ? v : falsch("Farbe"));
+const farbe = (v) => (v === undefined || v === null || v === "" ? undefined : typeof v === "string" && /^#[0-9a-fA-F]{6}$|^[a-z]{1,20}$/.test(v) ? v : falsch("Farbe"));
 const nurBekannte = (daten, felder) => {
   for (const k of Object.keys(daten)) if (!felder.includes(k)) falsch("unbekanntes Feld " + k);
 };

@@ -129,6 +129,8 @@ export const GRENZEN = {
   beitrittZufallMs: 120000,        // so lange gilt die Zufallszahl des Beitritts
   beitrittZufaelle: 256,           // hoechstens so viele unbenutzte Zufallszahlen gleichzeitig; die aelteste weicht
   zuseherJeIp: 30,                  // Zusehende je Netzadresse, damit nicht einer alle Plaetze belegt
+  zuseherNeuStoss: 60,              // neue Zuseher-Verbindungen je Netzadresse sofort (jede bekommt alles Uneingebaute) ...
+  zuseherNeuAlleMs: 2000,           // ... danach eine alle zwei Sekunden
   // Freistufe: 20 eingehende Nachrichten = 1 Anfrage. Weit ueber allem, was eine Mod schickt (Teile 6, Orte 4, Abgleich 6 je s).
   nachrichtenStoss: 1500,           // Nachrichten je UUID sofort ...
   nachrichtenJeSekunde: 25,         // ... danach so viele je Sekunde ...
@@ -481,6 +483,7 @@ export class Karte extends DurableObject {
     this.orteZuletzt = 0;
     this.nachrichtenEimer = new Map();  // UUID oder Discord-ID -> Stand der Nachrichtenbremse
     this.verbindenEimer = new Map();    // UUID -> Stand der Verbindungsbremse (p=4)
+    this.zusehenEimer = new Map();      // Netzadresse (Kennzeichen) -> Bremse fuer neue Zuseher
     this.berichtTag = { tag: "", n: 0 };
     this.kette = Promise.resolve(); // Nachrichten nacheinander, damit die Reihenfolge der Teile bleibt
     this.frisch = { e: 0, r: 0, spalten: new Map() };  // eben angenommene Spalten, gegen doppelt Gemeldetes
@@ -863,6 +866,7 @@ export class Karte extends DurableObject {
     const ip = !sendet && request.headers.get("CF-Connecting-IP");
     const vonDort = ip ? "ip:" + (await abdruck(ip)).slice(0, 24) : "";
     if (vonDort && this.ctx.getWebSockets(vonDort).length >= GRENZEN.zuseherJeIp) return new Response("Voll", { status: 503 });
+    if (vonDort && !this.eimerFrei(this.zusehenEimer, vonDort, GRENZEN.zuseherNeuStoss, GRENZEN.zuseherNeuAlleMs)) return new Response("Zu oft", { status: 429 });
     if (sendet ? !this.platzFuerSender() : this.zuseher().length >= GRENZEN.zuseher) return new Response("Voll", { status: 503 });
     const [drueben, ws] = Object.values(new WebSocketPair());
     const objekte = !sendet && url.searchParams.get("objekte") === "1";
@@ -1258,6 +1262,8 @@ export class Karte extends DurableObject {
           && cz * 16 <= g.z2 && cz * 16 + 15 >= g.z1 && (art === "i" || g.oberflaeche !== false));
         const heil = await this.saeulen.nachricht(a.uuid, m.saeulen, ziel, (art, d, cx, cz) => erlaubt(d, cx, cz) && (art === "a" || innen(d, cx, cz)) && !verborgen(art, d, cx, cz));
         if (!heil) return raus(4000, "ungueltig");
+        // Nur wer darum bittet: Aeltere Mods hielten jede unbekannte Antwort fuer die auf ihr laufendes Teil.
+        if (heil.spaeter && m.saeulen.antwort === true) json(ws, { saeulenSpaeter: heil.spaeter });
         if (this.saeulen.neu.size) await this.einbau.wecker();
         return;
       }
@@ -1505,7 +1511,7 @@ export class Karte extends DurableObject {
   async annehmen(a, t, geschuetzt, rest, um, genannt, jetzt) {
     const { tex } = rest;
     let { dims, koerper } = rest;
-    const m = geschuetzt ? this.gm : this.m, puffer = geschuetzt ? this.gpuffer : this.puffer;
+    const m = geschuetzt ? this.gm : this.m;
     const tag = new Date(jetzt).toISOString().slice(0, 10);
     if (m.tag !== tag) { m.tag = tag; m.heute = 0; }
     this.kachelnZaehlen(t, dims, koerper, jetzt);
@@ -1553,7 +1559,8 @@ export class Karte extends DurableObject {
     m.bytes += teil.length;
     m.heute++;
     for (const [spalte, wert] of neu.werte) this.frisch.spalten.set(spalte, { wert, zeit: jetzt });
-    puffer.push({ nr, zeit: jetzt, uuid: a.uuid, name: a.name, teil });
+    // Den Puffer erst hier holen: Waehrend oben gewartet wird, kann schreiben() ihn geleert und ersetzt haben.
+    (geschuetzt ? this.gpuffer : this.puffer).push({ nr, zeit: jetzt, uuid: a.uuid, name: a.name, teil });
     this.pufferBytes += teil.length;
     this.verw.merken(a.uuid, a.name, jetzt, dims, koerper);
     if (!geschuetzt) {
@@ -1767,6 +1774,7 @@ export class Karte extends DurableObject {
     this.tempo.clear();
     this.nachrichtenEimer.clear();
     this.verbindenEimer.clear();
+    this.zusehenEimer.clear();
     Object.assign(this.gm, { e: neueEpoche(), nr: 0, bytes: 0 });
     this.g.sql.exec("DELETE FROM teile");
     this.g.sql.exec("UPDATE meta SET e = ?, nr = 0, bytes = 0 WHERE id = 1", this.gm.e);
