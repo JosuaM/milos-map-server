@@ -222,6 +222,7 @@ function nameZu(uuid) {
 }
 
 function zeichnen() {
+  el("altUeberallTeil").hidden = !darfBesitzer();
   if (stand.wartet === "voll") melde("Für heute ist Schluss. Der Server räumt später von allein weiter auf.");
   else if (stand.offen) melde("Wird aufgeräumt …");
   else melde("");

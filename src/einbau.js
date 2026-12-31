@@ -347,8 +347,13 @@ export class Einbau {
     }
     const intervall = this.historieIntervall();
     if (!intervall) return 0;
-    const m = this.sql.exec("SELECT geaendert, letzter, warten FROM karten_historie_meta WHERE id = 1").one();
-    if (this.sql.exec("SELECT 1 FROM karten_historie_lauf").toArray().length) return Math.max(1, m.warten);
+    // Gefragt wird bei jedem Teil (wecker): gemerkt bis zur naechsten Aenderung, sonst kostet es Millionen gelesene Zeilen.
+    this.historie ??= {
+      ...this.sql.exec("SELECT geaendert, letzter, warten FROM karten_historie_meta WHERE id = 1").one(),
+      lauf: this.sql.exec("SELECT 1 FROM karten_historie_lauf").toArray().length > 0,
+    };
+    const m = this.historie;
+    if (m.lauf) return Math.max(1, m.warten);
     if (!m.geaendert || m.geaendert <= m.letzter) return 0;
     return Math.max(m.warten, (m.letzter || m.geaendert) + intervall);
   }
@@ -365,6 +370,7 @@ export class Einbau {
       console.error("Geschichte:", fehler);
       if (this.zeit) return this.zeit.pause(jetzt + (fehler instanceof Voll ? WIEDER.voll : ZEIT.pauseMs), fehler);
       this.sql.exec("UPDATE karten_historie_meta SET warten = ? WHERE id = 1", jetzt + (fehler instanceof Voll ? WIEDER.voll : HISTORIE.pauseMs));
+      this.historie = null;
     }
   }
 
@@ -399,6 +405,7 @@ export class Einbau {
     if (this.k.m.e !== e) return;
     if (offen.length > geschafft) {
       this.sql.exec("INSERT OR REPLACE INTO karten_historie_lauf VALUES (1, ?, ?, ?, ?, ?)", lauf.stempel, lauf.zeit, e, JSON.stringify(dims), lauf.bytes);
+      this.historie = null;
       return;
     }
     for (const [dim, d] of Object.entries(dims)) {
@@ -415,10 +422,12 @@ export class Einbau {
       this.sql.exec("DELETE FROM karten_historie_lauf");
       this.sql.exec("UPDATE karten_historie_meta SET letzter = ?, warten = 0 WHERE id = 1", lauf.zeit);
     });
+    this.historie = null;
     // Nur die neuesten Checkpoints behalten, nach Anzahl und nach Groesse.
     let summe = 0;
-    const weg = this.sql.exec("SELECT stempel, bytes FROM karten_historie ORDER BY stempel DESC").toArray()
-      .filter((z, i) => (summe += z.bytes) > this.anteil(HISTORIE.bytes, GESAMT.geschichte) && i > 0 || i >= HISTORIE.anzahl);
+    const weg = this.sql.exec("SELECT stempel, bytes, datum FROM karten_historie ORDER BY stempel DESC").toArray()
+      .filter((z, i) => (summe += z.bytes) > this.anteil(HISTORIE.bytes, GESAMT.geschichte) && i > 0 || i >= HISTORIE.anzahl)
+      .filter((z) => this.k.sicherung?.bis(Date.parse(z.datum.replace(" ", "T") + "Z")) !== false);
     for (const { stempel } of weg.slice(-2)) {
       let cursor;
       do {
@@ -495,7 +504,8 @@ export class Einbau {
   async wecker() {
     const k = this.k;
     if (this.art && !this.s.faellig && (k.puffer.length || this.sql.exec("SELECT 1 FROM teile LIMIT 1").toArray().length)) this.faellig(Date.now() + this.takt);
-    let zeit = Math.min(k.puffer.length || k.abgleich.neu.size || k.biome?.neu.size || k.saeulen?.neu.size ? Date.now() + k.buendelMs : Infinity, k.verw.weckzeit());
+    // protokollNeu haelt den Wecker wach, damit das Protokoll nicht mit dem Objekt einschlaeft (speichern.js).
+    let zeit = Math.min(k.puffer.length || k.abgleich.neu.size || k.biome?.neu.size || k.saeulen?.neu.size || k.verw.protokollNeu ? Date.now() + k.buendelMs : Infinity, k.verw.weckzeit());
     // Das Alter je Chunk darf laenger warten (alter.js).
     if (k.alter.neu.size) zeit = Math.min(zeit, Math.max(Date.now() + k.buendelMs, k.alter.seit + ALTER_MS));
     if (this.art && this.s.faellig) zeit = Math.min(zeit, this.s.faellig);
@@ -505,7 +515,10 @@ export class Einbau {
     if (kopie) zeit = Math.min(zeit, Math.max(Date.now() + 15000, kopie));
     if (zeit === Infinity) return;
     const gestellt = await k.ctx.storage.getAlarm();
-    if (gestellt === null || gestellt > zeit) await k.ctx.storage.setAlarm(zeit);
+    if (gestellt === null || gestellt > zeit) {
+      k.verbrauch?.weckerGestellt();
+      await k.ctx.storage.setAlarm(zeit);
+    }
   }
 
   wennFaellig() {
@@ -514,7 +527,7 @@ export class Einbau {
   }
 
   nacheinander(was) {
-    const lauf = this.kette.then(was);
+    const lauf = this.kette.then(was).finally(() => this.zaehlerSichern());
     this.kette = lauf.catch(() => {});
     return lauf;
   }
@@ -567,8 +580,11 @@ export class Einbau {
       nimm(z, z.vorher, z.vorherBytes);
       tun.push(["UPDATE kacheln SET vorher = 0, vorherBytes = 0 WHERE dim = ? AND name = ?", z.dim, z.name]);
     });
+    // Die am laengsten unveraenderten Kacheln sind echte Daten: Verlangt die Karte eine Sicherung, nur kopierte (sicherung.js).
+    // Aufgehobene und vorherige Fassungen oben sind nie ein Verlust, der Inhalt steckt in der aktuellen Kachel.
+    const geschuetzt = this.opt.wurzel === "geschuetzt";
     durch("SELECT dim, name, v, bytes FROM kacheln WHERE v > 0 AND neu = 0 ORDER BY v", (z) => {
-      if (behalten.has(`${z.dim}/${z.name}`)) return;
+      if (behalten.has(`${z.dim}/${z.name}`) || this.k.sicherung?.kachel(geschuetzt, e, z.v) === false) return;
       nimm(z, z.v, z.bytes);
       tun.push(["DELETE FROM kacheln WHERE dim = ? AND name = ?", z.dim, z.name]);
       vergessen.push(z);
@@ -584,7 +600,7 @@ export class Einbau {
       this.staende = null;
       if (vergessen.length) console.warn(`Speicher knapp: ${vergessen.length} alte Kachel(n) entfernt`);
     }
-    if (this.belegt() - frei + bytes > g.bytes) throw new Voll("Speichergrenze");
+    if (this.belegt() - frei + bytes > g.bytes) throw new Voll(this.k.sicherung?.pflicht ? "Speichergrenze (ohne Sicherung wird nichts geloescht)" : "Speichergrenze");
   }
 
   // Zaehlt EINEN schreibenden Aufruf, bevor er losgeht. Zaehlt eher zu viel als zu wenig.
@@ -596,6 +612,15 @@ export class Einbau {
     if (this.summe !== null) this.summe += bytes;
     s.schreiben++;
     s.heute++;
+    this.zaehlerNeu = true;
+  }
+
+  // Eine Zeile je Schritt statt je Aufruf (speichern.js ruft das nach dem Wecken). Schlaeft das Objekt vorher ein, fehlen
+  // hoechstens die Aufrufe dieses Schritts.
+  zaehlerSichern() {
+    if (!this.zaehlerNeu) return;
+    this.zaehlerNeu = false;
+    const s = this.s;
     this.sql.exec("UPDATE einbau SET monat = ?, schreiben = ?, tag = ?, heute = ? WHERE id = 1", s.monat, s.schreiben, s.tag, s.heute);
   }
 
@@ -791,6 +816,7 @@ export class Einbau {
     if (Object.values(geaendert).some((k) => Object.keys(k).length)) {
       // Der erste Checkpoint zaehlt ab der ersten Aenderung: Sonst schoebe ihn jede weitere vor sich her.
       this.sql.exec("UPDATE karten_historie_meta SET geaendert = ?1, letzter = CASE WHEN letzter = 0 THEN ?1 - 1 ELSE letzter END WHERE id = 1", Date.now());
+      this.historie = null;
     }
     // Laeuft gerade ein Auftrag der Verwaltung, kann in diesen Kacheln stehen, was weg soll: nichts nennen, danach laden alle neu.
     if (!k.verw.teileOffen()) this.nennen(geaendert);
@@ -814,13 +840,14 @@ export class Einbau {
   }
 
   // Fuer die Verwaltung: Welche Kacheln ("dim/x_z") ein Auftrag anfassen muss. Ein halb fertiger Einbau faengt danach von vorn an.
-  betroffen(auftrag) {
+  betroffen(auftrag, nur = null) {
     if (!this.env.KACHELN || !this.karte) return [];
-    const g = auftrag.gebiet, treffer = new Set();
+    const g = auftrag.gebiet || auftrag.altdaten, treffer = new Set();
     const passt = (z, ...wer) => {
       if (!g) return wer.some((w) => w && w.includes(`"${auftrag.uuid}"`));
       const [tx, tz] = z.name.split("_").map(Number);
-      return ohneHoehle(z.dim) === g.dim && !!trifft(g, z.dim) && tx * 256 <= g.x2 && tx * 256 + 255 >= g.x1 && tz * 256 <= g.z2 && tz * 256 + 255 >= g.z1;
+      return ohneHoehle(z.dim) === g.dim && !!trifft(g, z.dim) && tx * 256 <= g.x2 && tx * 256 + 255 >= g.x1 && tz * 256 <= g.z2 && tz * 256 + 255 >= g.z1
+        && (!nur || nur(z.dim, tx, tz));
     };
     for (const z of this.sql.exec("SELECT dim, name, wer, neuWer FROM kacheln").toArray()) if (passt(z, z.wer, z.neuWer)) treffer.add(`${z.dim}/${z.name}`);
     for (const z of this.sql.exec("SELECT dim, name, wer FROM alt").toArray()) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);

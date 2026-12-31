@@ -36,19 +36,20 @@
 // den noch nicht eingebauten Teilen, dann Kachel fuer Kachel aus R2 samt alter Fassungen. Zusehende bekommen nichts aus einem
 // ausgeblendeten Gebiet: Neues wird bei der Annahme verworfen, Kacheln mit offenem Auftrag werden nicht genannt.
 // Danach steigt r, und alle offenen Karten laden von vorn.
-import { STUNDE0 } from "./alter.js";
+import { STUNDE0, ALT, ENTFERNT } from "./alter.js";
 import { migrieren } from "./migration.js";
 import { zeile } from "./objekte/typen.js";
 import { Voll } from "./einbau.js";
 import { abdruck, auspacken, hex, packen, verbinden } from "./bytes.js";
 import { ohneHoehle, trifft, zusammen, imBereich } from "./hoehlen.js";
-import { finden, lobbyEingabe, ohnePort, pruefen as weltenPruefen, wirksam, zielDim } from "./welten.js";
+import { finden, lobbyEingabe, ohnePort, pruefen as weltenPruefen, wirksam, projektFlaechen, zielDim } from "./welten.js";
 
-const GRENZEN = { verlauf: 300, spieler: 2000, gebiete: 200, kachelnJeSchritt: 4, team: 25, zugaenge: 1000, zugaengeJeSpieler: 3, mitglieder: 500, helfer: 100 };
+const GRENZEN = { verlauf: 300, spieler: 2000, gebiete: 200, kachelnJeSchritt: 4, team: 25, zugaenge: 1000, zugaengeJeSpieler: 3, mitglieder: 500, helfer: 100,
+  altdatenSeite: 2048, altdatenKopieMs: 48 * 3600000 };
 // Was davon steht im Audit (Vertrag Etappe 3, 10.7).
 const BLOCKGRUPPEN = ["chests", "signs", "banners", "heads", "switches"];
 const AUDIT = new Set(["bloecke_aus", "besitzer", "team", "team_weg", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "schluessel",
-  "mitglied", "mitglied_weg", "helfer", "webleser_ablehnen", "migration", "sicherung"]);
+  "altdaten", "mitglied", "mitglied_weg", "helfer", "webleser_ablehnen", "migration", "sicherung"]);
 const WIEDER = { fehler: 60000, voll: 6 * 3600000 };
 // Ueber "verwalten": nur was zur Karte gehoert. Postfach, Verlauf, Tod und Zeit bleiben auf ihren eigenen Wegen.
 const OBJEKT_ARTEN = ["waypoint_set", "waypoint", "task", "notice", "event", "zone", "drawing", "board", "foto", "area"];
@@ -407,7 +408,7 @@ export class Verwaltung {
     }
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
-    const TEAM = new Set(["stand", "verkehr", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
+    const TEAM = new Set(["stand", "verkehr", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "altdaten", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
     const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten", "bloecke_aus"].includes(was) : rolle === "team" && TEAM.has(was);
     const nein = { status: 403, daten: { fehler: "kein Recht" } };
     if (!darf) return nein;
@@ -429,7 +430,7 @@ export class Verwaltung {
   // gilt der Abgleich nicht mehr: Was ausserhalb der alten Gebiete lag, wird dann wieder verlangt. Verbundene Mods werden getrennt,
   // damit sie die neuen Gebiete sofort holen (sonst erst nach 10 Minuten, und bis dahin gemeldete Chunks gaelten als vollstaendig).
   gebiete(karte) {
-    const liste = wirksam(this.welten(karte), this.vorgabeWelten(karte));
+    const liste = wirksam(this.welten(karte), this.vorgabeWelten(karte), this.projekte());
     const zeichen = JSON.stringify([2, liste && liste.map((w) => [w.praefix, w.gebiete.map((g) => [g.dim, g.x1, g.z1, g.x2, g.z2, g.hoehe])])]);
     if (zeichen !== this.v.gebieteStand) {
       this.k.abgleich.vergessen();
@@ -440,6 +441,45 @@ export class Verwaltung {
       if (!erstmals) this.trennen((b) => b.schritt === 2, 1012, "Gebiete neu");
     }
     return liste;
+  }
+
+  // Die Projektflaechen der Karte (welten.js), gemerkt bis sich ein Objekt aendert.
+  projekte() {
+    const ablage = this.k.kanal?.ablage;
+    if (!ablage) return [];
+    if (this.projektStand !== ablage.stand) {
+      this.projektStand = ablage.stand;
+      this.projektListe = projektFlaechen(ablage.lebende("area"));
+    }
+    return this.projektListe;
+  }
+
+  // Die Flaechen, die Besucher nicht sehen: Projektflaechen, die ausgeschaltet sind, unter den Namen ihrer Dimensionen.
+  verborgeneFlaechen(karte) {
+    const welten = this.welten(karte) || [];
+    return this.projekte().filter((p) => !p.sichtbar).flatMap((p) => {
+      const w = welten.find((x) => x.id === p.welt);
+      if (!w) return [];
+      return [{ name: p.name, dim: zielDim(w, "overworld"), x1: p.x1, z1: p.z1, x2: p.x2, z2: p.z2 },
+        { name: p.name, dim: zielDim(w, "nether"), x1: Math.floor(p.x1 / 8), z1: Math.floor(p.z1 / 8), x2: Math.floor(p.x2 / 8), z2: Math.floor(p.z2 / 8) }];
+    });
+  }
+
+  // Der Gruss fuer Besucher: ohne Kacheln (256 x 256 Bloecke), die nur eine ausgeschaltete Projektflaeche zeigen.
+  fuerBesucher(karte, gruss) {
+    const aus = this.verborgeneFlaechen(karte);
+    if (!aus.length) return gruss;
+    const offen = (this.gebiete(karte) || []).flatMap((w) => w.gebiete.map((g) => ({ ...g, dim: zielDim(w, g.dim) })));
+    const trifft = (liste, dim, x, z) => liste.some((g) => g.dim === dim && x <= g.x2 && x + 255 >= g.x1 && z <= g.z2 && z + 255 >= g.z1);
+    const k = {};
+    for (const [dim, kacheln] of Object.entries(gruss.k)) {
+      k[dim] = Object.fromEntries(Object.entries(kacheln).filter(([name]) => {
+        const [x, z] = name.split("_").map((n) => Number(n) * 256);
+        return !trifft(aus, dim, x, z) || trifft(offen, dim, x, z);
+      }));
+    }
+    // Die Namen: damit die Webseite auch deren Karte im Menue weglaesst.
+    return { ...gruss, k, ausgeblendet: [...new Set(aus.map((f) => f.name))] };
   }
 
   gesperrt(uuid) {
@@ -519,7 +559,11 @@ export class Verwaltung {
     // Teile zuerst, von allen Auftraegen: Solange das offen ist, bekommt niemand Bestand.
     const auftrag = this.v.auftraege.find((a) => a.teile && a.wartet <= jetzt) || this.v.auftraege.find((a) => a.wartet <= jetzt);
     if (!auftrag) return;
-    const weg = wegFuer(auftrag), saubere = [];
+    const a = auftrag.altdaten, saubere = [];
+    // Nur Xaero: Was in dem Gebiet seither jemand selbst gesehen hat, bleibt.
+    const weg = a ? (uuid, dim, x, z) => imRechteck(a, dim, x, z) && (!a.nurXaero || this.k.alter.wert(a.dim, x >> 4, z >> 4) === ALT) : wegFuer(auftrag);
+    // Nur Kacheln anfassen, in denen es etwas zu entfernen gibt.
+    const nur = a?.nurXaero ? (dim, tx, tz) => { for (let i = 0; i < 256; i++) if (this.k.alter.wert(a.dim, tx * 16 + (i & 15), tz * 16 + (i >> 4)) === ALT) return true; return false; } : null;
     let neu = false;
     // Nur was wirklich gesaeubert wurde, wird wieder verlangt: Vergaesse der Abgleich nach jedem Schritt die ganze Karte, schickten alle
     // Mods immer wieder alles von vorn.
@@ -538,8 +582,8 @@ export class Verwaltung {
           this.k.abgleich.vergessenKachel(dim, ...name.split("_").map(Number));
         }
         this.k.abgleich.speichern();
-        auftrag.offen = this.k.einbau.betroffen(auftrag);
-        if (this.k.geinbau.s.name) auftrag.goffen = this.k.geinbau.betroffen(auftrag);
+        auftrag.offen = this.k.einbau.betroffen(auftrag, nur);
+        if (this.k.geinbau.s.name) auftrag.goffen = this.k.geinbau.betroffen(auftrag, nur);
         auftrag.teile = false;
         neu = true;
         this.speichern();
@@ -553,7 +597,10 @@ export class Verwaltung {
       }
       auftrag.wartet = 0;
       auftrag.fehler = "";
-      if (!auftrag.offen.length && !auftrag.goffen?.length) this.v.auftraege.splice(this.v.auftraege.indexOf(auftrag), 1);
+      if (!auftrag.offen.length && !auftrag.goffen?.length) {
+        if (a) this.vormerken(a);
+        this.v.auftraege.splice(this.v.auftraege.indexOf(auftrag), 1);
+      }
     } catch (fehler) {
       const voll = fehler instanceof Voll;
       console.error("Verwaltung:", fehler);
@@ -575,6 +622,14 @@ export class Verwaltung {
         if (Object.keys(k).length) einbau.nennen(k);
       }
     }
+  }
+
+  // Altdaten sind aus den Kacheln: In einem Gebiet bleibt vorgemerkt, dass kein Import sie zurueckbringt; ueberall (ohne Vormerken)
+  // darf der naechste Import die Chunks neu fuellen.
+  vormerken(a) {
+    this.k.alter.je(a.dim, a.x1 >> 4, a.z1 >> 4, a.x2 >> 4, a.z2 >> 4, (cx, cz, wert) =>
+      (a.nurXaero ? wert === ALT : wert <= a.ab) ? (a.sperren ? ENTFERNT : 0) : undefined);
+    this.k.ctx.storage.transactionSync(() => this.k.alter.speichern());
   }
 
   // Zurueck: die Kacheln ("dim/x_z"), aus deren wartenden Teilen etwas wegfiel.
@@ -706,7 +761,7 @@ export class Verwaltung {
   // Zurueck: {status, daten} - fehlt status, ist es 200. Die meisten Befehle antworten mit dem neuen Stand.
   async befehl(m, karte, host, inReihe = false, wer = { art: "betreiber", name: "Betreiber", rolle: "betreiber" }) {
     const r = await this.ausfuehren(m, karte, host, inReihe, wer);
-    if (AUDIT.has(m.was) && !r.daten.fehler && !(m.was === "migration" && m.trocken !== false)) {
+    if (AUDIT.has(m.was) && !r.daten.fehler && !((m.was === "migration" || m.was === "altdaten") && m.trocken !== false)) {
       const { rolle, ...akteur } = wer;
       this.k.kanal.ablage.audit("verwaltung." + m.was, akteur, { uuid: m.uuid || m.name || undefined, discord: m.discord || undefined, teil: m.teil || undefined, id: m.id });
     }
@@ -888,6 +943,43 @@ export class Verwaltung {
           this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
           this.speichern();
         });
+        if (!inReihe) await this.lauf;
+        await this.weiter(inReihe);
+        break;
+      }
+      // Altdaten entfernen: falsch uebernommene Xaero-Chunks (was "xaero": nie selbst gesehene) oder alles in einem Gebiet. Erst
+      // zaehlen (trocken), dann mit der gezaehlten Zahl bestaetigen. Ohne Gebiet: alle Xaero-Chunks der Dimension (nicht fuers Team),
+      // ohne Vormerken, damit ein neuer Import sie richtig fuellt.
+      case "altdaten": {
+        const ecken = [m.x1, m.z1, m.x2, m.z2], ueberall = ecken.every((n) => n === undefined);
+        if (typeof m.dim !== "string" || !/^[a-z_]{1,32}$/.test(m.dim) || !["xaero", "alles"].includes(m.umfang)) return ungueltig;
+        if (!ueberall && !ecken.every((n) => Number.isInteger(n) && Math.abs(n) <= 30000000)) return ungueltig;
+        if (ueberall && m.umfang !== "xaero") return ungueltig;
+        if (ueberall && wer.rolle === "team") return { status: 403, daten: { fehler: "kein Recht" } };
+        const a = { dim: m.dim, x1: -30000000, z1: -30000000, x2: 30000000, z2: 30000000, nurXaero: m.umfang === "xaero", sperren: !ueberall };
+        if (!ueberall) {
+          // Auf ganze Chunks: Der Server merkt sich die Herkunft je Chunk.
+          Object.assign(a, { x1: Math.min(m.x1, m.x2) >> 4 << 4, z1: Math.min(m.z1, m.z2) >> 4 << 4,
+            x2: (Math.max(m.x1, m.x2) >> 4 << 4) + 15, z2: (Math.max(m.z1, m.z2) >> 4 << 4) + 15 });
+          if (a.x2 - a.x1 >= GRENZEN.altdatenSeite || a.z2 - a.z1 >= GRENZEN.altdatenSeite) return { status: 400, daten: { fehler: "Gebiet zu gross" } };
+        }
+        let fehler = null, chunks = 0;
+        await reihe(() => {
+          k.alter.je(a.dim, a.x1 >> 4, a.z1 >> 4, a.x2 >> 4, a.z2 >> 4, (cx, cz, wert) => { if (a.nurXaero ? wert === ALT : wert !== ENTFERNT) chunks++; });
+          if (m.trocken !== false) return;
+          if (this.v.auftraege.some((x) => x.altdaten)) fehler = "laeuft schon";
+          else if (!Number.isInteger(m.anzahl) || chunks > m.anzahl * 1.1 + 16) fehler = "Zahl hat sich geaendert, bitte neu pruefen";
+          // Ohne Weg zurueck wird nichts entfernt: Die Kopie des Betreibers muss frisch sein.
+          else if (!k.sicherung.bis(Date.now() - GRENZEN.altdatenKopieMs)) fehler = "keine frische Kopie";
+          else {
+            a.ab = Math.floor(Date.now() / 3600000) - STUNDE0;
+            k.saeulen?.loeschen({ gebiet: a, nur: a.nurXaero ? (x, z) => k.alter.wert(a.dim, x >> 4, z >> 4) === ALT : null });
+            this.v.auftraege.push({ altdaten: a, teile: true, offen: [], wartet: 0, fehler: "" });
+            this.speichern();
+          }
+        });
+        if (fehler) return { status: 400, daten: { fehler } };
+        if (m.trocken !== false) return { daten: { altdaten: { chunks } } };
         if (!inReihe) await this.lauf;
         await this.weiter(inReihe);
         break;

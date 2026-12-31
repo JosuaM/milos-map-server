@@ -71,18 +71,25 @@ export const ortMethoden = {
   taktMelden(ohne) {
     const offen = (art) => this.ctx.getWebSockets(art).filter((ws) => ws !== ohne).map((ws) => [ws, ws.deserializeAttachment()]);
     const senden = offen("senden").filter(([, a]) => !a.weg);
-    const neue = senden.filter(([, a]) => a.schritt === 2 && a.p >= 4 && a.positionen);
+    const neue = senden.filter(([, a]) => a.schritt === 2 && a.p >= 4 && (a.positionen || a.takte));
     if (!neue.length) return;
+    const bremse = this.verbrauch.bremse;
     const mitglieder = offen("mitglieder").map(([, a]) => a).filter((a) => a.schritt === 2 && !a.weg && a.orte !== false && this.vollDarf(a));
     const spieler = new Set(senden.filter(([, a]) => a.ort).map(([, a]) => a.uuid)).size;
     const schnell = Math.min(GRENZEN.ortTaktMaxMs, Math.max(GRENZEN.ortTaktMs, spieler * GRENZEN.ortTaktJeSpielerMs));
     for (const [ws, a] of neue) {
-      // Der eigene Kanal der Mod zaehlt nicht: Sie kennt ihren Ort selbst.
-      const sieht = mitglieder.some((m) => !(m.spiel && m.uuid === a.uuid));
-      const takt = sieht ? schnell : GRENZEN.ortTaktRuheMs;
-      if (takt === a.takt) continue;
-      ws.serializeAttachment({ ...a, takt });
-      json(ws, { ortTakt: takt });
+      const neu = {};
+      if (a.positionen) {
+        // Der eigene Kanal der Mod zaehlt nicht: Sie kennt ihren Ort selbst.
+        const sieht = mitglieder.some((m) => !(m.spiel && m.uuid === a.uuid));
+        const takt = Math.max(sieht ? schnell : GRENZEN.ortTaktRuheMs, bremse.ortTakt);
+        if (takt !== a.takt) neu.ortTakt = takt;
+      }
+      // Gebremst: neue Mods schicken auch Kartenteile seltener (verbrauch.js), 0 hebt das wieder auf.
+      if (a.takte && (a.sende || 0) !== bremse.sendeTakt) neu.sendeTakt = bremse.sendeTakt;
+      if (neu.ortTakt === undefined && neu.sendeTakt === undefined) continue;
+      ws.serializeAttachment({ ...a, takt: neu.ortTakt ?? a.takt, sende: neu.sendeTakt ?? a.sende });
+      json(ws, neu);
     }
   },
 

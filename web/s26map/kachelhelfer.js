@@ -16,6 +16,12 @@
   const RAUMZAHL = 9;   // Zahlen je Ecke, siehe saeulen.js
   const KACHELN_HOECHSTENS = 250;   // so viele Bilder uebereinander kann jede Grafikkarte
   const DURCHSICHTIG = /glass|(^|:|_)ice$|slime_block|honey_block/;
+  // Ein voller Wuerfel: ohne eigene Quader, oder einer, dem nur ein Merkzeichen fuer sein Aussehen beiliegt (wie Pillars.cube).
+  const wuerfel = (q) => !q.length || q.length === 2 && q[0].join() === "0,0,0,16,16,16";
+  // Aufgeschnitten reicht das Raeumliche hoechstens so weit unter den Schnitt: Tiefere Schaechte zoegen ihre Waende sonst als lange Striche
+  // quer ueber das Bild (wie CUT_DEPTH in MapPiece.java). Die Schattierung des flachen Bildes bleibt, wie sie ist.
+  const SCHNITT_TIEF = 24;
+  const kuerzen = (s, grenze) => s.filter((r) => r.oben >= grenze).map((r) => (r.oben - r.zahl + 1 < grenze ? { ...r, zahl: r.oben - grenze + 1 } : r));
   async function raumstueck(a, pause, mess) {
     const { dim, bx0, bz0, anzahl: n, k, stand } = a, m = S26Licht.RAUM_RAND, w = n + 2 * m, unter = !stand && hoehle(dim), basisdim = unter ? unter.oben : dim;
     const [da, grundda, saeulen] = await Promise.all([blockdaten(dim, bx0 - m, bz0 - m, w, 1, stand, pause, mess),
@@ -27,7 +33,7 @@
     let hoechste = -Infinity;
     for (let j = 0; j < w; j++) {
       for (let i = 0; i < w; i++) {
-        const x = bx0 - m + i, z = bz0 - m + j, h = oberflaeche(teil, x, z), q = j * w + i;
+        const x = bx0 - m + i, z = bz0 - m + j, q = j * w + i, da = oberflaeche(teil, x, z), h = unter && da < unter.y - SCHNITT_TIEF ? unter.y - SCHNITT_TIEF : da;
         hoehen[q] = decken[q] = decke && h < NETHER_DECKE ? NaN : h;
         if (h !== h) continue;
         const t = teil(x, z), s = platzIn(x, z), oben = t.id[s], unten = t.id[2 * EBENE + s];
@@ -56,9 +62,12 @@
     for (let z = -1; z <= n; z++) for (let x = -1; x <= n; x++) {
       const hier = sicht(x, z), ganz = hier === hier ? saeulen.saeule(bx0 + x, bz0 + z) : null;
       if (!ganz) continue;
-      const s = unter ? S26Saeulen.bis(ganz, unter.y) : ganz;
+      const s = unter ? kuerzen(S26Saeulen.bis(ganz, unter.y), unter.y - SCHNITT_TIEF) : ganz;
       const fels = unter && hier === unter.y && S26Saeulen.schnitt(ganz, unter.y) === "fels";
       if (s.some((r) => r.art.flags & 1 && r.oben > hier) || !(fels || s.some((r) => r.oben === hier && r.seiten & S26Saeulen.OBEN))) continue;
+      // Aufgeschnitten: Von einem Boden, dessen Seiten niemand kennt, stuenden nur lose Flaechen da. Ihn zeichnet licht.js, mit Waenden
+      // hinab zu allem, was daneben tiefer liegt (wie floorOnly in PillarStore.java).
+      if (unter && s.length && s[0].seiten === S26Saeulen.OBEN && !(s[0].art.flags & WASSER) && wuerfel(s[0].art.quader)) continue;
       stehen[stelleIn(x, z)] = s;
       // Kennen Saeule und Kachel dasselbe Wasser und die Saeule auch den Grund, zeigt das flache Bild dort nur das Wasser.
       const t = teil(bx0 + x, bz0 + z), p = platzIn(bx0 + x, bz0 + z), erstes = S26Saeulen.gewaesser(s)[0];
@@ -144,9 +153,9 @@
     const Z = S26Saeulen.ZAHLEN, F = S26Saeulen.FREI;
     // Formen bringen viele Bilder mit: so viele, wie die Grafikkarte uebereinander kann (raum.js sagt es).
     const hoechstens = Math.min(1000, Math.max(KACHELN_HOECHSTENS, a.lagen || 0));
-    let fest, tief, durch;
+    let fest, tief, durch, glas;
     for (;;) {
-      stellen = new Map(); kacheln = []; fest = S26Saeulen.sammler(); tief = S26Saeulen.sammler(); durch = S26Saeulen.sammler();
+      stellen = new Map(); kacheln = []; fest = S26Saeulen.sammler(); tief = S26Saeulen.sammler(); durch = S26Saeulen.sammler(); glas = S26Saeulen.sammler();
       const vierecke = S26Licht.netz(hoehen, art, n, kachel, steht);
       for (let q = 0; q < vierecke.length; q += 9) {
         const [x0, z0, x1, z1, oben, unten, i, hell, bloeckeBreit] = vierecke.slice(q, q + 9);
@@ -154,7 +163,7 @@
         fest.ecke(x0, z0, oben, u0, v0, i, hell, F); fest.ecke(x1, zu, oben, u1, v0, i, hell, F);
         fest.ecke(x0, bloeckeBreit ? z1 : z0, unten, u0, v1, i, hell, F); fest.ecke(x1, z1, unten, u1, v1, i, hell, F);
       }
-      S26Saeulen.netz({ n, saeulen: steht, sicht, decke: obendrauf, spiegel: teich, kachel: ausSaeule, klar: durchscheinend, fest, tief, durch,
+      S26Saeulen.netz({ n, saeulen: steht, sicht, decke: obendrauf, spiegel: teich, kachel: ausSaeule, klar: durchscheinend, fest, tief, durch, glas,
         modell: modellFuer, modellkachel: ausForm, ursprung: { x: bx0, z: bz0 } });
       if (kacheln.length <= hoechstens || maske === 0x800000) break;
       maske = maske === 0xf8f8f8 ? 0xe0e0e0 : maske === 0xe0e0e0 ? 0xc0c0c0 : 0x800000;
@@ -175,10 +184,11 @@
     if (flach === false) return false;
     const zahl = Math.min(kacheln.length, hoechstens), daten = new Uint8Array(Math.max(1, zahl) * k * k * 4);
     for (let i = 0; i < zahl; i++) kachelbild(daten.subarray(i * k * k * 4), k, ...kacheln[i]);
-    const klare = tief.zahl + durch.zahl, ecken = new Float32Array((fest.zahl + klare) * 4 * Z);
+    const klare = tief.zahl + durch.zahl + glas.zahl, ecken = new Float32Array((fest.zahl + klare) * 4 * Z);
     ecken.set(fest.werte());
     ecken.set(tief.werte(), fest.zahl * 4 * Z);
     ecken.set(durch.werte(), (fest.zahl + tief.zahl) * 4 * Z);
+    ecken.set(glas.werte(), (fest.zahl + tief.zahl + durch.zahl) * 4 * Z);
     if (kacheln.length > zahl) for (let i = 5; i < ecken.length; i += Z) {
       const dazu = ecken[i] >= S26Saeulen.FERN ? S26Saeulen.FERN : ecken[i] >= S26Saeulen.VORN ? S26Saeulen.VORN : 0;
       if (ecken[i] - dazu >= zahl) ecken[i] = dazu + zahl - 1;
@@ -189,7 +199,7 @@
     for (let z = 0, i = 0; z <= n; z += 4) for (let x = 0; x <= n; x += 4) gelaende[i++] = grund[z * (n + 1) + x];
     // Wie hell es nachts je Block ist, mit einem Block Rand (null: hier leuchtet nichts).
     const licht = helligkeiten(teil, bx0 - 1, bz0 - 1, n + 2, n + 2, 1);
-    return { bild: c, ecken, zahl: fest.zahl + klare, tief: tief.zahl, durch: durch.zahl, kacheln: { daten, k, zahl }, oben, gelaende, licht, hoechste, luecke: flach === "luecke" || da.luecke() || saeulen.luecke };
+    return { bild: c, ecken, zahl: fest.zahl + klare, tief: tief.zahl, durch: durch.zahl, glas: glas.zahl, kacheln: { daten, k, zahl }, oben, gelaende, licht, hoechste, luecke: flach === "luecke" || da.luecke() || saeulen.luecke };
   }
   // Ein Blockbild mit k x k Punkten nach z. seite: 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der gekreuzten Flaechen oder der Flamme
   // (seiten.json "Name|k", geschrieben von texturen.mjs; fehlt es, das Bild von oben). Loecher bleiben Loecher, ausser im Laub.
@@ -310,7 +320,7 @@
           c.width = c.height = 0;
           dauern.helfer = Date.now() - angefangen;
           dauern.gesendet = Date.now();
-          self.postMessage({ nr, bild, dauern, luecke: da.luecke, ecken: da.ecken, oben: da.oben, gelaende: da.gelaende, licht: da.licht, hoechste: da.hoechste, zahl: da.zahl || 0, tief: da.tief || 0, durch: da.durch || 0, kacheln: da.kacheln }, da.ecken ? [bild, da.ecken.buffer, da.kacheln.daten.buffer] : [bild]);
+          self.postMessage({ nr, bild, dauern, luecke: da.luecke, ecken: da.ecken, oben: da.oben, gelaende: da.gelaende, licht: da.licht, hoechste: da.hoechste, zahl: da.zahl || 0, tief: da.tief || 0, durch: da.durch || 0, glas: da.glas || 0, kacheln: da.kacheln }, da.ecken ? [bild, da.ecken.buffer, da.kacheln.daten.buffer] : [bild]);
           ende = true;
           return;
         }

@@ -11,6 +11,7 @@ import { abgleichErlaubt, gesperrt } from "../zonen.js";
 export const nachrichtMethoden = {
   webSocketMessage(ws, daten) {
     this.mess.anfragen++;
+    this.verbrauch.anfrage(1 / 20);
     this.verkehr.sichern();
     // Ins Protokoll (npx wrangler tail), sonst bliebe ein Fehler unsichtbar. Die Mod bekommt keine Antwort und verbindet neu.
     return this.reihe(async () => {
@@ -22,6 +23,7 @@ export const nachrichtMethoden = {
       if (this.ctx.getTags(ws).includes("mitglieder")) await this.kanal.nachricht(ws, daten);
       else await this.nachricht(ws, daten);
       this.messen(this.messArt, Date.now() - t0);
+      this.bremsePruefen();
     }).catch((e) => console.error("Nachricht:", (e && e.stack) || e));
   },
 
@@ -89,7 +91,7 @@ export const nachrichtMethoden = {
         if (schon.length >= GRENZEN.jeSpieler) return raus(4003, "zu viele Verbindungen");
         if (a.p >= 4 && !this.eimerFrei(this.verbindenEimer, uuid, GRENZEN.verbindenStoss, GRENZEN.verbindenAlleMs)) return raus(4003, "zu viele Verbindungen");
         const angemeldet = { schritt: 2, seit: a.seit, karte: a.karte, host: a.host, uuid, name, welt: welt ? welt.id : 0,
-          ...(a.p >= 4 ? { p: a.p, verb: zufallHex(8), positionen: m.positionen === true } : {}) };
+          ...(a.p >= 4 ? { p: a.p, verb: zufallHex(8), positionen: m.positionen === true, takte: m.sendeTakt === true, auswahl: m.xaeroAuswahl === true } : {}) };
         this.verw.modGesehen(uuid);
         ws.serializeAttachment(angemeldet);
         // Eine aeltere Verbindung desselben Spielers hat ausgedient (der Client hat neu verbunden, die alte ist eine Leiche):
@@ -184,7 +186,11 @@ export const nachrichtMethoden = {
     if (this.weltVon(a) === undefined) return raus(1012, "Gebiete neu");
     try {
       const nr = await this.teil(a, new Uint8Array(daten));
-      json(ws, a.p >= 4 ? { nr, g: this.gm.nr } : { nr });
+      const antwort = a.p >= 4 ? { nr, g: this.gm.nr } : { nr };
+      // Gebremst: Mods, die keinen Sendetakt kennen, bekommen die Quittung spaeter und schicken dadurch seltener.
+      const spaeter = !a.takte && this.verbrauch.bremse.antwortMs;
+      if (spaeter) setTimeout(() => json(ws, antwort), spaeter);
+      else json(ws, antwort);
     } catch (e) {
       if (!(e instanceof Abweisung)) throw e;
       this.mess.abgelehnt++;

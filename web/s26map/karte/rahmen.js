@@ -143,15 +143,16 @@
 
   // ---------- Eckfeld unten rechts (nur angemeldet) ----------
   const strich = (d) => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
+  // Dieselben Zeichen wie in der Mod (Nadel fuer Wegpunkte, Schild fuer die Verwaltung, Fotoapparat fuer Fotos und Galerie).
   const SYMBOLE = {
     konto: '<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1-4 3.8-6 7.5-6s6.5 2 7.5 6"/>',
-    wegpunkte: '<path d="M12 4l8 8-8 8-8-8z"/><path d="M12 9.5l2.5 2.5-2.5 2.5-2.5-2.5z" fill="currentColor"/>',
+    wegpunkte: '<path d="M9 4h6l-1 6 3.5 3.5V15h-11v-1.5L10 10z"/><path d="M12 15v5.5"/>',
     biome: '<path d="M12 21v-6"/><path d="M12 3l5 7h-2.5l3.5 5H6l3.5-5H7z"/>',
     alles: '<path d="M4 9V4h5"/><path d="M15 4h5v5"/><path d="M20 15v5h-5"/><path d="M9 20H4v-5"/><rect x="9" y="9" width="6" height="6"/>',
     aufgaben: '<path d="M4 6.5l1.5 1.5L8.5 5"/><path d="M4 14.5L5.5 16l3-3"/><path d="M12 7h8"/><path d="M12 15h8"/>',
     postfach: '<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7.5l8 6 8-6"/>',
     verlauf: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>',
-    verwaltung: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+    verwaltung: '<path d="M12 3l8 3v5c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',
     Suche: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     Gebiete: '<path d="M5 6l9-2 6 8-4 8-11-3z"/><path d="M4 4h2v4H4zM19 11h2v2h-2z" fill="currentColor"/>',
     Zeichnen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',

@@ -3,7 +3,7 @@ import { PRIVATKOPF, kleineAnfrage, BLOB_BYTES, betreiberStimmt, json } from "..
 import { lesenBis } from "../bytes.js";
 import { darfVoll } from "../objekte/rechte.js";
 import { ausweisAus } from "../zusehen.js";
-import { zielDim } from "../welten.js";
+import { zielDim, mitProjekten } from "../welten.js";
 import { gesperrt } from "../zonen.js";
 import { antwort } from "../verwaltung.js";
 import { packKopf } from "../packung.js";
@@ -57,7 +57,7 @@ export const lesewegMethoden = {
 
   // offen(dim, x1, z1, x2, z2, ganz): liegt das Rechteck (ganz) in einem oeffentlichen Gebiet?
   offeneGebiete(karte) {
-    const gebiete = this.verw.welten(karte)?.flatMap((w) => w.gebiete.map((g) => ({ ...g, dim: zielDim(w, g.dim) })));
+    const gebiete = mitProjekten(this.verw.welten(karte), this.verw.projekte())?.flatMap((w) => w.gebiete.map((g) => ({ ...g, dim: zielDim(w, g.dim) })));
     return (dim, x1, z1, x2, z2, ganz) => !gebiete || gebiete.some((g) => g.dim === dim
       && (ganz ? x1 >= g.x1 && x2 <= g.x2 && z1 >= g.z1 && z2 <= g.z2 : x1 <= g.x2 && x2 >= g.x1 && z1 <= g.z2 && z2 >= g.z1));
   },

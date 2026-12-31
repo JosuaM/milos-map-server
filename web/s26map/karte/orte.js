@@ -20,6 +20,7 @@
   };
   const app = () => R.app;
   const team = () => V.sicht === "mitglieder" && V.darf("team");
+  const GALERIE = "";   // hier gibt es keine Galerie-Seite
 
   // ---------- Bilder ----------
   const urls = new Map();   // Blob-ID -> Versprechen auf die Objekt-URL
@@ -164,8 +165,11 @@
     const o = schau && alleFotos().find((f) => f.id === schau.id);
     if (!o) return schliesseFoto();
     const d = o.daten, eigen = !!V.zustand.uuid && o.erstelltVon?.id === V.zustand.uuid;
+    // Auf der Karte, aber fuer die Galerie noch nicht entschieden (nur das Team sieht das).
+    const offenGalerie = !!GALERIE && team() && d.zustand === "frei" && d.galerie === undefined;
     const info = el("div", "or-info", [o.erstelltVon?.name, new Date(d.aufgenommen).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }),
-      o.ort ? `X ${o.ort.x}, Z ${o.ort.z}` : "", d.zustand === "wartet" ? "wartet auf die Prüfung" : "", schau.hinweis].filter(Boolean).join(" · "));
+      o.ort ? `X ${o.ort.x}, Z ${o.ort.z}` : "", d.zustand === "wartet" ? "wartet auf die Prüfung" : offenGalerie ? "noch nicht in der Galerie" : "", schau.hinweis]
+      .filter(Boolean).join(" · "));
     const reihe = el("div", "or-schau-tasten");
     const befehl = (aktion, daten) => ({ aktion, typ: "foto", objektId: o.id, rev: o.rev, ...(daten ? { daten } : {}) });
     // Erst der zweite Klick zaehlt.
@@ -178,7 +182,18 @@
       return b;
     };
     reihe.append(taste("Herunterladen", () => herunterladen(o)));
+    if (GALERIE && d.galerie === true && d.zustand === "frei") {
+      const link = el("a", "kr-knopf", "In der Galerie");
+      link.href = GALERIE + "#foto=" + encodeURIComponent(o.id);
+      link.target = "_top";   // die Karte steckt in einem Rahmen
+      reihe.append(link);
+    }
     if (team() && d.zustand === "wartet") reihe.append(taste("Freigeben", () => senden(befehl("aendern", { zustand: "frei" }))));
+    if (GALERIE && team() && d.zustand === "frei") {
+      const galerie = (wert) => () => senden(befehl("aendern", { galerie: wert }));
+      if (d.galerie !== true) reihe.append(taste("In die Galerie", galerie(true)));
+      if (d.galerie !== false) reihe.append(taste(d.galerie ? "Aus der Galerie" : "Nicht in die Galerie", galerie(false)));
+    }
     if (eigen) reihe.append(sicher("Zurücknehmen", befehl("loeschen")));
     else if (team()) {
       // Zurueckziehen nimmt das Bild nur aus der Oeffentlichkeit; es wartet dann wieder auf die Pruefung.
@@ -187,6 +202,47 @@
     }
     schau.fuss.replaceChildren(info, reihe);
   }
+
+  // ---------- Foto von der Webseite ----------
+  // Wer als Mitglied angemeldet ist, haengt per Rechtsklick ein Bild an diese Stelle. Es geht denselben Weg wie aus der Mod.
+  let meldung = null, meldungZu = 0;
+  function melde(text, bleibt) {
+    clearTimeout(meldungZu);
+    meldung?.remove();
+    meldung = null;
+    if (!text) return;
+    meldung = el("div", "or-meldung", text);
+    meldung.setAttribute("role", "status");
+    document.body.append(meldung);
+    if (!bleibt) meldungZu = setTimeout(() => melde(""), 7000);
+  }
+  function fotoWaehlen(ort) {
+    const wahl = el("input");
+    wahl.type = "file";
+    wahl.accept = "image/*";
+    wahl.addEventListener("change", () => { if (wahl.files[0]) fotoHochladen(wahl.files[0], ort); });
+    wahl.click();
+  }
+  async function fotoHochladen(datei, ort) {
+    const welt = window.S26Wegpunkte ? window.S26Wegpunkte.weltId() : null, dimension = app().lage().basis;
+    if (welt === -1) return melde("Diese Welt ist im Kartenserver noch nicht angelegt.");
+    melde("Foto wird hochgeladen …", true);
+    try {
+      const klein = await V.verkleinern(datei, 1920).catch(() => { throw new Error("Das ist kein lesbares Bild."); });
+      const blob = await V.hochladen(klein, "foto");
+      const a = await V.anfrage({ aktion: "anlegen", typ: "foto", daten: {
+        ...(welt === null ? {} : { welt }), dimension, ort: { x: ort.x, z: ort.z }, blob, richtung: 0, neigung: 0,
+        // Bei einem Bildschirmfoto ist das Datum der Datei der Zeitpunkt der Aufnahme.
+        aufgenommen: new Date(Math.min(datei.lastModified || Date.now(), Date.now())).toISOString(),
+      } });
+      if (!a.ok) throw new Error(a.fehler === "limit" ? "Gerade sind keine weiteren Fotos möglich." : "Das Foto wurde nicht angenommen.");
+      melde(a.objekt?.daten.zustand === "wartet" ? "Danke! Das Foto erscheint, sobald das Team zustimmt."
+        : GALERIE && a.objekt?.daten.galerie !== true ? "Das Foto ist auf der Karte. In die Galerie kommt es, sobald das Team zustimmt."
+          : "Das Foto ist auf der Karte.");
+    } catch (e) { melde(e.message || "Das Foto kam nicht an."); }
+  }
+  R.kontext((ort, a) => (V.sicht === "mitglieder" && V.zustand.uuid && V.darf("mitglied") && !a.lage().alt
+    ? [{ name: "Foto hier hinzufügen", tun: () => fotoWaehlen(ort) }] : []));
 
   // Freigegebene Fotos sieht jeder, auch ohne Anmeldung (GET fotos). Wer angemeldet ist, bekommt dieselben (und eigene, die noch
   // warten) ueber die Leitung: die gehen vor.

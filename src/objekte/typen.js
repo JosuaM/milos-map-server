@@ -14,7 +14,7 @@ export const GRENZEN = {
   inbox: { karte: 10000, spieler: 500, text: 500, textHart: 2000, jeStunde: 3, stumm: 50 },
   drawing: { karte: 1000, ersteller: 150, punkte: 2000, bytes: 16 * 1024 },
   zone: { aktiv: 200 },
-  area: { karte: 1000, ersteller: 60, ringe: 24, punkte: 1500, bytes: 20 * 1024 },
+  area: { karte: 1000, ersteller: 60, ringe: 24, punkte: 1500, bytes: 20 * 1024, linie: 500 },
   blob: { bytes: 700 * 1024, mindestens: 100 },
   board: { karte: 200, leiter: 10, mitglieder: 50 },
   foto: { karte: 2000, jeTag: 20, jeMonat: 200 },
@@ -96,6 +96,29 @@ const positionen = (v) => {
   return aus;
 };
 
+// Die Arten eines Gebiets (Feld "art", ohne Angabe "flaeche"). Freie Flaeche und Dorfplan-Flaechen haben "ringe", Strasse und
+// Wegpunkt eine "linie" aus Blockmitten; eine Projektflaeche ("projekt") bestimmt, was Besucher sehen (welten.js).
+export const PLAN_FLAECHEN = ["haus", "grundstueck", "feld", "platz"];
+export const PLAN_LINIEN = ["strasse", "waypoint"];
+export const PLAN_ARTEN = [...PLAN_FLAECHEN, ...PLAN_LINIEN];
+export const AREA_ARTEN = ["flaeche", ...PLAN_ARTEN, "projekt"];
+// Wer darf was: freie Flaechen jedes Mitglied, Dorfplan Team und Helfer, Projektflaechen nur das Team (rechte.js).
+export const artGruppe = (art) => (art === "projekt" ? "projekt" : PLAN_ARTEN.includes(art) ? "plan" : "flaeche");
+export const ZUSTAENDE = ["fertig", "umbau", "abriss", "anfrage", "imbau"];
+const EINRICHTUNGEN = ["fertig", "wenig", "mittel", "viel"];
+
+// Die Ecken einer Strasse oder ein Wegpunkt des Plans (Blockmitten) und die Kurvengriffe dazu.
+function linie(v) {
+  if (!Array.isArray(v) || !v.length || v.length > GRENZEN.area.linie) falsch("Linie");
+  return v.map((p) => (Array.isArray(p) && p.length === 2 ? [koordinate(p[0]), koordinate(p[1])] : falsch("Linie")));
+}
+function griffe(v) {
+  if (v === null) return null;
+  const zahl = (n) => Number.isFinite(n) && Math.abs(n) < 1000;
+  if (!Array.isArray(v) || v.length > GRENZEN.area.linie || !v.every((h) => h === null || (Array.isArray(h) && (h.length === 2 || h.length === 4) && h.every(zahl)))) falsch("Kurven");
+  return v;
+}
+
 // Je Art die Felder in "daten". pruefe(wert, pflicht) liefert den sauberen Wert.
 const FELDER = {
   waypoint_set: {
@@ -103,6 +126,8 @@ const FELDER = {
     ordnung: (v) => (Number.isInteger(v) && Math.abs(v) < 100000 ? v : falsch("Ordnung")),
     beschreibung: (v) => absatz(v, 500),
     herkunft: (v) => wahl(v, ["migration", "system"], "Herkunft"),
+    // Farbe aller Punkte des Sets, die keine eigene haben.
+    farbe,
     // Ablauf (ISO-Zeitpunkt, hoechstens 3 Tage voraus): danach verschwindet das Set samt Punkten. null = dauerhaft.
     bis: (v) => (v === null ? null : typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("bis")),
   },
@@ -176,14 +201,31 @@ const FELDER = {
     aufgenommen: (v) => (typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("aufgenommen")),
     // "wartet": die Verwaltung zieht ein Foto zurueck (nur sie darf Fotos aendern, rechte.js).
     zustand: (v) => wahl(v, ["frei", "wartet"], "Zustand"),
+    // Die Entscheidung des Teams fuer die oeffentliche Galerie der Insel (galerie.js). Fehlt das Feld, steht sie noch aus.
+    galerie: (v) => (typeof v === "boolean" ? v : falsch("galerie")),
   },
   // Ein Gebiet: Ringe aus Blockecken. Ein Block gehoert dazu, wenn seine Mitte darin liegt (gerade/ungerade: Loecher sind Ringe).
   area: {
-    name: (v) => zeile(v, 60, true, "Name"),
+    art: (v) => wahl(v, AREA_ARTEN, "Art"),
+    name: (v) => zeile(v, 60, false, "Name"),
     farbe: (v) => farbe(v) ?? falsch("Farbe"),
     ringe: (v) => ringe(v),
     board: (v) => kennung(v, "Gruppe"),
     zugewiesen: (v) => (v === null ? null : uuid(v)),
+    // Dorfplan (dorf.html): Plan, Strassenverlauf und was zu Haeusern und Grundstuecken dazugehoert.
+    plan: (v) => wahl(v, ["dorf", "schloss"], "Plan"),
+    linie,
+    griffe,
+    breite: (v) => (Number.isInteger(v) && v >= 1 && v <= 60 ? v : falsch("Breite")),
+    zustand: (v) => wahl(v, ZUSTAENDE, "Zustand"),
+    einrichtung: (v) => (v === null || v === "" ? "" : wahl(v, EINRICHTUNGEN, "Einrichtung")),
+    besitzer: (v) => zeile(v, 80, false, "Besitzer"),
+    notiz: (v) => zeile(v, 400, false, "Notiz"),
+    bearbeiter: (v) => zeile(v, 80, false, "Bearbeiter"),
+    bearbeiterSeit: (v) => (v === null || v === "" ? "" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : falsch("bearbeiterSeit")),
+    // Projektflaeche: der Name des Gebiets aus WELTEN, das sie ersetzt. herkunft: woher die Uebernahme (migration.mjs) es hat.
+    gebiet: (v) => zeile(v, 60, false, "Gebiet"),
+    herkunft: (v) => zeile(v, 80, false, "Herkunft"),
   },
   zone: {
     zweck: (v) => wahl(v, ["sperre"], "Zweck"),
@@ -225,11 +267,11 @@ const PFLICHT = {
   drawing: ["form", "farbe", "breite", "punkte"],
   zone: ["x1", "z1", "x2", "z2"],
   board: ["name"],
-  area: ["name", "farbe", "ringe"],
+  area: [],   // je nach "art" verschieden (objekte.js, gebietRichten)
   foto: ["blob", "richtung", "neigung", "aufgenommen"],
 };
 // Nach dem Anlegen nicht mehr aenderbar.
-const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"], drawing: ["board"], area: ["board"], foto: ["blob", "richtung", "neigung", "aufgenommen"] };
+const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"], drawing: ["board"], area: ["board", "plan", "gebiet", "herkunft"], foto: ["blob", "richtung", "neigung", "aufgenommen"] };
 
 // Prueft die Fachfelder. neu: Anlegen (Pflichtfelder), sonst Aendern (nur die genannten Felder). Zurueck: die sauberen Felder.
 export function felderPruefen(typ, daten, neu) {

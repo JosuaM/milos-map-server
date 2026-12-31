@@ -4,6 +4,7 @@ import { STAB } from "./kanal.js";
 import { antwort, KOPFZEILEN } from "./verwaltung.js";
 import { kartenNamen, kartenCacheLeeren, karten } from "./karten.js";
 import { mitgliederKonfiguriert } from "./beitritt.js";
+import { sicherungDateien } from "./sicherung-dateien.js";
 import { PROTOKOLL, betreiberStimmt, PRIVATKOPF, bearerStimmt, berichtAntwort, privat } from "./grundlagen.js";
 import { leseweg, nurAngemeldet, ausweisAus } from "./zusehen.js";
 import { ausZwischenspeicher, kachelAntwort } from "./einbau.js";
@@ -120,6 +121,13 @@ async function weiter(request, env, ctx) {
       if (request.method !== "POST") return antwort({ fehler: "nur POST" }, 405);
       if (!(await bearerStimmt(request, env.SCHLUESSEL_ADMIN))) return antwort({ fehler: "kein Admin-Zugang" }, 401);
       return env.RAUM.get(env.RAUM.idFromName(lobby[1]), { locationHint: "weur" }).fetch(request);
+    }
+    // Die naechtliche Kopie des Betreibers (sicherung.js), nur mit eigenem Schluessel; ohne ihn gibt es den Weg nicht.
+    const sicherung = /^\/([a-z0-9]{1,24})\/sicherung(\/dateien)?$/.exec(url.pathname);
+    if (sicherung && Object.hasOwn(kmap, sicherung[1])) {
+      if (!(await bearerStimmt(request, env.SICHERUNG_SCHLUESSEL))) return antwort({ fehler: "kein Zugang" }, 401);
+      if (sicherung[2]) return sicherungDateien(request, env, ctx, url);
+      return env.RAUM.get(env.RAUM.idFromName(sicherung[1]), { locationHint: "weur" }).fetch(request);
     }
     const fehlerbericht = /^\/([a-z0-9]{1,24})\/fehlerbericht$/.exec(url.pathname);
     if (fehlerbericht && Object.hasOwn(kmap, fehlerbericht[1])) {

@@ -1,6 +1,7 @@
-// Galerie-Ordner fuer die Fotos der Spieler (Objektart "foto"). Das Team legt Ordner an und sortiert freigegebene Fotos
-// hinein (Verwaltung → Galerie). Was in einem Ordner liegt, zeigt seiten/galerie.html jedem: nur Bild und Aufnahmezeit,
-// nie Ort oder Name. Die Fotos selbst bleiben Objekte der Karte; hier steht nur, wo sie einsortiert sind.
+// Die oeffentliche Galerie der Spielerfotos (Objektart "foto"). Von selbst steht dort jedes Foto, das freigegeben ist und
+// zu dem das Team Ja gesagt hat (daten.galerie) - ohne Einsortieren. Dazu legt das Team nach Wunsch Ordner an und sortiert
+// freigegebene Fotos hinein (Verwaltung → Galerie). Besucher sehen Bild, Aufnahmezeit, Name und den Ort nur, wenn er in einem
+// fuer sie sichtbaren Gebiet liegt (kanal.besucherOrt). Die Fotos selbst bleiben Objekte der Karte.
 import { Fehler, zeile } from "./objekte/typen.js";
 import { neueId } from "./objekte/objekte.js";
 
@@ -23,16 +24,25 @@ export class Galerie {
   stand() {
     const wo = this.einsortiert();
     const fotos = [...this.ablage.lebende("foto")].map((f) => ({ id: f.id, rev: f.rev, blob: f.daten.blob, zustand: f.daten.zustand,
-      von: f.erstelltVon?.name || "", aufgenommen: f.daten.aufgenommen, ordner: wo.get(f.id) || null }));
+      von: f.erstelltVon?.name || "", aufgenommen: f.daten.aufgenommen, galerie: f.daten.galerie ?? null, ordner: wo.get(f.id) || null }));
     fotos.sort((a, b) => String(b.aufgenommen).localeCompare(String(a.aufgenommen)));
     return { ordner: this.ordner(), fotos };
   }
-  // Was die Webseite zeigt: Ordner mit mindestens einem freigegebenen Foto.
-  oeffentlich() {
-    const { ordner, fotos } = this.stand();
-    return ordner.map((o) => ({ id: o.id, name: o.name,
-      bilder: fotos.filter((f) => f.ordner === o.id && f.zustand === "frei").map((f) => ({ blob: f.blob, aufgenommen: f.aufgenommen })) }))
-      .filter((o) => o.bilder.length);
+  // Was die Webseite zeigt, neueste zuerst: "insel" (vom Team fuer die Galerie bestaetigt) und die Ordner mit mindestens
+  // einem freigegebenen Foto. ort(foto): der Ort, wie ihn Besucher erfahren duerfen, oder null.
+  oeffentlich(ort) {
+    const frei = [...this.ablage.lebende("foto")].filter((f) => f.daten.zustand === "frei")
+      .sort((a, b) => String(b.daten.aufgenommen).localeCompare(String(a.daten.aufgenommen)));
+    const bild = (f) => {
+      const wo = ort(f);
+      return { id: f.id, blob: f.daten.blob, aufgenommen: f.daten.aufgenommen, name: f.erstelltVon?.name || "", ...(wo ? { ort: wo } : {}) };
+    };
+    const wo = this.einsortiert();
+    return {
+      insel: frei.filter((f) => f.daten.galerie === true).map(bild),
+      ordner: this.ordner().map((o) => ({ id: o.id, name: o.name, bilder: frei.filter((f) => wo.get(f.id) === o.id).map(bild) }))
+        .filter((o) => o.bilder.length),
+    };
   }
 
   pruefen(id) {

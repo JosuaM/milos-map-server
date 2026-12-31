@@ -4,7 +4,7 @@ let protokollArt = "", protokollLauf = 0;
 const WAS = {
   "verwaltung.team": "ins Team geholt", "verwaltung.team_weg": "aus dem Team genommen", "verwaltung.besitzer": "Besitzer gesetzt",
   "verwaltung.sperren": "gesperrt", "verwaltung.entsperren": "entsperrt", "verwaltung.zuruecknehmen": "Beiträge zurückgenommen",
-  "verwaltung.ausblenden": "Löschzone angelegt", "verwaltung.einblenden": "Löschzone aufgehoben", "verwaltung.schluessel": "Schlüssel erneuert",
+  "verwaltung.ausblenden": "Löschzone angelegt", "verwaltung.einblenden": "Löschzone aufgehoben", "verwaltung.altdaten": "Altdaten entfernt", "verwaltung.schluessel": "Schlüssel erneuert",
   "verwaltung.mitglied": "Mitglied geändert", "verwaltung.mitglied_weg": "Mitglied ausgetragen", "verwaltung.helfer": "Helferrecht geändert",
   "verwaltung.webleser_ablehnen": "Webleser abgelehnt oder zurückgeholt", "verwaltung.welten_setzen": "Welten und Gebiete geändert",
   "verwaltung.entdecken": "Automatisches Verbinden geändert", "verwaltung.migration": "Datenumzug", "verwaltung.sicherung": "Sicherung gezogen",

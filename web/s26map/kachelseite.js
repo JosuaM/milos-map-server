@@ -196,15 +196,16 @@
     offen.set(a.nr, (antwort) => {
       const weg = abgesagte.has(a.nr) || !!antwort.abgesagt;
       if (antwort.bild) {
+        let behalten = false;   // die raeumliche Ebene tauscht spaeter und schliesst es dann selbst
         // Ein lueckenhaftes Neuzeichnen ersetzt kein vollstaendiges Bild.
         const zeigen = !weg && !(neu && antwort.luecke && feld.vollstaendig);
         if (zeigen) {
-          if (feld.raum) feld.raum(antwort);
+          if (feld.raum) behalten = feld.raum(antwort, a.dim);
           else zeige(feld, antwort.bild);
           feld.gezeigt = true;
           if (!antwort.noch) feld.vollstaendig = !antwort.luecke;
         }
-        antwort.bild.close();
+        if (!behalten) antwort.bild.close();
         if (zeigen && !gemeldetBild) {
           gemeldetBild = true;
           if (mess) {
@@ -228,6 +229,7 @@
         fertig(antwort.fehler ? new Error(antwort.fehler) : null, feld);
       }
       if (antwort.noch) return;
+      if (!weg) feld.raumEnde?.(a.dim);
       if (!weg && antwort.dauern && mess && mess.kachelDetail) {
         const detail = Object.assign({ z: a.z, fern: !!a.fern, neu, gesamt: performance.now() - t0 }, antwort.dauern);
         detail.rueckweg = Date.now() - detail.gesendet;
@@ -521,6 +523,7 @@
       if (m.objektStand || m.objektNeu) objekteMelden(m);
       if (m.saeulen) saeulenMelden(m.saeulen);
       if (m.stand !== undefined) liveBereit = true;
+      if (m.k) window.S26_AUSGEBLENDET = m.ausgeblendet || [];   // Projektflaechen, die Besucher nicht sehen sollen
       if (!m.e) return;
       gemeinKette = gemeinKette.then(() => gemeinStand(m)).catch((e) => console.warn("Gemeinschaftskarte:", e));
       return;
@@ -731,7 +734,6 @@
       clearTimeout(antwortUhr);
       if (K.leitung !== ws) return;
       K.leitung = null;
-      spielerMelden([]);
       ersatzStand();
       leitungPause = Date.now() - seit > 30000 ? 1000 : Math.min(120000, leitungPause * 2);
       clearTimeout(leitungUhr);
@@ -770,7 +772,6 @@
         const ws = K.leitung;
         leitungWeg = 0;
         K.leitung = null;
-        spielerMelden([]);
         if (ws) ws.close();
       }, 60000);
     }

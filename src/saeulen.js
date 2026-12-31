@@ -101,6 +101,7 @@ function schreiben(chunks) {
 
 export class Saeulen {
   constructor(karte, jetzt = () => Date.now()) {
+    this.karte = karte;
     this.sql = karte.sql;
     this.pakete = karte.pakete;
     this.jetzt = jetzt;
@@ -221,8 +222,9 @@ export class Saeulen {
     const s = this.s, weg = [];
     let summe = Object.values(s.r).reduce((n, e) => n + e[1], 0);
     if (summe <= GRENZEN.bytes) return weg;
-    for (const [name, [, bytes]] of Object.entries(s.r).sort((x, y) => (x[0].endsWith("a") - y[0].endsWith("a")) || x[1][2] - y[1][2])) {
+    for (const [name, [, bytes, zeit]] of Object.entries(s.r).sort((x, y) => (x[0].endsWith("a") - y[0].endsWith("a")) || x[1][2] - y[1][2])) {
       if (summe <= GRENZEN.bytes * 0.98) break;
+      if (this.karte?.sicherung?.bis(zeit) === false) continue;   // noch nicht kopiert: bleibt, auch ueber der Grenze
       this.entfernen(name);
       this.regionen.delete(name);
       delete s.r[name];
@@ -265,7 +267,8 @@ export class Saeulen {
   }
 
   // Zuruecknehmen (uuid) und Ausblenden (gebiet): Betroffene Chunks verschwinden sofort und ganz.
-  loeschen({ uuid, gebiet }) {
+  // nur(x, z): in einem Gebiet zusaetzlich nur die Saeulen, fuer die das gilt.
+  loeschen({ uuid, gebiet, nur = null }) {
     for (const name of new Set([...Object.keys(this.s.r), ...this.neu])) {
       const [dim, ab, art] = name.split("/"), [rx, rz] = ab.split("_").map(Number);
       if (gebiet) {
@@ -276,7 +279,7 @@ export class Saeulen {
       if (!r) continue;
       for (const [stelle, c] of r) {
         const x = rx * 128 + (stelle & 7) * 16, z = rz * 128 + (stelle >> 3) * 16;
-        if (gebiet ? x > gebiet.x2 || x + 15 < gebiet.x1 || z > gebiet.z2 || z + 15 < gebiet.z1 : c.uuid !== uuid) continue;
+        if (gebiet ? x > gebiet.x2 || x + 15 < gebiet.x1 || z > gebiet.z2 || z + 15 < gebiet.z1 || nur && !nur(x, z) : c.uuid !== uuid) continue;
         r.delete(stelle);
         this.neu.add(name);
       }

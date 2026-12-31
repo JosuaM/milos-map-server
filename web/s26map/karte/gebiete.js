@@ -1,4 +1,6 @@
 // Gebiete (server-karte/OBJEKTE.md, Typ "area"): Ebene fuer alle (oeffentliche auch ohne Anmeldung), Werkzeug fuer Mitglieder.
+// Gezeigt werden die freien Flaechen; der Dorfplan und der Schlossplan haben ihre eigene Ansicht (planquelle.js), die
+// Projektflaechen sind die oeffentlichen Gebiete der Karte. Ein- und ausgeblendet wird mit dem Knopf "Bereiche".
 // Ein Gebiet sind Ringe aus Blockecken. Wer was darf, entscheidet der Server; hier wird nur gezeigt, was er annehmen wuerde.
 (function () {
   const V = window.S26Verbindung, R = window.S26Rahmen;
@@ -36,6 +38,8 @@
   let zauber = false, stufe = 1, sucht = false, an = false, gewaehlt = "", neuePunkte = null, leiste = null, meldung = "", farbe = FARBEN[3][0], sehen = "", personen = null;
   let griffe = null, vorschau = null, gehalten = null;   // gehalten: neue Form, bis der Server antwortet
 
+  const freie = () => V.objekte("area").filter((o) => !o.daten.art);   // "art" steht nur bei Plan und Projekt
+  const bereicheAn = () => typeof areasVisible === "undefined" || areasVisible;   // seite/daten.js
   const ringe = (o) => (gehalten?.id === o.id ? gehalten.ringe : o.daten.ringe);
 
   // ---------- Ebene ----------
@@ -54,17 +58,25 @@
     }
     return d;
   }
+  // Ausserhalb des Werkzeugs: nur die Grenze wie eine Landesgrenze, nicht anklickbar, der Name in der Mitte.
+  function ansehen(gruppe, o, alle) {
+    const rand = S26Style.areaBorder(o.daten.farbe);
+    for (const stil of [rand.halo, rand.line]) L.polygon(alle.map(latlng), stil).addTo(gruppe);
+    const html = `<div class="area-label">${createAreaTooltip({ name: o.daten.name, note: o.daten.zugewiesen?.name, color: o.daten.farbe })}</div>`;
+    L.marker(app().latlng(...mitte(alle)), { interactive: false, keyboard: false, zIndexOffset: -500, icon: L.divIcon({ className: "area-icon", iconSize: [0, 0], html }) }).addTo(gruppe);
+  }
   const ebene = R.ebene({
-    id: "gebiete", name: "Gebiete",
+    id: "gebiete",
     zeichne(gruppe) {
       R.stil("gebiete.css");
       griffe = null;
-      if (welt() === undefined) return;
-      for (const o of V.objekte("area")) {
+      if (welt() === undefined || (!an && !bereicheAn())) return;
+      for (const o of freie()) {
         if (!hier(o)) continue;
         const alle = ringe(o), wahl = an && o.id === gewaehlt;
-        const form = L.polygon(alle.map(latlng), { color: o.daten.farbe, weight: wahl ? 4 : 2, fillOpacity: wahl ? 0.3 : 0.14, interactive: an && !neuePunkte && !zauber, bubblingMouseEvents: false });
-        if (an) form.on("click", () => { gewaehlt = o.id; meldung = ""; bauen(); ebene.neu(); });
+        if (!an) { ansehen(gruppe, o, alle); continue; }
+        const form = L.polygon(alle.map(latlng), { color: o.daten.farbe, weight: wahl ? 4 : 2, fillOpacity: wahl ? 0.3 : 0.14, interactive: !neuePunkte && !zauber, bubblingMouseEvents: false });
+        form.on("click", () => { gewaehlt = o.id; meldung = ""; bauen(); ebene.neu(); });
         form.addTo(gruppe);
         L.marker(app().latlng(...mitte(alle)), { interactive: false, keyboard: false, icon: L.divIcon({ className: "gb-anker", iconSize: [0, 0], html: schild(o) }) }).addTo(gruppe);
         if (wahl && darfFormen(o)) griffeBauen(gruppe, o, alle, form);
@@ -124,7 +136,7 @@
   }
   async function anlegen(alle) {
     if (welt() === -1) { meldung = "Auf dieser Karte geht das gerade nicht."; return bauen(); }
-    const a = await anfrage({ aktion: "anlegen", typ: "area", daten: anlegenDaten("Gebiet " + (V.objekte("area").length + 1), alle) });
+    const a = await anfrage({ aktion: "anlegen", typ: "area", daten: anlegenDaten("Gebiet " + (freie().length + 1), alle) });
     if (a.ok) gewaehlt = a.objekt.id;
     bauen();
     ebene.neu();
@@ -272,6 +284,7 @@
 
   const schreiben = () => V.kannSchreiben && V.sicht !== "oeffentlich";
   R.werkzeug({ name: "Gebiete", sichtbar: () => schreiben() && !app().lage().alt, tun: beginn });
+  document.getElementById("toggle-areas")?.addEventListener("click", () => ebene.neu());
   V.beiAenderung((was) => {
     if (was !== "objekte") { personen = null; if (!schreiben()) ende(); }
     if (gewaehlt && !V.objekt(gewaehlt)) gewaehlt = "";

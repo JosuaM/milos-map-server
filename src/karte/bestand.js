@@ -7,7 +7,7 @@ export const bestandMethoden = {
     this.mess.zuseherNeu++;
     const [e, nr, r = 0] = ab.split(".").map(Number);
     const seit = e === this.m.e && r === this.verw.v.r && Number.isSafeInteger(nr) && nr <= this.m.nr ? nr : 0;
-    json(ws, this.einbau.gruss());
+    json(ws, this.verw.fuerBesucher(this.einbau.karte, this.einbau.gruss()));
     this.teileSeit(this.sql, this.puffer, seit, (nummer, teil) => { ws.send(rahmen(nummer, teil)); this.mess.raus++; this.mess.rausBytes += teil.length + 4; });
     json(ws, { stand: this.m.nr });
     this.taktMelden();

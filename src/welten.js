@@ -118,18 +118,58 @@ export function finden(welten, gemeldet, lobbys = {}) {
   return hier.find((w) => w.kennung && w.kennung === gemeldet.kennung) || hier.find((w) => !w.kennung) || null;
 }
 
+// Projektflaechen sind Gebiete (objekte: area, art "projekt") und bestimmen, was Besucher sehen: Jede ersetzt das Gebiet der
+// Vorgabe oder des Betreibers, das "gebiet" nennt, durch ihre eigene Form. Ist sie fuer Besucher aus, faellt dieses Gebiet weg
+// (und alles, was ganz in ihr liegt): Was dort neu kommt, landet dann nur in der geschuetzten Schicht.
+export function projektFlaechen(objekte) {
+  const aus = [];
+  for (const o of objekte) {
+    const d = o.daten;
+    if (d.art !== "projekt" || !d.bereich) continue;
+    const { x1, z1, x2, z2 } = d.bereich;
+    // Die Ecken sind Blockecken, Gebiete zaehlen Bloecke einschliesslich.
+    aus.push({ welt: o.welt, name: d.name, gebiet: d.gebiet || "", sichtbar: o.sichtbarkeit === "oeffentlich", x1, z1, x2: x2 - 1, z2: z2 - 1 });
+  }
+  return aus;
+}
+
+const inFlaeche = (g, p) => g.x1 >= p.x1 && g.x2 <= p.x2 && g.z1 >= p.z1 && g.z2 <= p.z2;
+export function mitProjekten(liste, projekte) {
+  if (!liste || !projekte.length) return liste;
+  return liste.map((w) => {
+    const hier = projekte.filter((p) => p.welt === w.id);
+    if (!hier.length) return w;
+    // Die Reihenfolge bleibt: Wer ein Gebiet nur uebernimmt, aendert damit nichts (sonst holten alle Mods die Gebiete neu).
+    const aus = hier.filter((p) => !p.sichtbar), gebiete = [], gesetzt = new Set();
+    const rechteck = (p) => ({ name: p.name, dim: "overworld", x1: p.x1, z1: p.z1, x2: p.x2, z2: p.z2 });
+    for (const g of w.gebiete) {
+      if (g.dim !== "overworld") { gebiete.push(g); continue; }
+      const p = hier.find((x) => x.gebiet && x.gebiet === g.name);
+      if (p) {
+        if (p.sichtbar && !gesetzt.has(p)) gebiete.push(rechteck(p));
+        gesetzt.add(p);
+      } else if (!aus.some((x) => inFlaeche(g, x))) gebiete.push(g);
+    }
+    for (const p of hier) if (p.sichtbar && !gesetzt.has(p)) gebiete.push(rechteck(p));
+    // "projekte": Auch wenn alles ausgeschaltet ist, bleibt die Welt eine mit geschuetzter Schicht.
+    return { ...w, gebiete, projekte: true };
+  });
+}
+
 // Die Gebiete, die wirklich gelten (Mod und Server). Die Liste selbst bleibt, wie der Betreiber sie eingetragen hat.
 //  - Was in der Vorgabe (WELTEN) steht, gilt immer, auch neben einer eigenen Liste des Betreibers: So kommen neue Karten der Webseite an.
 //  - Zu jedem Gebiet der Oberwelt gehoert der Nether darunter (durch 8).
 //  - Gebiete werden auf ganze Chunks erweitert. Sonst fehlt am Rand eine halbe Chunk-Reihe. Querschnitte (hoehe) bleiben genau.
-export function wirksam(liste, vorgabe) {
+export function wirksam(liste, vorgabe, projekte = []) {
   if (!liste) return liste;
-  return liste.map((w) => {
+  return mitProjekten(liste.map((w) => {
     // Erben darf nur dieselbe Welt: gleiche ID (auch wenn sich ihre Kennung geaendert hat) oder gleiche bzw. offene Kennung.
     // Eine zweite Welt desselben Servers erbt nichts, sonst kaeme ihr Gelaende in den Gebieten der Hauptwelt auf die offene Karte.
     const dazu = (vorgabe || []).filter((v) => v.praefix === w.praefix && v.adressen.some((a) => w.adressen.includes(a)) &&
       (w.id === v.id || !w.kennung || !v.kennung || w.kennung === v.kennung)).flatMap((v) => v.gebiete);
-    const alle = [...w.gebiete, ...dazu];
+    return { ...w, gebiete: [...w.gebiete, ...dazu] };
+  }), projekte).map((w) => {
+    const alle = w.gebiete;
     const nether = alle.filter((g) => g.dim === "overworld").map((g) => ({
       name: `${g.name} (Nether)`.slice(0, 60), dim: "nether",
       x1: Math.floor(g.x1 / 8), z1: Math.floor(g.z1 / 8), x2: Math.floor(g.x2 / 8), z2: Math.floor(g.z2 / 8),

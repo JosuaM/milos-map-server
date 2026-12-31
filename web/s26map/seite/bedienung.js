@@ -124,7 +124,9 @@ function buildHistMenu() {
 }
 function buildMapMenu() {
   mapMenu.innerHTML = '';
-  Object.keys(MAPS).forEach(k => {
+  // Eine abgeschaltete Projektflaeche steht fuer Besucher nicht im Menue (Mitglieder sehen weiter alles).
+  const aus = window.S26Verbindung?.sicht === 'mitglieder' ? [] : window.S26_AUSGEBLENDET || [];
+  Object.keys(MAPS).filter(k => k === mapKey || !aus.includes(MAPS[k].name)).forEach(k => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'map-item';

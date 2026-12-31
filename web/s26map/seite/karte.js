@@ -187,6 +187,7 @@ if (KARTE_ID) {
     datumText = 'Bereit';
     document.querySelector('.update-title').textContent = 'Status';
     applyMap(true);
+    zumOrtAusAdresse();
     zusehKopf().then((kopf) => fetch(KARTE_SERVER + KARTE_ID + '/geschichte', { cache: 'no-store', ...kopf })).then((r) => r.ok ? r.json() : null).then((d) => {
       eventHistoryEntries = (d && Array.isArray(d.versionen) ? d.versionen : []).filter((e) => e && e.stempel && e.dims);
       if (mapKey === KARTE_ID) applyMap(false);

@@ -11,6 +11,7 @@
   // In der Ebene liegt zuunterst die gleichmaessige Nachtfarbe (wo noch keine Kachel da ist oder nichts leuchtet), darueber die Kacheln
   // mit dem Licht. Ganz unten, unter den Kartenbildern, liegt der Grund der Karte: Ohne ihn wuerde aus Leere ein graues Feld.
   let dunkelheit = 0;
+  let schnittLaeuft = 0, schnittDanach;   // Hoehenregler (schneiden)
   // Sonnenstufe der Spielzeit (licht.js, sonnenstufe): Die Schlagschatten fallen wie in der Mod. Die fertigen Uebersichtsbilder weiter
   // draussen, alte Staende, Nether und End behalten die feste Sonne.
   let sonne = 0;
@@ -122,7 +123,7 @@
     // Alle oeffentlichen Kacheln ("x_z") einer Dimension, fuer den Umriss der Karte (karte/umriss.js).
     felder: (dim) => [...Object.keys(window.S26_BLOCKS?.dims?.[dim]?.t || {}), ...Object.keys(K.gk.dims[dim] || {}), ...(K.ueber.dims[dim] ? K.ueber.dims[dim].keys() : [])],
     // Die Bloecke einer Kachel ({ id, h } je drei Ebenen, null: nichts da) und was ein Block ist: fuer inselrand.js.
-    spalten: (dim, tx, tz) => Promise.all([bloeckeHolen(), datei(dim, tx, tz, null)]).then(([, t]) => t),
+    spalten: (dim, tx, tz) => Promise.all([bloeckeHolen(), datei(dim, tx, tz, null)]).then(([, t]) => (t?.bereit?.(), t)),
     block: (nummer) => ({ name: (blockname(nummer) || "").split("/")[0], wasser: !!(flagge(nummer) & WASSER) }),
     geschuetzt: geschuetzteSchicht,
     zusehenAusweis(t) {
@@ -207,7 +208,16 @@
     },
     // Alles ueber der Hoehe y wegschneiden (null: nichts). Jede Kachel zeigt ihr altes Bild, bis das neue fertig ist: Es flackert nichts.
     // Falsch, wenn hier keine Oberwelt gezeigt wird.
+    // Im Raeumlichen wird die naechste Hoehe erst begonnen, wenn die letzte dasteht (raum.js, sammeln): Beim Ziehen am Regler folgt das
+    // Bild so schnell, wie die Helfer rechnen, ohne halbe Zwischenstaende.
     schneiden(y) {
+      if (schnittLaeuft) { schnittDanach = y; return true; }
+      const weiter = () => {
+        if (--schnittLaeuft > 0 || schnittDanach === undefined) return;
+        const naechste = schnittDanach;
+        schnittDanach = undefined;
+        this.schneiden(naechste);
+      };
       let da = false;
       for (const e of [...ebenen]) {
         const grund = grunddim(e.dim);
@@ -216,6 +226,7 @@
         const neu = y === null ? grund : `${grund}_h@${y}`;
         if (e.dim === neu) continue;
         e.dim = neu;
+        if (e.raum && e.sammeln(weiter)) schnittLaeuft++;
         for (const k in e._tiles) {
           const { el, current } = e._tiles[k];
           el.malauftrag.dim = neu;

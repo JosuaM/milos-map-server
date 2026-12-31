@@ -132,10 +132,8 @@ function rueckweg(env, seite, back) {
 // ---------- Plaene (Dorf, Schloss), Aufgaben, Bilder, Bearbeiter ----------
 const PLANS = { dorf: { file: "dorf.js", variable: "S26_DORF", ansicht: { mitte: [6490, -17950], zoom: 2 } },
                 schloss: { file: "schloss.js", variable: "S26_SCHLOSS", ansicht: { mitte: [7214, -18048], zoom: 2 } } };
-const TYPEN = new Set(["haus", "feld", "grundstueck", "platz", "strasse", "waypoint"]);
-const ZUSTAENDE = new Set(["fertig", "umbau", "abriss", "anfrage", "imbau"]);
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
-const MAX_OBJEKTE = 3000, MAX_AUFGABEN = 400, MAX_BILD = 700 * 1024;
+const MAX_AUFGABEN = 400, MAX_BILD = 700 * 1024;
 
 class Fail extends Error { constructor(status, message) { super(message); this.status = status; } }
 const fail = (message, status = 400) => { throw new Fail(status, message); };
@@ -151,35 +149,6 @@ async function readJson(request, max = 1500000) {
   try { daten = JSON.parse(raw || "{}"); } catch { return fail("Ungültige Daten."); }
   // Immer ein Objekt: "null" oder eine Zahl liefen sonst als Serverfehler (500) auf.
   return daten && typeof daten === "object" ? daten : fail("Ungültige Daten.");
-}
-
-function checkObjekt(o) {
-  if (!o || typeof o !== "object" || !TYPEN.has(o.typ)) fail("Unbekannter Objekttyp.");
-  if (!ID_RE.test(String(o.id))) fail("Ungültige Objekt-ID.");
-  const pts = o.punkte, mind = { strasse: 2, waypoint: 1 }[o.typ] || 3, maxi = o.typ === "waypoint" ? 1 : 5000;
-  if (!Array.isArray(pts) || pts.length < mind || pts.length > maxi || !pts.every((p) => Array.isArray(p) && p.length === 2 && isInt(p[0]) && isInt(p[1]))) fail("Ungültige Punkte bei " + o.id + ".");
-  const c = { id: o.id, typ: o.typ };
-  for (const k of ["name", "besitzer"]) { const v = line(o[k], 80); if (v) c[k] = v; }
-  if (c.besitzer && /^\d{5,25}$/.test(String(o.besitzerId || ""))) c.besitzerId = String(o.besitzerId);
-  if (["haus", "feld", "grundstueck"].includes(o.typ)) {
-    c.zustand = ZUSTAENDE.has(o.zustand) ? o.zustand : "fertig";
-    if ((o.typ === "haus" || o.typ === "grundstueck") && ["fertig", "wenig", "mittel", "viel"].includes(o.einrichtung)) c.einrichtung = o.einrichtung;
-    if (c.zustand === "imbau") {
-      const b = line(o.bearbeiter, 80); if (b) c.bearbeiter = b;
-      if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.bearbeiterSeit || ""))) c.bearbeiterSeit = o.bearbeiterSeit;
-    }
-  }
-  if (o.typ === "strasse") {
-    c.breite = Math.max(1, Math.min(60, Math.round(Number(o.breite) || 3)));
-    const g = o.griffe;
-    if (g != null) {
-      if (!Array.isArray(g) || g.length !== pts.length || !g.every((h) => h === null || (Array.isArray(h) && (h.length === 2 || h.length === 4) && h.every((v) => isNum(v, 1000))))) fail("Ungültige Kurven bei " + o.id + ".");
-      if (g.some((h) => h)) c.griffe = g;
-    }
-  }
-  const n = line(o.notiz, 400); if (n) c.notiz = n;
-  c.punkte = pts.map((p) => [p[0], p[1]]);
-  return c;
 }
 
 async function loadPlan(env, p) {
@@ -602,8 +571,10 @@ export default {
         if (!aufDemServer && !(await rights(env, session.id)).member) {
           return json({ error: env.DISCORD_GUILD_ID ? "Bitte neu anmelden: nur für Mitglieder des Discord-Servers." : "Nur für Mitglieder." }, 403);
         }
+        // Freigeschaltete Bearbeiter (und die Verwaltung) pflegen auch den Dorf- und Schlossplan auf dem Kartenserver.
+        const planer = karte === "s26" && !!(await roleOf(env, session.id, session));
         const jetzt = Date.now();
-        const ticket = await sign({ t: "karte", karte, discord: String(session.id), name: String(session.name || "").slice(0, 40), ...(stab ? { stab } : {}), iss: url.host, iat: jetzt, exp: jetzt + TICKET_MS }, env.TICKET_SECRET);
+        const ticket = await sign({ t: "karte", karte, discord: String(session.id), name: String(session.name || "").slice(0, 40), ...(stab ? { stab } : {}), ...(planer ? { planer: true } : {}), iss: url.host, iat: jetzt, exp: jetzt + TICKET_MS }, env.TICKET_SECRET);
         return json({ ticket, bis: new Date(jetzt + TICKET_MS).toISOString() });
       }
 
@@ -658,20 +629,10 @@ export default {
         if (/^\/(plan|tasks|img)/.test(url.pathname) && request.method !== "GET") return json({ error: "Dafür fehlt dir die Freigabe." }, 403);
       }
 
-      m = /^\/plan\/(dorf|schloss)\/ops$/.exec(url.pathname);
-      if (m && request.method === "POST") {
-        const body = await readJson(request);
-        const plan = await loadPlan(env, m[1]);
-        const byId = new Map(plan.objekte.map((o) => [o.id, o]));
-        if (Array.isArray(body.upsert)) body.upsert.slice(0, 500).forEach((o) => { const c = checkObjekt(o); byId.set(c.id, c); });
-        if (Array.isArray(body.remove)) body.remove.slice(0, 500).forEach((id) => byId.delete(String(id)));
-        if (byId.size > MAX_OBJEKTE) fail("Zu viele Objekte.");
-        const a = body.ansicht;
-        if (a && Array.isArray(a.mitte) && a.mitte.length === 2 && isInt(a.mitte[0]) && isInt(a.mitte[1]) && isNum(a.zoom, 10)) plan.ansicht = { mitte: a.mitte, zoom: a.zoom };
-        plan.objekte = [...byId.values()];
-        plan.rev = (plan.rev || 0) + 1;
-        await env.NAMES.put("plan:" + m[1], JSON.stringify(plan));
-        return json({ ok: true, plan });
+      // Der Plan liegt jetzt als Gebiete auf dem Kartenserver (server-karte/OBJEKTE.md). Hier bleibt nur der letzte Stand
+      // zum Ansehen (fuer die Uebernahme: server-karte/migration.mjs gebiete).
+      if (/^\/plan\/(dorf|schloss)\/ops$/.test(url.pathname) && request.method === "POST") {
+        return json({ error: "Der Plan ist auf den Kartenserver umgezogen. Bitte die Seite neu laden." }, 410);
       }
 
       // Nach der Umstellung gibt es nur noch eine Wahrheit: Aufgaben und ihre Bilder aendert man im Kartenserver.

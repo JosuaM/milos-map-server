@@ -1,9 +1,11 @@
 // Auf der Webkarte: Rechtecke, Zeiger, Kachelalter und Aufziehen. Zuletzt: Hier startet die Seite. Teil der Verwaltungsseite (verwalten.html): die Dateien in verwaltung/ teilen sich globale Namen.
 // ---------- Auf der Webkarte: Rechtecke, Zeiger, Kachelalter ----------
-const FARBE = { loesch: "#d96c75", sperre: "#f4c95d", oeffentlich: "#6fb1ff", bild: "#ffffff" };
+const FARBE = { loesch: "#d96c75", sperre: "#f4c95d", oeffentlich: "#6fb1ff", altdaten: "#8f7cf0", bild: "#ffffff" };
 let alterAn = false, alterDaten = null;
 const ALTER = [[24, "#5ad18a", "heute"], [7 * 24, "#f0c14b", "diese Woche"], [30 * 24, "#f08a3c", "diesen Monat"], [Infinity, "#ef6b6b", "älter"]];
-for (const [, farbe, text] of ALTER) {
+// Stunde 1 und 2 sind keine Zeiten (server-karte/src/alter.js): aus Xaero und seither ungesehen, bzw. vom Team entfernt.
+const HERKUNFT = { 1: ["#8f7cf0", "aus Xaero"], 2: ["#8a8f98", "entfernt"] };
+for (const [, farbe, text] of [...ALTER, [0, ...HERKUNFT[1]], [0, ...HERKUNFT[2]]]) {
   const eintrag = neu("span", "", text), feld = neu("i");
   feld.style.background = farbe;
   eintrag.prepend(feld);
@@ -36,7 +38,8 @@ function malen(gruppe, app) {
       schild.options.className += " vw";
       L.marker(S.polygonCenter(punkte), { icon: schild, interactive: false, keyboard: false, zIndexOffset: -500 }).addTo(gruppe);
     };
-    for (const w of stand.welten || []) w.gebiete.forEach((g, j) => { if (serverDim(w, g.dim) === dim) male(g, FARBE.oeffentlich, g.name || "Gebiet " + (j + 1)); });
+    for (const w of stand.welten || []) w.gebiete.forEach((g, j) => { if (serverDim(w, g.dim) === dim && !ersetzt(w, g)) male(g, FARBE.oeffentlich, g.name || "Gebiet " + (j + 1)); });
+    for (const p of projekte) if (serverDim(weltZu(p.welt), "overworld") === dim) male(projektRechteck(p), FARBE.oeffentlich, p.daten.name);
     for (const z of zonen) if (z.daten.aktiv && zoneDim(z) === dim) male(z.daten, FARBE.sperre, z.daten.name || "Sperrzone");
     for (const g of stand.gebiete) if (g.dim === dim) male(g, FARBE.loesch, g.name || "Gebiet " + g.id);
   }
@@ -58,7 +61,7 @@ async function alterLaden(dim) {
     for (let i = 0; i < 1024; i++) {
       const stunde = roh.charCodeAt(2 * i) | (roh.charCodeAt(2 * i + 1) << 8);
       if (!stunde) continue;
-      g.fillStyle = ALTER.find((s) => jetzt - stunde < s[0])[1];
+      g.fillStyle = HERKUNFT[stunde]?.[0] || ALTER.find((s) => jetzt - stunde < s[0])[1];
       g.fillRect(i & 31, i >> 5, 1, 1);
     }
     const x = rx * 512, z = rz * 512;
@@ -80,7 +83,7 @@ function zeige(d, x1, z1, x2, z2) {
 
 // ---------- Rechteck auf der Karte aufziehen oder eintippen ----------
 let zeichnet = null;
-const FRAGEN = { loesch: loeschFragen, sperre: sperrFragen, oeffentlich: bereichFragen, bild: bildSpeichern };
+const FRAGEN = { loesch: loeschFragen, sperre: sperrFragen, oeffentlich: bereichFragen, altdaten: altFragen, bild: bildSpeichern };
 
 // Die Kartenbilder, die gerade zu sehen sind, zu einem PNG zusammensetzen (ohne Marker und Schilder).
 // Ohne Ecken: der ganze sichtbare Ausschnitt.
@@ -181,6 +184,7 @@ const ARTEN = {
   oeffentlich: ["oeffentlich", "Was hier liegt, sehen alle."],
   sperre: ["sperrzonen", "Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt."],
   loesch: ["gebiete", "Von hier wird alles gelöscht und nicht mehr gezeigt."],
+  altdaten: ["altdaten", "Falsch aus Xaero übernommene Gegenden entfernen. Derselbe Import bringt sie nicht zurück, echte Besuche füllen sie wieder."],
 };
 let art = "oeffentlich";
 function artWaehlen(neueArt) {
@@ -191,7 +195,8 @@ function artWaehlen(neueArt) {
     el(ARTEN[b.dataset.art][0]).hidden = b.dataset.art !== art;
   }
   el("artText").textContent = ARTEN[art][1];
-  el("aufziehen").parentElement.classList.toggle("gefahr", art === "loesch");
+  el("aufziehen").parentElement.classList.toggle("gefahr", art === "loesch" || art === "altdaten");
+  el("altUeberallTeil").hidden = !darfBesitzer();
 }
 for (const b of el("zonenArt").children) b.addEventListener("click", () => { zeichnenEnde(); artWaehlen(b.dataset.art); });
 el("aufziehen").addEventListener("click", () => zeichnenStarten(art));
@@ -223,18 +228,66 @@ function grenzen(p) {
 }
 const grenzenText = (g) => (g.hoehe ? `, Y ${g.hoehe.von} bis ${g.hoehe.bis}` : "") + (g.oberflaeche === false ? ", ohne Oberfläche" : "");
 
-function loeschFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
-  el("gName").value = "";
-  grenzenLeeren("g");
-  // Loeschzonen kennen keine Welt: Die Dimension traegt sie als Vorsatz.
+// Loeschzonen und Altdaten kennen keine Welt: Die Dimension traegt sie als Vorsatz.
+function dimensionen(wahl) {
   const hier = karteApp()?.lage().dimension || "overworld";
   const dims = [...new Set([hier, ...(stand.welten || []).flatMap((w) => ["overworld", "nether", "end"].map((d) => serverDim(w, d))), "overworld", "nether", "end"])];
-  el("gDim").replaceChildren(...dims.map((d) => {
+  el(wahl).replaceChildren(...dims.map((d) => {
     const w = (stand.welten || []).find((x) => x.praefix && d.startsWith(x.praefix + "_"));
     const o = neu("option", "", (w ? w.name + " · " : "") + dimKurz(d));
     o.value = d;
     return o;
   }));
+}
+
+// Altdaten: erst zaehlt der Server, dann wird mit genau dieser Zahl und einem Haken bestaetigt.
+let altGezaehlt = null;
+function altNeu() {
+  altGezaehlt = null;
+  el("aJaZeile").hidden = true;
+  el("aJa").checked = false;
+  el("aWeiter").textContent = "Zählen";
+  el("aErgebnis").textContent = "Erst wird gezählt, dann entfernt.";
+}
+function altFragen(x1 = "", z1 = "", x2 = "", z2 = "", ueberall = false) {
+  dimensionen("aDim");
+  [el("aX1").value, el("aZ1").value, el("aX2").value, el("aZ2").value] = [x1, z1, x2, z2];
+  el("aEcken").hidden = el("aAllesZeile").hidden = ueberall;
+  for (const id of ["aX1", "aZ1", "aX2", "aZ2"]) el(id).required = !ueberall;
+  el("altForm").aUmfang.value = "xaero";
+  altNeu();
+  el("altDialog").showModal();
+}
+el("altUeberall").addEventListener("click", () => { zeichnenEnde(); altFragen("", "", "", "", true); });
+el("aAbbrechen").addEventListener("click", () => el("altDialog").close());
+el("altForm").addEventListener("input", (e) => { if (e.target.id !== "aJa") altNeu(); });
+el("altForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const zahl = (id) => Math.round(Number(el(id).value));
+  const befehl = { was: "altdaten", dim: el("aDim").value, umfang: el("altForm").aUmfang.value,
+    ...(el("aEcken").hidden ? {} : { x1: zahl("aX1"), z1: zahl("aZ1"), x2: zahl("aX2"), z2: zahl("aZ2") }) };
+  if (altGezaehlt === null) {
+    try {
+      altGezaehlt = (await frage(befehl)).altdaten.chunks;
+    } catch (fehler) {
+      el("aErgebnis").textContent = "Geht nicht: " + (fehler.fehler || "keine Verbindung zum Kartenserver");
+      return;
+    }
+    el("aErgebnis").textContent = altGezaehlt ? `${altGezaehlt.toLocaleString("de-DE")} Kartenstücke (16 × 16 Blöcke) wären weg. Zurück geht es nur über die Sicherung.` : "Hier gibt es nichts zu entfernen.";
+    el("aJaZeile").hidden = !altGezaehlt;
+    if (altGezaehlt) el("aWeiter").textContent = "Entfernen";
+    else altGezaehlt = null;
+    return;
+  }
+  if (!el("aJa").checked) return void (el("aErgebnis").textContent = "Bitte zuerst den Haken setzen.");
+  el("altDialog").close();
+  tue({ ...befehl, trocken: false, anzahl: altGezaehlt });
+});
+
+function loeschFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
+  el("gName").value = "";
+  grenzenLeeren("g");
+  dimensionen("gDim");
   [el("gX1").value, el("gZ1").value, el("gX2").value, el("gZ2").value] = [x1, z1, x2, z2];
   el("gebietDialog").showModal();
 }
@@ -268,17 +321,26 @@ el("sperrForm").addEventListener("submit", async (e) => {
   await zoneSchreiben({ aktion: "anlegen", daten });
 });
 
-function bereichFragen(x1 = "", z1 = "", x2 = "", z2 = "", alt = null) {
+function bereichFragen(x1 = "", z1 = "", x2 = "", z2 = "", alt = null, projekt = null) {
   if (!(stand.welten || []).length) return melde("Zuerst unter Welten eine Welt eintragen.", true);
   bereichAlt = alt;
+  bereichProjekt = projekt;
   const g = alt ? stand.welten[alt[0]].gebiete[alt[1]] : null;
-  el("bereichTitel").textContent = g ? "Gebiet bearbeiten" : "Öffentliches Gebiet";
+  el("bereichTitel").textContent = projekt ? "Projektfläche bearbeiten" : g ? "Gebiet bearbeiten" : "Öffentliches Gebiet";
   el("bName").value = g?.name || "";
   el("bYVon").value = g?.hoehe ? g.hoehe.von : "";
   el("bYBis").value = g?.hoehe ? g.hoehe.bis : "";
   el("bDim").value = weltenWahl(el("bWelt"), (w, i) => i);
   el("bWelt").disabled = !!g;
   if (g) { el("bWelt").value = alt[0]; el("bDim").value = g.dim; }
+  if (projekt) {
+    el("bName").value = projekt.daten.name;
+    el("bDim").value = "overworld";
+    el("bWelt").value = stand.welten.findIndex((w) => w.id === projekt.welt);
+    el("bWelt").disabled = true;
+  }
+  // Eine Projektflaeche ist ein Rechteck der Oberwelt ohne Hoehenbereich.
+  for (const id of ["bDim", "bYVon", "bYBis"]) el(id).disabled = !!projekt;
   [el("bX1").value, el("bZ1").value, el("bX2").value, el("bZ2").value] = [x1, z1, x2, z2];
   el("bereichDialog").showModal();
 }

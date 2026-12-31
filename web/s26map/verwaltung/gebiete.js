@@ -1,24 +1,61 @@
 // Gebiete, Sperr- und Loeschzonen, Welten. Teil der Verwaltungsseite (verwalten.html): die Dateien in verwaltung/ teilen sich globale Namen.
 // ---------- Gebiete: oeffentlich, Sperrzonen, Loeschzonen ----------
-let zonen = [];
-async function zonenLaden() {
+// Projektflaechen sind Gebiete (Objektart "area", art "projekt"): Sie stehen an der Stelle des oeffentlichen Gebiets ihrer
+// Welt (daten.gebiet) und haben den Schalter "fuer Besucher sichtbar" (server-karte/OBJEKTE.md).
+let zonen = [], projekte = [];
+async function objekteLaden(typ) {
   const alle = [];
   let nach;
   for (let seite = 0; seite < 10; seite++) {
-    let a;
-    try {
-      a = await frage({ was: "objekt", aktion: "lesen", typ: "zone", ...(nach === undefined ? {} : { filter: { nach } }) });
-    } catch (e) {
-      return;
-    }
+    const a = await frage({ was: "objekt", aktion: "lesen", typ, ...(nach === undefined ? {} : { filter: { nach } }) });
     alle.push(...(a.objekte || []));
     if (a.weiter === undefined) break;
     nach = a.weiter;
   }
-  // Aus alten Gebieten uebernommene Zonen stehen schon bei den Loeschzonen.
-  zonen = alle.filter((z) => !z.geloescht && z.daten && z.daten.alt === undefined);
+  return alle.filter((o) => !o.geloescht && o.daten);
+}
+async function zonenLaden() {
+  try {
+    // Aus alten Gebieten uebernommene Zonen stehen schon bei den Loeschzonen.
+    zonen = (await objekteLaden("zone")).filter((z) => z.daten.alt === undefined);
+    // In der Reihenfolge der Gebiete ihrer Welt, damit beim Umschalten keine Zeile springt.
+    const platz = (p) => (weltZu(p.welt)?.gebiete || []).findIndex((g) => g.name === p.daten.gebiet) >>> 0;
+    projekte = (await objekteLaden("area")).filter((o) => o.daten.art === "projekt")
+      .sort((a, b) => platz(a) - platz(b) || a.daten.name.localeCompare(b.daten.name, "de"));
+  } catch (e) {
+    return;
+  }
   gebieteZeichnen();
   neuMalen();
+}
+// Das Rechteck einer Projektflaeche (Ecken) in den Grenzen eines Gebiets (Bloecke, einschliesslich)
+function projektRechteck(p) {
+  const xs = p.daten.ringe[0].map((e) => e[0]), zs = p.daten.ringe[0].map((e) => e[1]);
+  return { x1: Math.min(...xs), z1: Math.min(...zs), x2: Math.max(...xs) - 1, z2: Math.max(...zs) - 1 };
+}
+const ersetzt = (welt, g) => g.dim === "overworld" && projekte.some((p) => p.welt === welt.id && p.daten.gebiet === g.name);
+async function projektSchreiben(p, daten) {
+  try {
+    await frage({ was: "objekt", typ: "area", aktion: "aendern", objektId: p.id, rev: p.rev, daten });
+  } catch (e) {
+    if (e.status !== 401) melde(e.status === 403 ? "Dazu fehlt dir das Recht." : e.status === 429 ? "Zu viele Anfragen, gleich noch einmal." : e.fehler ? "Nicht gespeichert: " + e.fehler : "Keine Verbindung zum Kartenserver.", true);
+    return false;
+  }
+  await zonenLaden();
+  return true;
+}
+function projektZeile(p) {
+  const g = projektRechteck(p), name = p.daten.name, an = p.sichtbarkeit === "oeffentlich", w = weltZu(p.welt);
+  const sichtbar = knopf("Für Besucher sichtbar: " + (an ? "an" : "aus"), an ? "an" : "", async () => {
+    if (an && !(await ja(`„${name}“ für Besucher ausblenden?`, "Sie verschwindet für Besucher aus dem Kartenmenü und der Live-Karte. Mitglieder sehen weiter alles, gelöscht wird nichts.", "Ausblenden"))) return;
+    projektSchreiben(p, { sichtbarkeit: an ? "geschuetzt" : "oeffentlich" });
+  });
+  sichtbar.setAttribute("aria-pressed", String(an));
+  const zeile = gebietZeile(name, (stand.welten || []).length > 1 && w ? w.name : "", flaechenText(g),
+    knopf("Ansehen", "", () => zeige(serverDim(w, "overworld"), g.x1, g.z1, g.x2, g.z2)),
+    knopf("Bearbeiten", "", () => bereichFragen(g.x1, g.z1, g.x2, g.z2, null, p)));
+  zeile.append(reihe("knoepfe", sichtbar));
+  return zeile;
 }
 async function zoneSchreiben(inhalt) {
   try {
@@ -56,6 +93,7 @@ function gebieteZeichnen() {
   const welten = stand.welten || [];
   welten.forEach((w, i) => {
     w.gebiete.forEach((g, j) => {
+      if (ersetzt(w, g)) return;   // dafuer steht die Projektflaeche in der Liste
       const name = g.name || "Gebiet " + (j + 1), ort = [welten.length > 1 ? w.name : "", g.dim === "overworld" ? "" : dimName(g.dim)].filter(Boolean).join(" · ");
       offen.append(gebietZeile(name, ort, flaechenText(g) + (g.hoehe ? `, Querschnitt Y ${g.hoehe.von} bis ${g.hoehe.bis}` : ""),
         knopf("Ansehen", "", () => zeige(serverDim(w, g.dim), g.x1, g.z1, g.x2, g.z2)),
@@ -68,6 +106,7 @@ function gebieteZeichnen() {
         })));
     });
   });
+  for (const p of projekte) offen.append(projektZeile(p));
   if (!offen.children.length) offen.append(neu("div", "nichts", "Kein öffentliches Gebiet."));
 
   const sperr = el("sperrzonen");
@@ -191,9 +230,16 @@ el("weltForm").addEventListener("submit", async (e) => {
   if (await weltenSpeichern(alle)) el("weltDialog").close();
 });
 let bereichAlt = null;   // [Welt, Gebiet], solange ein vorhandenes Gebiet bearbeitet wird
+let bereichProjekt = null;   // die Projektflaeche, solange eine bearbeitet wird
 el("bereichForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const alle = weltenKopie(), zahl = (id) => Math.round(Number(el(id).value));
+  if (bereichProjekt) {
+    const xs = [zahl("bX1"), zahl("bX2")].sort((a, b) => a - b), zs = [zahl("bZ1"), zahl("bZ2")].sort((a, b) => a - b);
+    const ringe = [[[xs[0], zs[0]], [xs[1] + 1, zs[0]], [xs[1] + 1, zs[1] + 1], [xs[0], zs[1] + 1]]];
+    if (await projektSchreiben(bereichProjekt, { name: el("bName").value.trim() || bereichProjekt.daten.name, ringe })) el("bereichDialog").close();
+    return;
+  }
   const hoehe = hoeheAusFeldern("bYVon", "bYBis");
   if (hoehe === false) return melde("Y von und Y bis müssen ganze Zahlen sein, von nicht größer als bis (oder beide leer).", true);
   const g = { name: el("bName").value.trim(), dim: el("bDim").value, x1: zahl("bX1"), z1: zahl("bZ1"), x2: zahl("bX2"), z2: zahl("bZ2"), ...(hoehe ? { hoehe } : {}) };

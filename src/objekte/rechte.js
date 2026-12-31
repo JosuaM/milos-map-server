@@ -1,6 +1,8 @@
 // Wer darf was lesen und schreiben (Vertrag Etappe 3, Abschnitte 2.3, 3 und 6). Reine Funktionen: Der Server ist die Wahrheit,
 // und genau hier steht sie. Die Tabelle dazu steht in OBJEKTE.md.
 //
+import { artGruppe } from "./typen.js";
+
 // Ein Akteur: { rolle: "besitzer"|"team"|"mitglied"|"webleser"|"oeffentlich"|"dienst", helfer, uuid, discord, name, spiel }
 //   spiel: die Verbindung kommt aus der Mod (senden oder Kanaltoken). Beobachtungen (Tod, Zeit, Verlauf) nur dann.
 // Ein Objekt: { typ, sichtbarkeit, erstelltVon, daten }. Geloeschte behalten dieselben Felder zum Filtern.
@@ -53,8 +55,10 @@ export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = nu
 
 // Darf der Akteur diese Aktion ausfuehren? o: das vorhandene Objekt (ausser beim Anlegen), daten: die Eingabe.
 export function darf(a, aktion, typ, o = null, daten = null) {
-  // Oeffentliche, Webleser und Dienste schreiben nie; Dienste haben ihren eigenen, engen Eingang (dienst.js).
-  if (!istMitglied(a)) return false;
+  // Oeffentliche, Webleser und Dienste schreiben nie; Dienste haben ihren eigenen, engen Eingang (dienst.js). Einzige Ausnahme:
+  // wer fuer den Dorfplan freigeschaltet ist (Ticket "planer"), pflegt dessen Eintraege, auch ohne Minecraft-Verknuepfung.
+  const planer = typ === "area" && a.planer === true && artGruppe(o ? o.daten.art : daten?.art) === "plan";
+  if (!istMitglied(a) && !planer) return false;
   const eigen = !!o && !!a.uuid && o.erstelltVon?.art === "minecraft" && o.erstelltVon.id === a.uuid;
   switch (typ) {
     case "waypoint_set":
@@ -93,14 +97,19 @@ export function darf(a, aktion, typ, o = null, daten = null) {
       if (aktion === "anlegen") return !!a.uuid;
       return ["einladen", "ausladen", "loeschen"].includes(aktion) && leitet(a, o);
     // Gebiete legt jedes Mitglied an. Wem es zugewiesen ist, der aendert nur die Form; zuweisen darf nur das Team.
-    case "area":
-      if (aktion === "anlegen") return istTeam(a) || (!!a.uuid && !daten?.zugewiesen);
-      if (aktion === "loeschen") return eigen || istTeam(a);
+    // Dorfplan-Objekte pflegen Team und Helfer, Projektflaechen nur das Team (loeschen nur der Betreiber).
+    case "area": {
+      const gruppe = artGruppe(o ? o.daten.art : daten?.art);
+      if (gruppe === "projekt") return ["anlegen", "aendern"].includes(aktion) ? istTeam(a) : aktion === "loeschen" && a.betreiber === true;
+      const pflegt = gruppe === "plan" ? istHelfer(a) || planer : !!a.uuid && (aktion === "anlegen" || eigen);
+      if (aktion === "anlegen") return istTeam(a) || (pflegt && !daten?.zugewiesen);
+      if (aktion === "loeschen") return istTeam(a) || pflegt;
       if (aktion !== "aendern") return false;
       if (istTeam(a)) return true;
       if (daten?.zugewiesen !== undefined) return false;
-      if (eigen) return true;
+      if (pflegt) return true;
       return !!a.uuid && o.daten.zugewiesen?.id === a.uuid && Object.keys(daten || {}).every((k) => k === "ringe");
+    }
     case "foto":
       if (aktion === "anlegen") return !!a.uuid;
       if (aktion === "aendern") return istTeam(a);

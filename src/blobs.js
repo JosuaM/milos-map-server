@@ -192,7 +192,8 @@ export class Blobs {
     return new Response(objekt.body, {
       headers: {
         "Content-Type": this.holen(id).mime,
-        "Cache-Control": art === "oeffentlich" ? "public, max-age=300" : "private, no-store",
+        // Ein Bild aendert sich unter seiner Kennung nicht: Ein Tag im Browser spart Aufrufe (Gratis-Grenze).
+        "Cache-Control": art === "oeffentlich" ? "public, max-age=86400" : "private, no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Access-Control-Allow-Origin": "*",

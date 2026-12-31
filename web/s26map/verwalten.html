@@ -207,7 +207,7 @@
         <nav id="bereiche" class="topnav" aria-label="Bereich">
           <button type="button" class="tn-link an" data-bereich="karte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/></svg>Karte</button>
           <button type="button" class="tn-link" data-bereich="mitglieder"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="8" r="3"/><path d="M3.5 19c.7-3.2 2.5-4.8 5-4.8s4.3 1.6 5 4.8"/><circle cx="16.8" cy="9" r="2.5"/><path d="M14.9 14.5c2.4.2 4 1.7 4.6 4.5"/></svg>Mitglieder</button>
-          <button type="button" class="tn-link" data-bereich="galerie"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3.5 3.5 2.5-2.5 4 4"/></svg>Galerie</button>
+          <button type="button" class="tn-link" data-bereich="galerie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.500L9.500 4.500h5L16.500 7H20a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.500"/></svg>Galerie</button>
         </nav>
         <span class="marke" id="probeMarke" hidden>Probekarte</span>
         <button type="button" class="nur" id="abmelden" title="Abmelden (Schlüssel vergessen)" aria-label="Abmelden" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg></button>
@@ -231,12 +231,18 @@
         <div id="spielerListe" style="display: contents"></div>
       </div>
       <div class="inhalt" id="t-gebiete" hidden>
-        <div class="wahl" id="zonenArt"><button type="button" data-art="oeffentlich">Öffentlich</button><button type="button" data-art="sperre">Sperrzonen</button><button type="button" data-art="loesch">Löschzonen</button></div>
+        <div class="wahl" id="zonenArt"><button type="button" data-art="oeffentlich">Öffentlich</button><button type="button" data-art="sperre">Sperrzonen</button><button type="button" data-art="loesch">Löschzonen</button><button type="button" data-art="altdaten">Altdaten</button></div>
         <p class="klein" id="artText"></p>
         <div class="knoepfe"><button type="button" class="haupt" id="aufziehen">Aufziehen</button><button type="button" id="koordinaten">Koordinaten</button></div>
         <div id="oeffentlich" style="display: contents"></div>
         <div id="sperrzonen" style="display: contents"></div>
         <div id="gebiete" style="display: contents"></div>
+        <div id="altdaten" style="display: contents" hidden>
+          <div id="altUeberallTeil" style="display: contents">
+            <p class="klein">Einmalig nach einem Fehler im Import: alles, was aus Xaero stammt und seither niemand gesehen hat, auf der ganzen Karte.</p>
+            <button type="button" class="gross" id="altUeberall">Ganze Karte prüfen</button>
+          </div>
+        </div>
       </div>
       <div class="inhalt" id="t-bild" hidden>
         <p class="klein">Speichert die Karte als PNG, ohne Marker und Schilder. Für mehr Details vorher näher heranzoomen.</p>
@@ -386,6 +392,27 @@
     </form>
   </dialog>
 
+  <dialog id="altDialog">
+    <form id="altForm">
+      <b>Altdaten entfernen</b>
+      <select id="aDim" aria-label="Dimension"></select>
+      <div class="ecken" id="aEcken" data-koordgruppe>
+        <span>X</span><input id="aX1" type="number" data-koord="x">
+        <span>Z</span><input id="aZ1" type="number" data-koord="z">
+        <span>X</span><input id="aX2" type="number" data-koord="x">
+        <span>Z</span><input id="aZ2" type="number" data-koord="z">
+      </div>
+      <label><input type="radio" name="aUmfang" value="xaero" checked> Nur aus Xaero und seither von niemandem gesehen</label>
+      <label id="aAllesZeile"><input type="radio" name="aUmfang" value="alles"> Alles in diesem Gebiet</label>
+      <p id="aErgebnis"></p>
+      <label id="aJaZeile" hidden><input type="checkbox" id="aJa"> Ja, endgültig entfernen</label>
+      <div class="knoepfe">
+        <button type="button" id="aAbbrechen">Abbrechen</button>
+        <button class="haupt rot" id="aWeiter">Zählen</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="gebietDialog">
     <form id="gebietForm">
       <b>Löschzone</b>
@@ -459,7 +486,7 @@
   <script src="account.js?v=3"></script>
   <script src="../assets/koordinaten.js"></script>
   <script src="../assets/konto.js?v=10"></script>
-  <script src="galerie_fotos.js?v=1"></script>
+  <script src="galerie_fotos.js?v=2"></script>
   <!-- Die Verwaltung, nacheinander: Die Dateien teilen sich globale Namen; zuletzt startet sie. Jedes Mal frisch geholt (_headers). -->
   <script src="verwaltung/grund.js"></script>
   <script src="verwaltung/rahmen.js"></script>

@@ -78,6 +78,8 @@ import { Kanal } from "./kanal.js";
 import { Pakete } from "./pakete.js";
 import { Kopie } from "./kopie.js";
 import { Verkehr } from "./verkehr.js";
+import { Verbrauch, STUFEN } from "./verbrauch.js";
+import { Sicherung } from "./sicherung.js";
 import { istHoehle, ANTEIL } from "./hoehlen.js";
 import { darfVoll } from "./objekte/rechte.js";
 import { naechsterAblauf } from "./inselbot.js";
@@ -101,7 +103,10 @@ export default weiche;
 export class Karte extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.sql = ctx.storage.sql;
+    // Alles geht ueber die zaehlende Huelle: So weiss der Server, wie viel vom Tageskontingent weg ist (verbrauch.js).
+    this.verbrauch = new Verbrauch(ctx.storage.sql, env);
+    this.stufeGemeldet = 0;
+    this.sql = this.verbrauch.zaehlend();
     this.sql.exec("CREATE TABLE IF NOT EXISTS teile (id INTEGER PRIMARY KEY, bis INTEGER NOT NULL, daten BLOB NOT NULL)");
     this.sql.exec("CREATE TABLE IF NOT EXISTS texturen (hash TEXT PRIMARY KEY, nr INTEGER NOT NULL) WITHOUT ROWID");
     // Bis Mod 0.6.0 stand hier der Hash eines mitgebrachten Bildes; heute der eines unbekannten Blocks, dazu seine Farbe.
@@ -112,6 +117,7 @@ export class Karte extends DurableObject {
       this.m = { e: neueEpoche(), nr: 0, bytes: 0, tag: "", heute: 0 };
       this.sql.exec("INSERT INTO meta VALUES (1, ?, 0, 0, '', 0)", this.m.e);
     }
+    this.sicherung = new Sicherung(this);  // Altes erst weg, wenn kopiert (sicherung.js)
     this.verw = new Verwaltung(this);
     this.einbau = new Einbau(this);
     this.pakete = new Pakete(this.sql);   // viele Gegenden in wenigen Zeilen (pakete.js)
@@ -199,6 +205,8 @@ export class Karte extends DurableObject {
       get puffer() { return karte.gpuffer; },
       get buendelMs() { return karte.buendelMs; },
       get mess() { return karte.mess; },
+      get verbrauch() { return karte.verbrauch; },
+      get sicherung() { return karte.sicherung; },
       verw: {
         get v() { return { r: karte.verw.v.gr || 0 }; },
         offeneKacheln: () => karte.verw.offeneKacheln(true),
@@ -232,7 +240,7 @@ export class Karte extends DurableObject {
   // ist, gibt es nichts zu schuetzen. Eine Welt ohne eigene Gebiete (nur Wegpunkte) zeichnet gar kein Gelaende auf.
   geschuetzt(welt) {
     const name = this.einbau.karte;
-    if (welt !== undefined && !welt?.gebiete.length) return false;
+    if (welt !== undefined && !welt?.gebiete.length && !welt?.projekte) return false;
     return !!(this.env.KACHELN && JSON.parse(this.env.ERKUNDUNG || "{}")[name] && this.verw.gebiete(name));
   }
 
@@ -262,7 +270,20 @@ export class Karte extends DurableObject {
     if (this.kanal.objekte.offen.size) zeit = Math.min(zeit, Date.now() + this.buendelMs);
     if (zeit === Infinity) return;
     const gestellt = await this.ctx.storage.getAlarm();
-    if (gestellt === null || gestellt > zeit) await this.ctx.storage.setAlarm(zeit);
+    if (gestellt === null || gestellt > zeit) {
+      this.verbrauch.weckerGestellt();
+      await this.ctx.storage.setAlarm(zeit);
+    }
+  }
+
+  // Die Selbstbremse (verbrauch.js): Aendert sich die Stufe, sagt der Server es den Mods.
+  bremsePruefen() {
+    const stufe = this.verbrauch.stufe;
+    if (stufe === this.stufeGemeldet) return;
+    console.warn(`Selbstbremse: Stufe ${stufe} (vorher ${this.stufeGemeldet})`);
+    this.stufeGemeldet = stufe;
+    this.gebietMs = STUFEN[stufe].gebietMs || GRENZEN.gebietMs;
+    this.taktMelden();
   }
 
   // Eine Nachrichtenart zaehlen und ihre Bearbeitungszeit dazu.

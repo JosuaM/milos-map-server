@@ -25,6 +25,8 @@
   const GRUBE = 0.035, GRUBE_MAX = 0.14, KUPPE = 0.018, KUPPE_MAX = 0.07;
   const FUSS_SONNE = 0.16, FUSS_AB = 0.08;
   const KANTE_SONNE = 1.1, KANTE_AB = 0.86;
+  // Ab 3 Bildpunkten je Block: Kante an jeder Stufe (oben zur Sonne hell, abgewandt dunkel) und ein Strich am Fuss.
+  const STUFE_SONNE = 1.22, STUFE_AB = 0.78, STUFE_FUSS = 0.84;
   const WURF_AB = 0.75;                  // Schlagschatten wirft erst, was so weit ueber die Sonnenlinie ragt
   const NAH_RELIEF = 0.85, NAH_SCHATTEN = 0.35, NAH_ECKE = 0.8;   // ganz nah: so viel entfaellt, so stark zaehlen die Ecken
   const VERDECKT = 0.2;                  // so viel Licht laesst ein Block neben einer Ecke durch, wie im Spiel
@@ -120,6 +122,7 @@
     const [nachX, nachZ, steil] = SONNEN[sonne] || SONNEN[0];
     const weit = reichweite(laenge), steigung = (70 / Math.max(10, laenge)) * steil, dunkel = (0.65 * klemme(staerke, 0, 100)) / 100;
     const hoch = h.length / w, feld = gelaende(h, w, zelle), nahe = nah(s), fern = 1 - nahe;
+    const stufig = s > 2;
     if (nahe) for (let i = 0; i < feld.length; i++) feld[i] = 1 + (feld[i] - 1) * (1 - NAH_RELIEF * nahe);
     let hoechste = -Infinity;
     for (let i = 0; i < h.length; i++) if (h[i] > hoechste) hoechste = h[i];
@@ -208,6 +211,14 @@
           if (nord > h0 + 1) f *= 1 - fern * FUSS_SONNE * stufe(nord) * q2(1 - v / 0.6);
           if (ost > h0 + 1) f *= 1 - fern * FUSS_AB * stufe(ost) * q2(1 - (1 - u) / 0.45);
           if (sued > h0 + 1) f *= 1 - fern * FUSS_AB * stufe(sued) * q2(1 - (1 - v) / 0.45);
+        }
+        // Kanten an Stufen: Ab 3 Bildpunkten je Block an jeder, auch ganz nah, sonst sind Stein und andere gleichfarbige Haenge von
+        // oben eine einzige Flaeche. Weiter draussen nur ab zwei Bloecken (wie die vorgerenderten Bilder).
+        if (stufig) {
+          if ((h0 > west && u < kante) || (h0 > nord && v < kante)) f *= STUFE_SONNE;
+          if ((h0 > ost && u > 1 - kante) || (h0 > sued && v > 1 - kante)) f *= STUFE_AB;
+          if ((west > h0 && u < kante) || (nord > h0 && v < kante) || (ost > h0 && u > 1 - kante) || (sued > h0 && v > 1 - kante)) f *= STUFE_FUSS;
+        } else if (fern > 0) {
           if ((h0 > west + 1 && u < kante) || (h0 > nord + 1 && v < kante)) f *= 1 + fern * (KANTE_SONNE - 1);
           if ((h0 > ost + 1 && u > 1 - kante) || (h0 > sued + 1 && v > 1 - kante)) f *= 1 + fern * (KANTE_AB - 1);
         }
@@ -223,7 +234,8 @@
         return (oben + (unten - oben) * b) * dunkel * (1 - NAH_SCHATTEN * nahe) * (wasser ? 0.6 : 1);
       },
       // Ueberall im Block gleich? Dann genuegt ein Punkt.
-      gleich: () => (wasser || (eben && !ecke && !(fern > 0 && (Math.abs(west - h0) > 1 || Math.abs(nord - h0) > 1 || Math.abs(ost - h0) > 1 || Math.abs(sued - h0) > 1)))) &&
+      gleich: () => (wasser || (eben && !ecke && !(stufig && (west !== h0 || nord !== h0 || ost !== h0 || sued !== h0)) &&
+        !(fern > 0 && (Math.abs(west - h0) > 1 || Math.abs(nord - h0) > 1 || Math.abs(ost - h0) > 1 || Math.abs(sued - h0) > 1)))) &&
         s00 === s10 && s00 === s01 && s00 === s11
     };
   }

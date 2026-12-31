@@ -27,6 +27,7 @@ function renderAccount() {
   accountBar.append(text, b);
 }
 // Erst hier zum ersten Mal zeichnen: Dafuer muessen alle Dateien der Seite gelaufen sein (Marker nutzen Funktionen von oben bis unten).
+const ANKER_BEIM_OEFFNEN = location.hash;   // applyMap schreibt ihn um, zumOrtAusAdresse braucht den urspruenglichen
 applyMap(true);
 zeitHolen();
 
@@ -48,6 +49,25 @@ renameForm.addEventListener('submit', async (e) => {
 renderAccount();
 S26Account.refresh();
 
+// Verwaltung (verwaltung/) und Verweise: Karte und Dimension zeigen, in denen der Block x, z liegt. false: gibt es hier nicht.
+function zeigeBlock(dimension, x, z) {
+  const nether = dimensionNether(dimension);
+  if (KARTE_ID) {
+    if (dimension !== currentDimension()) {
+      if (!(MAPS[mapKey].dimensionen || []).some((d) => d.key === dimension)) return false;
+      eventDimension = dimension; inNether = nether; version = null; applyMap(false);
+    }
+  } else {
+    if (dimension !== 'overworld' && dimension !== 'nether') return false;
+    const f = nether ? 8 : 1;
+    const drin = (w) => x * f >= w.x0 && x * f < w.x0 + w.width && z * f >= w.z0 && z * f < w.z0 + w.height;
+    const k = drin(MAPS[mapKey].world) ? mapKey : Object.keys(MAPS).find((kk) => drin(MAPS[kk].world)) || mapKey;
+    if (k !== mapKey || nether !== inNether || version) { mapKey = k; inNether = nether; version = null; applyMap(true); }
+  }
+  userMovedMap = true;
+  return true;
+}
+
 // Reiter, Seitenfeld und Ebenen aus karte/*.js
 S26Rahmen.einrichten({
   map,
@@ -60,24 +80,7 @@ S26Rahmen.einrichten({
   },
   latlng: (x, z) => { const f = inNether ? 8 : 1; return toLatLng(shownMeta(), x * f, z * f); },
   block: worldCoords,
-  // Verwaltung (verwaltung/): Karte und Dimension zeigen, in denen der Block x, z liegt. false: gibt es hier nicht.
-  zeigen: (dimension, x, z) => {
-    const nether = dimensionNether(dimension);
-    if (KARTE_ID) {
-      if (dimension !== currentDimension()) {
-        if (!(MAPS[mapKey].dimensionen || []).some((d) => d.key === dimension)) return false;
-        eventDimension = dimension; inNether = nether; version = null; applyMap(false);
-      }
-    } else {
-      if (dimension !== 'overworld' && dimension !== 'nether') return false;
-      const f = nether ? 8 : 1;
-      const drin = (w) => x * f >= w.x0 && x * f < w.x0 + w.width && z * f >= w.z0 && z * f < w.z0 + w.height;
-      const k = drin(MAPS[mapKey].world) ? mapKey : Object.keys(MAPS).find((kk) => drin(MAPS[kk].world)) || mapKey;
-      if (k !== mapKey || nether !== inNether || version) { mapKey = k; inNether = nether; version = null; applyMap(true); }
-    }
-    userMovedMap = true;
-    return true;
-  },
+  zeigen: zeigeBlock,
   andereSchliessen: () => { setMembers(false); closeCtx(); },
   allesZeigen,
   neuZeigen: () => applyMap(false),
@@ -140,3 +143,16 @@ function zumPlan(marker) {
     }
   }
 }
+
+// Verweis aus der Galerie: ?ort=X,Z zeigt diese Stelle statt des Startausschnitts (Bloecke der Dimension, die der Anker
+// am Ende nennt). Gemeinschaftskarten rufen das erst, wenn ihre Angaben vom Server da sind (karte.js).
+function zumOrtAusAdresse() {
+  const ziel = /^(-?\d{1,8}),(-?\d{1,8})$/.exec(new URLSearchParams(location.search).get('ort') || '');
+  if (!ziel) return;
+  const x = Number(ziel[1]), z = Number(ziel[2]);
+  if (!KARTE_ID && !zeigeBlock(/nether$/.test(ANKER_BEIM_OEFFNEN) ? 'nether' : 'overworld', x, z)) return;
+  const f = inNether ? 8 : 1;
+  userMovedMap = true;
+  map.setView(toLatLng(shownMeta(), x * f, z * f), 1, { animate: false });
+}
+if (!KARTE_ID) zumOrtAusAdresse();

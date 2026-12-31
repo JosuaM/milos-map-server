@@ -37,6 +37,7 @@ export const anfrageMethoden = {
   async fetch(request) {
     // Zuerst sichern, was seit dem letzten Mal dazukam, dann diese Anfrage mitzaehlen.
     this.mess.anfragen++;
+    this.verbrauch.anfrage(1);
     this.verkehr.sichern();
     const url = new URL(request.url);
     const [, karte, was] = url.pathname.split("/");
@@ -55,6 +56,7 @@ export const anfrageMethoden = {
       // Kacheln liefert sonst der Worker selbst; hier erst nach der Pruefung.
       if (url.pathname.includes("/kachel/")) return (await kachelAntwort(request, url, this.env, kmap)) || antwort({ fehler: "nicht_gefunden" }, 404);
     }
+    if (was === "sicherung") return this.sicherung.anfrage(request, url);
     if (was === "dienst" || was === "blobs" || was === "geschuetzt") return this.etappe3(request, url, was);
     if (was === "biome" && request.method === "GET") return this.biomeLesen(request, url, karte);
     if (was === "saeulen" && request.method === "GET") return this.saeulenLesen(request, url, karte);
@@ -64,8 +66,8 @@ export const anfrageMethoden = {
     }
     if (was === "galerie" && request.method === "GET") {
       // Eine Karte nur fuer Angemeldete zeigt auch ihre Galerie nicht oeffentlich.
-      const ordner = nurAngemeldet(this.env, karte) ? [] : this.kanal.galerie.oeffentlich();
-      return Response.json({ ordner }, { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
+      const galerie = nurAngemeldet(this.env, karte) ? { ordner: [], insel: [] } : this.kanal.galerie.oeffentlich((f) => this.kanal.besucherOrt(f));
+      return Response.json(galerie, { headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60" } });
     }
     if (was === "spielerbilder" && request.method === "GET") {
       const wer = await this.kanal.ausweisZu(ausweisAus(request));
@@ -110,7 +112,9 @@ export const anfrageMethoden = {
         // Oeffentliche Momentaufnahme der vorhandenen Kachelversionen. Die Kartenseite
         // verwendet sie fuer den tatsaechlich erkundeten Startausschnitt statt fuer die
         // deutlich groesseren, nur erlaubten Weltgebiete.
-        kacheln: this.einbau.gruss().k,
+        kacheln: this.verw.fuerBesucher(karte, this.einbau.gruss()).k,
+        // Projektflaechen, die Besucher nicht sehen sollen (die Webseite laesst ihre Karten dann weg).
+        ausgeblendet: [...new Set(this.verw.verborgeneFlaechen(karte).map((f) => f.name))],
         bloeckeAus: this.verw.v.bloeckeAus || [],
         gebiete: liste ? liste.flatMap((w) => w.gebiete.map((g) => ({
           welt: w.name, ...(w.praefix ? { praefix: w.praefix } : {}), name: g.name, dim: g.dim,
@@ -156,7 +160,8 @@ export const anfrageMethoden = {
         }
         if (url.searchParams.has("verlaeufe")) return berichtAntwort({ verlaeufe: (this.verlaeufe ??= new Verlaeufe(this.sql)).liste() });
         const id = url.searchParams.get("id");
-        if (id === null) return berichtAntwort({ berichte: this.fehlerberichte.lesen() });
+        // Dazu der Verbrauch: Home fragt ohnehin jede Minute und warnt daraus (ohne eigene Anfrage).
+        if (id === null) return berichtAntwort({ berichte: this.fehlerberichte.lesen(), verbrauch: this.verbrauchStand() });
         const einer = this.fehlerberichte.einzeln(id);
         return einer ? berichtAntwort(einer) : berichtAntwort({ ok: false }, 404);
       }

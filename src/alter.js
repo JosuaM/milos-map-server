@@ -7,6 +7,9 @@
 export const STUNDE0 = Date.UTC(2026, 0, 1) / 3600000;
 // Sind alle Zeilen belegt, weicht der Anteil "weicht": die Gegenden, in denen am laengsten niemand war.
 export const GRENZEN = { regionen: 12000, weicht: 0.05, buendelMs: 120000 };
+// Zwei Werte sind keine Stunden: 1 = aus einem Import alter Daten (Xaero) und seither von niemandem gesehen; 2 = vom Team
+// entfernt, kein Import bringt es zurueck (gesehen wird es wie jeder andere Chunk wieder).
+export const ALT = 1, ENTFERNT = 2;
 
 export class Alter {
   constructor(karte) {
@@ -122,9 +125,38 @@ export class Alter {
     const name = `${dim}/${cx >> 5}_${cz >> 5}`, daten = this.region(name);
     const i = (cz & 31) * 32 + (cx & 31);
     if (!daten || daten[i]) return;
-    daten[i] = 1;
+    daten[i] = ALT;
     if (!this.neu.size) this.seit = jetzt;
     this.neu.add(name);
+  }
+
+  wert(dim, cx, cz) {
+    const daten = this.region(`${dim}/${cx >> 5}_${cz >> 5}`, false);
+    return daten ? daten[(cz & 31) * 32 + (cx & 31)] : 0;
+  }
+
+  // Jeden gemerkten Chunk im Rechteck (Chunk-Koordinaten, Ecken eingeschlossen). neu(cx, cz, wert) darf einen anderen Wert
+  // zurueckgeben (danach speichern()). Liest die Namen aller Gegenden: nur fuer die Verwaltung.
+  je(dim, cx1, cz1, cx2, cz2, neu, jetzt = Date.now()) {
+    const namen = this.namen();
+    for (const name of this.neu) namen.add(name);
+    for (const name of namen) {
+      if (!name.startsWith(dim + "/")) continue;
+      const [rx, rz] = name.slice(dim.length + 1).split("_").map(Number);
+      if (rx * 32 > cx2 || rx * 32 + 31 < cx1 || rz * 32 > cz2 || rz * 32 + 31 < cz1) continue;
+      const daten = this.region(name, false);
+      if (!daten) continue;
+      for (let i = 0; i < 1024; i++) {
+        const cx = rx * 32 + (i & 31), cz = rz * 32 + (i >> 5);
+        if (!daten[i] || cx < cx1 || cx > cx2 || cz < cz1 || cz > cz2) continue;
+        const wert = neu(cx, cz, daten[i]);
+        if (wert === undefined || wert === daten[i]) continue;
+        daten[i] = wert;
+        if (!this.neu.size) this.seit = jetzt;
+        this.neu.add(name);
+        this.regionen.set(name, daten);
+      }
+    }
   }
 
   faellig(jetzt = Date.now()) {

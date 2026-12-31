@@ -371,7 +371,8 @@
       const E = KANTE * KANTE, neu = { id: new Uint16Array(3 * E), h: new Int16Array(3 * E), c: new Uint32Array(3 * E) };
       if (saeulen?.luecke || [oberst, ...teile].some((t) => t && t.fehlt)) { dateien.delete(schluessel); neu.fehlt = true; }
       const ungesehen = new Uint8Array(E);   // Fels, in den niemand gesehen hat: bleibt leer
-      for (let i = 0; i < E; i++) {
+      const hoehlenboden = new Int16Array(E).fill(-32768);   // je Spalte unter der Oberflaeche: ihr Boden
+      const spalte = (i) => {
         let durchsichtig = 0;
         const legen = (nummer, h, c, deckt) => {
           if (!deckt && durchsichtig === 2) return;
@@ -392,8 +393,8 @@
         if (oberst) {
           let tiefstes = NaN;
           for (let e = 2; e >= 0; e--) if (oberst.id[e * E + i]) { tiefstes = oberst.h[e * E + i]; break; }
-          if (tiefstes <= y) { aus(oberst, true); continue; }
-          if (tiefstes !== tiefstes && !teile.some((t) => t && t.id[i] | t.id[E + i] | t.id[2 * E + i])) continue;
+          if (tiefstes <= y) { aus(oberst, true); return; }
+          if (tiefstes !== tiefstes && !teile.some((t) => t && t.id[i] | t.id[E + i] | t.id[2 * E + i])) return;
         }
         const x = tx * KANTE + (i & 255), z = tz * KANTE + (i >> 8), s = saeulen && saeulen.saeule(x, z);
         let fertig = false;
@@ -409,20 +410,59 @@
         }
         if (!fertig) { durchsichtig = 0; for (let e = 0; e < 3; e++) neu.id[e * E + i] = 0; for (const t of teile) if (t && aus(t, false)) { fertig = true; break; } }
         if (!fertig && oberst) { for (let e = 0; e < 3; e++) neu.id[e * E + i] = 0; ungesehen[i] = 1; }
-      }
+        else if (!ungesehen[i]) for (let e = 0; e < 3; e++) if (neu.id[e * E + i] && neu.h[e * E + i] < y) hoehlenboden[i] = Math.max(hoehlenboden[i], neu.h[e * E + i]);
+      };
       // Den Eckstein eines Zimmers sieht von innen niemand: Er ist, was die Waende daneben sind.
       const wandDa = (j) => !ungesehen[j] && neu.id[2 * E + j] && neu.h[2 * E + j] === y;
-      for (let i = KANTE; i < E - KANTE; i++) {
-        if (!ungesehen[i] || !(i % KANTE) || i % KANTE === KANTE - 1) continue;
+      const eckstein = (i) => {
+        if (i < KANTE || i >= E - KANTE || !(i % KANTE) || i % KANTE === KANTE - 1) return;
         for (const [dx, dz] of [[-1, -KANTE], [1, -KANTE], [-1, KANTE], [1, KANTE]]) {
           const raum = 2 * E + i + dx + dz;
           if (!wandDa(i + dx) || !wandDa(i + dz) || ungesehen[i + dx + dz] || !neu.id[raum] || neu.h[raum] >= y) continue;
           neu.id[2 * E + i] = neu.id[2 * E + i + dx]; neu.c[2 * E + i] = neu.c[2 * E + i + dx]; neu.h[2 * E + i] = y;
           break;
         }
-      }
+      };
+      // Zusammengesetzt wird nur, wonach gefragt wird, in Feldern (wie die Mod, CutTile): Nah herangezoomt ist das ein kleiner Teil der
+      // Kachel, und jeder Helfer und jede Hoehe braucht seine eigene. bereit(x0, z0, x1, z1): Spalten in der Kachel, Grenzen eingeschlossen.
+      const roh = new Uint8Array(E), felder = new Uint8Array(FELDER * FELDER);
+      const feld = (fx, fz) => {
+        const x0 = fx * FELD, z0 = fz * FELD;
+        for (let z = Math.max(0, z0 - 1); z <= Math.min(KANTE - 1, z0 + FELD); z++) {
+          for (let x = Math.max(0, x0 - 1), i = z * KANTE + x; x <= Math.min(KANTE - 1, x0 + FELD); x++, i++) if (!roh[i]) { roh[i] = 1; spalte(i); }
+        }
+        for (let z = z0; z < z0 + FELD; z++) for (let x = x0, i = z * KANTE + x; x < x0 + FELD; x++, i++) if (ungesehen[i]) { eckstein(i); wand(i); }
+      };
+      const wand = waende(neu, ungesehen, hoehlenboden, y);
+      neu.bereit = (x0 = 0, z0 = 0, x1 = KANTE - 1, z1 = KANTE - 1) => {
+        const bis = (v) => Math.min(FELDER - 1, Math.floor(v / FELD));
+        for (let fz = Math.max(0, bis(z0)); fz <= bis(z1); fz++) for (let fx = Math.max(0, bis(x0)); fx <= bis(x1); fx++) {
+          if (!felder[fz * FELDER + fx]) { felder[fz * FELDER + fx] = 1; feld(fx, fz); }
+        }
+      };
+      waende(neu, ungesehen, hoehlenboden, y);
       return neu;
     });
+  }
+  // Um jeden Hoehlenboden steht Fels: eine Reihe davon, so hoch wie ein Raum, als Wand. So liegen die Boeden nicht lose im Schwarzen,
+  // es entstehen Raeume. Gesehen hat diese Waende niemand, darum immer schlichter Stein (in der Tiefe Tiefenschiefer); wie in der Mod
+  // (MapStore, walls).
+  const WAND = 4, WANDTON = 0x808088;   // dunkler als die Boeden, damit man Wand und Boden auseinanderhaelt
+  const FELD = 32, FELDER = KANTE / FELD;
+  function waende(neu, ungesehen, boden, y) {
+    const E = KANTE * KANTE, stein = slNummer({ name: "minecraft:stone", flags: 1, farbe: 0x7d7d7d });
+    const tief = slNummer({ name: "minecraft:deepslate", flags: 1, farbe: 0x505053 });
+    return (i) => {
+      if (neu.id[2 * E + i]) return;
+      const spalte = i % KANTE, zeile = i >> 8;
+      let hoch = -32768;
+      for (let z = Math.max(0, zeile - 1); z <= Math.min(KANTE - 1, zeile + 1); z++) {
+        for (let x = Math.max(0, spalte - 1); x <= Math.min(KANTE - 1, spalte + 1); x++) if (boden[z * KANTE + x] > hoch) hoch = boden[z * KANTE + x];
+      }
+      const h = Math.min(y - 1, hoch + WAND);
+      if (hoch === -32768 || h <= hoch) return;
+      neu.id[2 * E + i] = h < 0 ? tief : stein; neu.h[2 * E + i] = h; neu.c[2 * E + i] = WANDTON;
+    };
   }
 
   // ---------- Vom Kartenbesitzer ausgeblendete Blockgruppen (verwalten.html): nur das Bild, die Daten bleiben ----------
@@ -439,7 +479,8 @@
   // Tang in Ufernähe: Beides gibt es nur im Wasser. Dieselbe Regel wie in der Mod (core/Waters.java).
   const gewaessert = new WeakMap();
   async function waessern(t) {
-    if (!t || !(await bloeckeHolen())) return t;
+    // Aufgeschnittene Kacheln setzen sich aus schon gewaesserten und gefilterten Dateien zusammen, und erst beim Lesen (bereit).
+    if (!t || t.bereit || !(await bloeckeHolen())) return t;
     let neu = gewaessert.get(t);
     if (neu) return neu;
     const nummer = K.bloecke.namen.get("minecraft:water");
@@ -477,7 +518,7 @@
     const roh = dateiMitAllem(dim, tx, tz, stand, fein).then(waessern);
     if (!ausblenden.length) return roh;
     return roh.then(async (t) => {
-      if (!t) return t;
+      if (!t || t.bereit) return t;
       await bloeckeHolen();
       const neu = { ...t, id: t.id.slice() }, id = neu.id;
       const urteil = new Uint8Array(65536);   // je Blocknummer nur einmal nachsehen: 1 bleibt, 2 ausgeblendet

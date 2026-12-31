@@ -1,6 +1,6 @@
 // Die Objektoperationen (Vertrag Etappe 3, 4, 5 und 8.3). Eine Anfrage, eine Antwort und die Ereignisse, die daraus folgen.
 // Verbindungen kennt dieses Modul nicht: Wer was davon erfaehrt, entscheidet kanal.js mit denselben Regeln (rechte.js).
-import { TYPEN, GRENZEN, Fehler, felderPruefen, kopplungPruefen, punkte, packenPunkte, entpackenPunkte, ort, dimension, uuid, groesse, zeile } from "./typen.js";
+import { TYPEN, GRENZEN, Fehler, felderPruefen, kopplungPruefen, punkte, packenPunkte, entpackenPunkte, ort, dimension, uuid, groesse, zeile, artGruppe, PLAN_LINIEN } from "./typen.js";
 import { sieht, darf, gekuerzt, istTeam, istHelfer, istMitglied, abgelaufen, imBoard, uebernehmer } from "./rechte.js";
 
 const SEITE = 60000;                                  // so viele Zeichen Objekte je Antwort, dann wird geblaettert
@@ -35,7 +35,7 @@ export function ausgabe(o) {
   }
   if (o.typ === "area") {
     const { p, ...daten } = o.daten;
-    aus.daten = { ...daten, ringe: p.map(entpackenPunkte) };
+    aus.daten = { ...daten, ...(p ? { ringe: p.map(entpackenPunkte) } : {}) };
   }
   return aus;
 }
@@ -441,7 +441,7 @@ export class Objekte {
         o.dimension = dimension(daten.dimension);
         o.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit, "geschuetzt");
         this.grenze(lebende.length, GRENZEN.area.karte, "Gebiete je Karte");
-        this.grenze(lebende.filter((g) => g.erstelltVon.id === a.uuid).length, GRENZEN.area.ersteller, "eigene Gebiete");
+        if (artGruppe(felder.art) === "flaeche") this.grenze(lebende.filter((g) => g.erstelltVon.id === a.uuid && artGruppe(g.daten.art) === "flaeche").length, GRENZEN.area.ersteller, "eigene Gebiete");
         if (felder.board) {
           const b = this.ablage.holen("board", felder.board);
           if (!b || b.geloescht || !(istTeam(a) || imBoard(a, b))) throw new Fehler("nicht_gefunden", "Gruppe");
@@ -458,6 +458,9 @@ export class Objekte {
         if (!this.blobs?.fotoFrei(a, felder.blob)) throw new Fehler("nicht_gefunden", "Bild");
         // Wer die Karte auch im Web nutzen darf, teilt ohne Pruefung.
         felder.zustand = this.direkt(a) ? "frei" : "wartet";
+        // In die Galerie kommt es erst mit dem Ja des Teams; teilt das Team selbst, ist das schon eines.
+        delete felder.galerie;
+        if (istTeam(a)) felder.galerie = true;
         break;
       }
       default: throw new Fehler("ungueltig", "Objektart");
@@ -560,15 +563,55 @@ export class Objekte {
     return { id: p.id, name: p.name };
   }
   // Ringe gepackt ablegen. In Sperrzonen wird nichts angenommen; gerechnet wird mit den umschliessenden Rechtecken.
+  // neu: die Ringe (Flaechen) oder nichts (Strasse und Wegpunkt haben eine "linie").
   gebietRichten(o, neu) {
-    const alle = neu.flat(), xs = alle.map((q) => q[0]), zs = alle.map((q) => q[1]);
+    const d = { ...o.daten };
+    const gruppe = artGruppe(d.art), linie = PLAN_LINIEN.includes(d.art);
+    if (d.art === "flaeche") delete d.art;
+    if (gruppe === "plan") {
+      if (!d.plan) throw new Fehler("ungueltig", "Plan fehlt");
+      if (d.board) throw new Fehler("ungueltig", "Dorfplan ohne Gruppe");
+      if (linie) {
+        const l = d.linie, mindestens = d.art === "strasse" ? 2 : 1;
+        if (!l || l.length < mindestens || (d.art === "waypoint" && l.length > 1)) throw new Fehler("ungueltig", "Linie");
+        if (d.art === "strasse") d.breite ??= 3;
+        if (d.griffe && d.griffe.length !== l.length) throw new Fehler("ungueltig", "Kurven");
+        if (!d.griffe?.some(Boolean)) delete d.griffe;
+        neu = null;
+      } else {
+        delete d.linie;
+        delete d.griffe;
+        delete d.breite;
+        if (d.art === "haus" || d.art === "grundstueck" || d.art === "feld") d.zustand ??= "fertig";
+      }
+    } else {
+      if (d.plan || d.linie) throw new Fehler("ungueltig", "nur Dorfplan");
+      if (!d.name) throw new Fehler("ungueltig", "Name fehlt");
+      if (gruppe === "flaeche" && !d.farbe) throw new Fehler("ungueltig", "Farbe fehlt");
+    }
+    if (!linie && !neu) throw new Fehler("ungueltig", "Ringe fehlen");
+    if (gruppe === "projekt") {
+      // Die Kartenschichten rechnen in Rechtecken: Eine Projektflaeche ist genau eines.
+      const [ring, ...mehr] = neu;
+      if (mehr.length || ring.length !== 4 || ring.some(([x, z], i) => { const [u, v] = ring[(i + 1) % 4]; return (x === u) === (z === v); })
+        || o.dimension !== "overworld" || d.board) throw new Fehler("ungueltig", "Projektflaechen sind Rechtecke der Oberwelt");
+    }
+    for (const n of ["einrichtung", "besitzer", "notiz", "bearbeiter", "bearbeiterSeit", "name", "gebiet"]) if (d[n] === "") delete d[n];
+    if (d.zustand !== "imbau") {
+      delete d.bearbeiter;
+      delete d.bearbeiterSeit;
+    }
+    const alle = linie ? d.linie : neu.flat(), xs = alle.map((q) => q[0]), zs = alle.map((q) => q[1]);
     const bereich = { x1: Math.min(...xs), z1: Math.min(...zs), x2: Math.max(...xs), z2: Math.max(...zs) };
-    if (o.daten.board && o.sichtbarkeit !== "geschuetzt") throw new Fehler("ungueltig", "Gruppen-Gebiete sind nicht oeffentlich");
+    if (d.board && o.sichtbarkeit !== "geschuetzt") throw new Fehler("ungueltig", "Gruppen-Gebiete sind nicht oeffentlich");
     const gesperrt = this.ablage.lebende("zone").some((z) => z.daten.aktiv && z.welt === o.welt && z.dimension === o.dimension
-      && bereich.x1 <= z.daten.x2 && bereich.x2 > z.daten.x1 && bereich.z1 <= z.daten.z2 && bereich.z2 > z.daten.z1);
-    if (gesperrt) throw new Fehler("kein_recht", "Sperrzone");
-    const daten = { ...o.daten, p: neu.map(packenPunkte), bereich };
+      && bereich.x1 <= z.daten.x2 && (linie ? bereich.x2 >= z.daten.x1 : bereich.x2 > z.daten.x1)
+      && bereich.z1 <= z.daten.z2 && (linie ? bereich.z2 >= z.daten.z1 : bereich.z2 > z.daten.z1));
+    // Eine Projektflaeche darf ueber Sperrzonen liegen: Die gelten weiter.
+    if (gesperrt && gruppe !== "projekt") throw new Fehler("kein_recht", "Sperrzone");
+    const daten = { ...d, ...(linie ? {} : { p: neu.map(packenPunkte) }), bereich };
     delete daten.ringe;
+    if (linie) delete daten.p;
     if (groesse(daten) > GRENZEN.area.bytes) throw new Fehler("limit", "Gebiet zu gross");
     o.daten = daten;
     o.ort = { x: alle[0][0], y: null, z: alle[0][1] };
@@ -680,8 +723,8 @@ export class Objekte {
 
   felderAendern(a, neu, alt, daten, ereignisse) {
     const typ = neu.typ;
-    // null nimmt bei Wegpunkten Farbe oder Symbol wieder weg (weglassen heisst: bleibt).
-    const weg = typ === "waypoint" ? ["icon", "farbe"].filter((n) => daten?.[n] === null) : [];
+    // null nimmt bei Wegpunkten Farbe oder Symbol und bei Sets die Farbe wieder weg (weglassen heisst: bleibt).
+    const weg = (typ === "waypoint" ? ["icon", "farbe"] : typ === "waypoint_set" ? ["farbe"] : []).filter((n) => daten?.[n] === null);
     const felder = felderPruefen(typ, weg.length ? Object.fromEntries(Object.entries(daten).filter(([n]) => !weg.includes(n))) : daten, false);
     Object.assign(neu.daten, felder);
     for (const n of weg) delete neu.daten[n];
@@ -728,9 +771,15 @@ export class Objekte {
         if (groesse(neu.daten) > GRENZEN.event.bytes) throw new Fehler("limit", "Event zu gross");
         break;
       }
+      case "foto": {
+        // Ein Klick genuegt: Wer ein wartendes Foto freigibt, nimmt es damit auch in die Galerie.
+        if (alt.daten.zustand === "wartet" && neu.daten.zustand === "frei" && felder.galerie === undefined) neu.daten.galerie = true;
+        break;
+      }
       case "area": {
+        if (artGruppe(neu.daten.art) !== artGruppe(alt.daten.art)) throw new Fehler("ungueltig", "Art ist fest");
         if (felder.zugewiesen !== undefined) neu.daten.zugewiesen = this.zugewiesen(felder.zugewiesen);
-        const ringeNeu = felder.ringe ?? alt.daten.p.map(entpackenPunkte);
+        const ringeNeu = felder.ringe ?? alt.daten.p?.map(entpackenPunkte) ?? null;
         delete neu.daten.p;
         this.gebietRichten(neu, ringeNeu);
         break;

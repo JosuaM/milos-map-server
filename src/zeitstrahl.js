@@ -153,8 +153,9 @@ export class Zeitstrahl {
       const aelteste = this.sql.exec("SELECT MIN(ms) AS n FROM zeit_stunde").one().n;
       // Die Stunden der aeltesten Woche, die schon abgeschlossen ist (es gibt einen neueren Grundstand).
       const grenze = wochen.find((w) => w.fertig && w.zeit > aelteste)?.zeit;
-      const weg = [];
+      const weg = [], gesichert = (ms) => this.b.k.sicherung?.bis(ms) !== false;
       if (aelteste && grenze) {
+        if (!gesichert(grenze)) throw new Voll("Zeitstrahl voll, Sicherung fehlt");
         for (const z of this.sql.exec("SELECT dim, name, ms FROM zeit_stunde WHERE ms <= ?", grenze).toArray()) weg.push(this.schluessel("s", z.dim, z.name, stempel(z.ms)));
         await this.loeschen(weg);
         this.sql.exec("DELETE FROM zeit_stunde WHERE ms <= ?", grenze);
@@ -163,6 +164,7 @@ export class Zeitstrahl {
         const fertige = wochen.filter((w) => w.fertig);
         if (fertige.length < 2) throw new Voll("Zeitstrahl voll");
         const [alt, ...rest] = fertige, gebraucht = new Set();
+        if (!gesichert(alt.zeit)) throw new Voll("Zeitstrahl voll, Sicherung fehlt");
         for (const w of [...rest, ...wochen.filter((w) => !w.fertig)]) for (const [dim, d] of Object.entries(JSON.parse(w.dims))) for (const [name, v] of Object.entries(d)) gebraucht.add(`${dim}/${name}/${v}`);
         const frei = this.sql.exec("SELECT dim, name, v FROM zeit_kopie").toArray().filter((z) => !gebraucht.has(`${z.dim}/${z.name}/${z.v}`));
         await this.loeschen(frei.map((z) => this.schluessel("w", z.dim, z.name, z.v)));

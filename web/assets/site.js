@@ -138,7 +138,8 @@
     'Startseite': '<path d="M3 11L12 3.5l9 7.5"/><path d="M5.5 9.5v11h13v-11"/><path d="M9.5 20.5v-6h5v6"/>',
     'Karte': '<path d="M9 4L3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
     'Stats': '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
-    'Galerie': '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4.5 3.5 3.5 2.5-2.5 4 4"/>',
+    // Der Fotoapparat wie auf der Karte und in der Mod.
+    'Galerie': '<path d="M4 7h3.500L9.500 4.500h5L16.500 7H20a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.500"/>',
     'Regeln': '<path d="M6 3.5h9l3.5 3.5v13.500H6z"/><path d="M9 10h6M9 13.500h6M9 17h4"/>',
     'CastCrafter Server': '<rect x="4" y="4.500" width="16" height="6.500" rx="1.500"/><rect x="4" y="13" width="16" height="6.500" rx="1.500"/><path d="M7.500 7.800h.01M7.500 16.300h.01"/>',
   };
@@ -178,9 +179,12 @@
         if (loose.length) groups.unshift({ label: '', links: loose });
         // Menüpunkt "aktiv", wenn eine Unterseite geöffnet ist
         const isHere = groups.some(g => g.links.some(a => file(a) === here));
+        // Mit data-seite ist das Menue ein Baum (Aeste untereinander) und seine Aufschrift fuehrt selbst zu einer Seite.
+        const baum = !!el.dataset.seite;
         const cols = groups.map(g => `<div class="dd-col">${g.label ? `<div class="dd-label">${esc(g.label)}</div>` : ''}${g.links.map(a => `<a ${linkAttrs(a)}>${esc(a.textContent.trim())}</a>`).join('')}</div>`).join('');
         const label = el.querySelector('span')?.textContent.trim() || '';
-        html += `<div class="tn-item"><button type="button" class="tn-link${isHere ? ' active' : ''}" aria-haspopup="true" aria-expanded="false">${zeichen(label)}${esc(label)}<span class="tn-caret" aria-hidden="true"></span></button><div class="tn-dd glass">${cols}</div></div>`;
+        const seiteAttr = baum ? ` data-seite="${esc(ziel(el.dataset.seite))}"` : '';
+        html += `<div class="tn-item"><button type="button" class="tn-link${isHere || (baum && seite(ziel(el.dataset.seite)) === here) ? ' active' : ''}"${seiteAttr} aria-haspopup="true" aria-expanded="false">${zeichen(label)}${esc(label)}<span class="tn-caret" aria-hidden="true"></span></button><div class="tn-dd glass${baum ? ' tn-baum' : ''}">${cols}</div></div>`;
       }
     });
     topnav.innerHTML = html;
@@ -191,8 +195,9 @@
       if (!btn) return;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        // Mit der Maus klappt "Galerie" schon beim Drueberfahren auf, ein Klick fuehrt zur Uebersicht.
-        if (btn.textContent.trim() === 'Galerie' && matchMedia('(hover: hover)').matches) { location.href = abs('seiten/galerie.html'); return; }
+        // Mit der Maus klappt "Galerie" schon beim Drueberfahren auf, ein Klick fuehrt zur Diashow. Ohne Maus klappt der
+        // erste Tipp auf, der zweite fuehrt hin.
+        if (btn.dataset.seite && (matchMedia('(hover: hover)').matches || item.classList.contains('open'))) { location.href = btn.dataset.seite; return; }
         const open = !item.classList.contains('open');
         topnav.querySelectorAll('.tn-item.open').forEach(x => x.classList.remove('open'));
         item.classList.toggle('open', open);
@@ -238,11 +243,21 @@
     menue.querySelectorAll('.menu-toggle').forEach((b) => {
       const unter = el(b.dataset.target);
       if (!unter) return;
-      b.addEventListener('click', () => {
+      const klappen = () => {
         const offen = unter.classList.toggle('open');
         b.classList.toggle('open', offen);
         b.setAttribute('aria-expanded', String(offen));
         unter.setAttribute('aria-hidden', String(!offen));
+      };
+      b.addEventListener('click', (e) => {
+        // "Galerie": nur das Feld mit dem Pfeil klappt auf, die Aufschrift fuehrt zur Seite (Tastatur: Pfeiltasten klappen).
+        if (b.dataset.seite && !e.target.closest('.caret-feld')) { stelle(false); location.href = ziel(b.dataset.seite); return; }
+        klappen();
+      });
+      if (b.dataset.seite) b.addEventListener('keydown', (e) => {
+        const auf = b.classList.contains('open');
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && !auf) { e.preventDefault(); klappen(); }
+        else if ((e.key === 'ArrowUp' || e.key === 'ArrowLeft') && auf) { e.preventDefault(); klappen(); }
       });
     });
   }

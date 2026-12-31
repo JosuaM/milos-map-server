@@ -65,6 +65,18 @@ body.has-topbar { padding-top: 60px; }
 .dd-col + .dd-col { border-left: 1px solid rgba(255,255,255,0.28); margin-left: 12px; padding-left: 12px; }
 .dd-col a { padding: 8px 10px; border-radius: 5px; color: rgba(255,255,255,0.93); font-size: 15px; text-decoration: none; white-space: nowrap; }
 .dd-col a:hover { background: rgba(255,255,255,0.15); }
+/* "Galerie" als Baum: die Aeste untereinander, ihre Seiten eingerueckt an einer Linie */
+.tn-dd.tn-baum { flex-direction: column; }
+.tn-baum .dd-col + .dd-col { border-left: 0; margin: 8px 0 0; padding: 0; }
+.tn-baum .dd-label { text-decoration: none; }
+.tn-baum .dd-col a { position: relative; margin-left: 16px; padding: 7px 10px 7px 18px; }
+.tn-baum .dd-col a::before { content: ""; position: absolute; left: 0; top: -1px; bottom: -1px; border-left: 1px solid rgba(255,255,255,0.35); }
+.tn-baum .dd-col a::after { content: ""; position: absolute; left: 0; top: 50%; width: 11px; border-top: 1px solid rgba(255,255,255,0.35); }
+.tn-baum .dd-col a:last-child::before { bottom: 50%; }
+/* Hamburger: das Feld rechts klappt "Galerie" auf, der Rest der Zeile fuehrt zur Diashow */
+body .side-menu .menu-toggle[data-seite] { padding-top: 0; padding-bottom: 0; padding-right: 0; }
+body .side-menu .menu-toggle[data-seite] > span:first-child { padding: 12px 0; flex: 1; text-align: left; }
+body .side-menu .caret-feld { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; min-width: 52px; min-height: 44px; border-left: 1px solid rgba(255,255,255,0.2); }
 /* Hamburger (Seitenmenue) nur auf kleinen Bildschirmen */
 body .hamburger { display: none; }
 

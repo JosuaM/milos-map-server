@@ -36,7 +36,7 @@
   // ab, was bis einen Block darueber liegt (Blueten und Flamme ueber ihren gekreuzten Flaechen), ab 200000 (FERN) blendet sie nah aus.
   const ECKEN = `#version 300 es
     in vec3 ort, bildort, hell;
-    uniform vec2 ecke, massstab; uniform float kippung, ebene, pflanzen;
+    uniform vec2 ecke, massstab; uniform float kippung, ebene, pflanzen, hoehenton;
     out vec2 uv, stelle; flat out float kachel, deckung; out vec3 licht;
     void main() {
       float fern = step(199999.5, bildort.z), vorn = step(99999.5, bildort.z) - fern;
@@ -45,6 +45,10 @@
       gl_Position = vec4((ort.xy + ecke) * massstab, (bildort.z < -1.5 ? 0.999 : -(h + vorn) / 600.0) * w, w);
       if (fern > 0.5 && pflanzen <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       uv = bildort.xy; stelle = ort.xy; kachel = bildort.z - vorn * 100000.0 - fern * 200000.0; licht = hell;
+      // Hoehenstufen: Sonst sind Berge und Terrassen aus einem Stein von oben eine einzige graue Flaeche (wie relief.vsh). Ab Y 84
+      // ist alle 12 Bloecke eine Stufe heller, ihr unterster Rand dunkel wie eine Hoehenlinie; tieferes Land bleibt, wie es ist.
+      float hoch = max(ort.z - 72.0, 0.0), ring = floor(hoch / 12.0);
+      licht.x *= 1.0 + hoehenton * (min(ring * 0.14, 0.7) - (ring > 0.0 && hoch - ring * 12.0 < 1.5 ? 0.22 : 0.0));
       deckung = fern > 0.5 ? pflanzen : 1.0;
     }`;
   // Nacht: dieselben Farben wie licht.js, NACHT und HELL.
@@ -93,7 +97,7 @@
     g.attachShader(p, teil(g.FRAGMENT_SHADER, PUNKTE));
     g.linkProgram(p);
     if (!g.getProgramParameter(p, g.LINK_STATUS)) { console.warn("raum.js:", g.getProgramInfoLog(p)); return null; }
-    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), ebene: ort("ebene"), pflanzen: ort("pflanzen"), dunkel: ort("dunkel"), lampen: ort("lampen"), kante: ort("kante"), klar: ort("klar"), bild: ort("bild"), kacheln: ort("kacheln"), rahmen: ort("rahmen") };
+    const ort = (n) => g.getUniformLocation(p, n), wo = { ecke: ort("ecke"), massstab: ort("massstab"), kippung: ort("kippung"), ebene: ort("ebene"), pflanzen: ort("pflanzen"), hoehenton: ort("hoehenton"), dunkel: ort("dunkel"), lampen: ort("lampen"), kante: ort("kante"), klar: ort("klar"), bild: ort("bild"), kacheln: ort("kacheln"), rahmen: ort("rahmen") };
     const an = ["ort", "bildort", "hell"].map((n) => g.getAttribLocation(p, n)), fein = g.getExtension("EXT_texture_filter_anisotropic");
     const reihe = g.createBuffer();
     // Wie hell es nachts je Block ist: ein Bildpunkt je Block mit einem Block Rand, dazwischen weich.
@@ -123,8 +127,8 @@
       g,
       lagen: g.getParameter(g.MAX_ARRAY_TEXTURE_LAYERS),
       // kacheln: { daten, k, zahl } mit den Blockbildern uebereinander; tief, durch: so viele Vierecke am Ende sind
-      // durchscheinend, unter Wasser und darueber.
-      stueck({ bild, ecken, zahl, tief, durch, kacheln, kante, licht }) {
+      // durchscheinend, unter Wasser, darueber und zuletzt Glas.
+      stueck({ bild, ecken, zahl, tief, durch, glas = 0, kacheln, kante, licht }) {
         const puffer = g.createBuffer(), feld = g.createVertexArray(), flach = g.createTexture(), stapel = kacheln.zahl ? g.createTexture() : null;
         const einstellen = (art, rand) => {
           g.generateMipmap(art);
@@ -150,7 +154,7 @@
         [[3, 0], [3, 3], [3, 6]].forEach(([n, ab], i) => { g.enableVertexAttribArray(an[i]); g.vertexAttribPointer(an[i], n, g.FLOAT, false, zahlen * 4, ab * 4); });
         reihenfolge(zahl);
         g.bindVertexArray(null);
-        return { flach, stapel, puffer, feld, lampen: licht ? lampenbild(licht, kante + 2) : null, teile: [[zahl - tief - durch, 0], [tief, zahl - tief - durch], [durch, zahl - durch]], kante };
+        return { flach, stapel, puffer, feld, lampen: licht ? lampenbild(licht, kante + 2) : null, teile: [[zahl - tief - durch - glas, 0], [tief, zahl - tief - durch - glas], [durch, zahl - durch - glas], [glas, zahl - glas]], kante };
       },
       weg(s) { g.deleteTexture(s.flach); if (s.stapel) g.deleteTexture(s.stapel); if (s.lampen) g.deleteTexture(s.lampen); g.deleteBuffer(s.puffer); g.deleteVertexArray(s.feld); },
       // stuecke: [Stueck, x, z, drin] mit der Lage der Nordwestecke zur Bildmitte in Bloecken; punkte: Bildschirmpunkte je Block; lage: { ebene, kipp };
@@ -173,11 +177,12 @@
         g.uniform1i(wo.lampen, 2);
         g.uniform1f(wo.kippung, lage.kipp);
         g.uniform1f(wo.ebene, lage.ebene);
+        g.uniform1f(wo.hoehenton, lage.ton);
         g.uniform1f(wo.dunkel, dunkel);
         g.uniform1f(wo.pflanzen, 1 - weich((punkte - PFLANZEN_BIS) / (PFLANZEN_WEG - PFLANZEN_BIS)));
-        // Erst alles Feste, dann das Durchscheinende unter Wasser, dann Glas und Wasser darueber: jedes Mal alle Stuecke, denn Tiefes rueckt
-        // zur Bildmitte und liegt dann auch unter dem Wasser des Nachbarn.
-        for (const was of [0, 1, 2]) {
+        // Erst alles Feste, dann das Durchscheinende unter Wasser, dann Wasser darueber, zuletzt Glas: jedes Mal alle Stuecke, denn Tiefes
+        // rueckt zur Bildmitte und liegt dann auch unter dem Wasser des Nachbarn, hohes Glas dagegen ueber seinen Pflanzen.
+        for (const was of [0, 1, 2, 3]) {
           const klar = was > 0;
           g.uniform1i(wo.klar, klar);
           if (klar) { g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.depthMask(false); } else g.disable(g.BLEND);
@@ -290,6 +295,7 @@
         cancelAnimationFrame(this._bald);
         cancelAnimationFrame(this._fahrt);
         this._bald = 0;
+        this._tauschen();
         this._gerade(map);
         L.GridLayer.prototype.onRemove.call(this, map);
         const g = this._zeichner?.g;
@@ -304,15 +310,49 @@
         feld.malauftrag = { raum: true, dim: this.dim, stand, anzahl: n, bx0, bz0, lagen: this._zeichner?.lagen, k: feinheit(this._map.getZoom()), z: wo.z, fern: false };
         feld.helfer = h.helferFuer(bx0, bz0);
         feld.fertig = fertig;
-        feld.raum = (da) => {
-          this._stueckWeg(feld);
-          feld.hoechste = da.hoechste;
-          if (da.oben) this._hoehenMerken(feld, da); else this._felder.delete(`${bx0}_${bz0}`);
-          if (da.zahl && this._zeichner) feld.stueck = this._zeichner.stueck({ ...da, kante: n });
-          this._baldMalen();
+        // Wahr: Das Bild wird noch gebraucht und hier geschlossen (sammeln).
+        feld.raum = (da, dim) => {
+          const s = this._sammel;
+          if (!s || !s.warten.has(feld)) return void this._einsetzen(feld, da);
+          if (dim !== feld.malauftrag.dim) return;   // noch die Hoehe davor
+          s.da.get(feld)?.bild?.close();
+          s.da.set(feld, da);
+          return true;
+        };
+        feld.raumEnde = (dim) => {
+          const s = this._sammel;
+          if (s && dim === feld.malauftrag.dim && s.warten.delete(feld) && !s.warten.size) this._tauschen();
         };
         h.auftragen(feld, false);
         return feld;
+      },
+      _einsetzen(feld, da) {
+        const { bx0, bz0 } = feld.malauftrag;
+        this._stueckWeg(feld);
+        feld.hoechste = da.hoechste;
+        if (da.oben) this._hoehenMerken(feld, da); else this._felder.delete(`${bx0}_${bz0}`);
+        if (da.zahl && this._zeichner) feld.stueck = this._zeichner.stueck({ ...da, kante: n });
+        this._baldMalen();
+      },
+      // Beim Aufschneiden wechseln alle Stuecke auf einmal: Stuecke verschiedener Hoehen nebeneinander hatten Fugen und ein schiefes Bild.
+      // fertig: sobald getauscht ist. Falsch, wenn nichts dasteht, das warten koennte.
+      sammeln(fertig) {
+        const warten = new Set();
+        for (const name in this._tiles) if (this._tiles[name].current && this._tiles[name].el.gezeigt) warten.add(this._tiles[name].el);
+        if (!warten.size || !this._map || this._map.getZoom() < this.options.minZoom) return false;
+        this._sammel = { warten, da: new Map(), fertig, uhr: setTimeout(() => this._tauschen(), 4000) };
+        return true;
+      },
+      _tauschen() {
+        const s = this._sammel;
+        if (!s) return;
+        this._sammel = null;
+        clearTimeout(s.uhr);
+        for (const [feld, da] of s.da) {
+          this._einsetzen(feld, da);
+          da.bild?.close();
+        }
+        s.fertig();
       },
       _stueckWeg(feld) {
         if (feld.stueck && this._zeichner) this._zeichner.weg(feld.stueck);
@@ -322,6 +362,11 @@
         const { bx0, bz0 } = feld.malauftrag, name = `${bx0}_${bz0}`;
         if (this._felder.get(name)?.feld === feld) this._felder.delete(name);
         this._stueckWeg(feld);
+        const s = this._sammel;
+        if (!s) return;
+        s.da.get(feld)?.bild?.close();
+        s.da.delete(feld);
+        if (s.warten.delete(feld) && !s.warten.size) this._tauschen();
       },
       // Die Hoehen eines Stuecks: oben je Block, gelaende alle vier Bloecke (mit beiden Raendern), dazu je 4 x 4 Bloecke das Hoechste und Tiefste.
       _hoehenMerken(feld, { oben, gelaende }) {
@@ -398,7 +443,9 @@
         if (!neu.bekannt) this._wuchs = 0;
         else if (this._wuchs < 1) this._wuchs = Math.min(1, this._wuchs + Math.min(50, jetzt - (alt?.zeit || jetzt)) / 300);
         neu.kipp = frei * neu.anteil * weich(this._wuchs);
-        this._lage = { ...neu, mx, mz, punkte, zeit: jetzt };
+        // Die Hoehenstufen kommen mit dem ersten Raeumlichen; aufgeschnitten und im Nether bleiben sie weg.
+        const ton = einheit === 1 && !h.aufgeschnitten(this.dim) ? weich(punkte - FLACH_BIS) : 0;
+        this._lage = { ...neu, mx, mz, punkte, ton, zeit: jetzt };
         if (!ruhig || this._dunkel !== nacht || (neu.bekannt && this._wuchs < 1)) this._baldMalen();
         const weite = Math.min(2.2, abstand(Math.min(0, this._lage.tiefste - this._lage.ebene), this._lage.kipp));
         if (Math.abs(weite - this._weite) * Math.max(breite, hoehe) / 2 / punkte > 6) {
@@ -471,15 +518,22 @@
         const map = this._map, lage = this._lage;
         if (!map || !this._zeichner || !lage?.kipp || map.getZoom() < this.options.minZoom) return latlng;
         const { x: breite, y: hoehe } = map.getSize(), mitte = L.Map.prototype.layerPointToLatLng.call(map, map.containerPointToLayerPoint([breite / 2, hoehe / 2]));
-        const weitX = latlng.lng - mitte.lng, weitY = latlng.lat - mitte.lat, mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
-        const schritt = 0.2 / Math.max(Math.hypot(weitX, weitY) / einheit, 0.2), ende = abstand(Math.min(0, lage.tiefste - lage.ebene), lage.kipp) + 0.05;
-        for (let t = NAECHSTES; t < ende; t += schritt) {
-          const oben = this._hoeheBei(Math.floor(mx + (weitX * t) / einheit), Math.floor(mz - (weitY * t) / einheit));
-          const genau = abstand(oben - lage.ebene, lage.kipp);
-          if (!(t >= genau)) continue;   // auch unbekannte Hoehen (NaN)
-          // Auf einer Oberseite die genaue Stelle, an einer Wand der Block, zu dem sie gehoert.
-          const s = this._hoeheBei(Math.floor(mx + (weitX * genau) / einheit), Math.floor(mz - (weitY * genau) / einheit)) === oben ? genau : t;
-          return L.latLng(mitte.lat + weitY * s, mitte.lng + weitX * s);
+        const mx = (mitte.lng + meta.x0) / einheit, mz = (meta.height + meta.z0 - mitte.lat) / einheit;
+        const fernX = (latlng.lng - mitte.lng) / einheit, fernZ = (mitte.lat - latlng.lat) / einheit;
+        const stelle = (x, z) => L.latLng(mitte.lat - (z - mz) * einheit, mitte.lng + (x - mx) * einheit), innen = (v) => Math.max(0.001, Math.min(0.999, v));
+        const ende = abstand(Math.min(0, lage.tiefste - lage.ebene), lage.kipp) + 0.05, sx = fernX < 0 ? -1 : 1, sz = fernZ < 0 ? -1 : 1;
+        // Der Sehstrahl geht Spalte fuer Spalte (wie Camera3d.pointed): In festen Schritten fiele er am fernen Rand einer hohen Oberseite daneben.
+        let t = NAECHSTES, bx = Math.floor(mx + fernX * t), bz = Math.floor(mz + fernZ * t);
+        while (t < ende) {
+          const naechstX = fernX === 0 ? Infinity : (bx + (sx > 0 ? 1 : 0) - mx) / fernX, naechstZ = fernZ === 0 ? Infinity : (bz + (sz > 0 ? 1 : 0) - mz) / fernZ;
+          const raus = Math.min(naechstX, naechstZ), oben = abstand(this._hoeheBei(bx, bz) - lage.ebene, lage.kipp);   // unbekannt: NaN, weiter
+          if (oben <= raus) {
+            // Auf einer Oberseite die genaue Stelle, an einer Wand der Block, zu dem sie gehoert.
+            return oben >= t ? stelle(mx + fernX * oben, mz + fernZ * oben) : stelle(bx + innen(mx + fernX * t - bx), bz + innen(mz + fernZ * t - bz));
+          }
+          t = raus;
+          if (naechstX <= naechstZ) bx += sx;
+          else bz += sz;
         }
         return latlng;
       },

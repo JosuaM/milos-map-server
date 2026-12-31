@@ -28,6 +28,11 @@ export const aufnehmenMethoden = {
     let roh;
     try { roh = await auspacken(gepackt, GRENZEN.entpackt); } catch (e) { if (e instanceof Abweisung) throw e; ungueltig(); }
     const erlaubt = zerlegen(roh);
+    // Importe alter Daten (Xaero) warten, sobald heute viel verbraucht ist: Die Mod versucht es in 10 Minuten wieder.
+    if (erlaubt.alt && !this.verbrauch.importeFrei()) throw new Abweisung("voll");
+    // Aeltere Mods uebernehmen aus Xaero auch Gegenden fremder Welten. Ihre Importe werden still verworfen (sonst schickten sie
+    // dasselbe endlos wieder); mit der neuen Fassung laden sie noch einmal hoch.
+    if (erlaubt.alt && !a.auswahl) return this.m.nr || 1;
     const welt = this.weltVon(a);
     const teilen = a.p >= 4 && !!welt && this.geschuetzt(welt);
     const zonen = this.kanal.zonen();
@@ -71,8 +76,10 @@ export const aufnehmenMethoden = {
       if (!geschuetzt && angenommen) nr = angenommen;
     }
     if (this.pufferBytes > GRENZEN.sofortSchreiben) this.schreiben(false);
-    if (this.m.bytes > GRENZEN.speicher / 4) this.einbau.draengt();
-    if (this.gm.bytes > GRENZEN.speicher / 4) this.geinbau.draengt();
+    // Gebremst wird seltener eingebaut: Jede Kachel kostet Zeilen.
+    const draengt = GRENZEN.speicher / (this.verbrauch.stufe ? 2 : 4);
+    if (this.m.bytes > draengt) this.einbau.draengt();
+    if (this.gm.bytes > draengt) this.geinbau.draengt();
     await this.einbau.wecker();   // stellt den Wecker fuers Schreiben, ein frueherer bleibt
     if (teilen) await this.geinbau.wecker();
     return nr;

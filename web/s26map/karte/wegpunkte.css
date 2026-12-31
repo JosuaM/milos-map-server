@@ -5,6 +5,7 @@
 .wp-set summary::before { content: "▸"; color: rgba(255,255,255,.5); }
 .wp-set[open] summary::before { content: "▾"; }
 .wp-set summary small { margin-left: auto; color: rgba(255,255,255,.55); font-weight: 600; }
+.wp-farbe { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .wp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wp-marke { padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.14); font-size: 11px; font-weight: 600; }
 .wp-tasten { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 6px; }

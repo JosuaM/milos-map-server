@@ -85,9 +85,13 @@ trag sie in der Verwaltung beim Gebiet ein.
 ## 5. Gebiete, Team und Mitglieder
 
 - **Gebiete und Sperrzonen:** Verwaltungsseite (`…/s26map/verwalten.html`, am besten dein Verwaltungslink). Eine Sperrzone friert die Karte dort ein.
+- **Gezeichnete Flächen** (in der Mod oder auf der Karte, etwa für Events) zeigt die Karte beim Knopf „Bereiche“.
 - **Team:** `/map team add <Name>` im Spiel (du als Besitzer) oder in der Verwaltung.
 - **Mitglieder:** `/map team member add <Name>`; Helfer mit `/map team helper add <Name>`.
 - **Wegpunkte und Aufgaben:** im Spiel auf der Karte bzw. mit `/map tasks`.
+- **Fotos:** Mitglieder teilen Bildschirmfotos mit der Mod oder hängen auf der Karte per Rechtsklick ein Bild an einen Ort
+  („Foto hier hinzufügen“). Ohne Anmeldung sichtbar sind nur freigegebene Fotos in deinen Gebieten. Ordner für eine
+  Galerie legst du in der Verwaltung unter Galerie → Spielerfotos an.
 - **Selbst verbinden lassen:** Mit einer öffentlichen Mitgliederliste (Frage beim Einrichten) holen sich Spieler ihre
   eigene Verbindung per Klick. Dafür muss deine Karte zusätzlich in der Liste der Mod stehen; ohne das gibst du die
   Verbindungszeile selbst weiter.
@@ -155,6 +159,33 @@ Danach gilt die neue Adresse: Gib deinen Spielern die neue Verbindungszeile.
   Karte bis Mitternacht (UTC). Der Server sammelt deshalb bis zu zwei
   Minuten und packt alle Gegenden zusammen in wenige Zeilen (`src/pakete.js`), so hängt der Verbrauch kaum an der Zahl der
   Spieler; `node test/last.mjs 40` rechnet nach, was 40 verteilte Spieler schreiben.
+
+### Selbstbremse
+
+Der Server zählt seinen eigenen Verbrauch (Anfragen, gelesene und geschriebene Zeilen) und bremst, bevor ein Tageskontingent
+reißt: zuerst kommen die Standorte seltener, dann neue Kartenteile ein paar Minuten später, ganz zuletzt wartet auch die
+Antwort auf ältere Mods; große Übernahmen alter Karten ruhen, sobald die Hälfte verbraucht ist. Er sieht dabei nur sich
+selbst, nicht die Aufrufe deiner Webseite. Wer einen bezahlten Tarif hat, stellt die Grenzen mit der Variable
+`TAGESGRENZEN` unter `vars` ein: `"{\"anfragen\":1000000,\"geschrieben\":5000000,\"gelesen\":500000000}"`.
+
+### Falsch übernommene Gegenden entfernen
+
+Hat ein Import aus Xaero Gegenden einer anderen Welt mitgebracht, entfernt das Team sie auf der Verwaltungsseite unter
+Gebiete → Altdaten: Rechteck aufziehen, zählen lassen, bestätigen. Besitzer können dort auch die ganze Karte prüfen lassen.
+
+### Kopie der Karte (freiwillig)
+
+Mit dem Geheimnis `SICHERUNG_SCHLUESSEL` (`npx wrangler secret put SICHERUNG_SCHLUESSEL`, ein langer Zufallswert) kann ein
+eigener Rechner die ganze Karte abholen: je Karte Datenbank und Kartenbilder, nur lesend und in kleinen Stücken. Steht
+zusätzlich `"SICHERUNG": "pflicht"` unter `vars`, löscht der Server an seinen Speichergrenzen nur noch, was schon abgeholt
+ist, und nimmt sonst nichts Neues mehr an. Ohne eigenes Abholprogramm lass `SICHERUNG` weg. Das Protokoll (mit dem
+Schlüssel als `Authorization: Bearer`):
+
+1. `GET /<karte>/sicherung` nennt eine Marke und die Tabellen, `GET /<karte>/sicherung?tabelle=…&ab=0` liefert deren Zeilen
+   seitenweise (`weiter` ist das nächste `ab`).
+2. `GET /<karte>/sicherung/dateien?ab=…` listet die Dateien im Speicher, `POST` mit `{"namen":[…]}` (höchstens 200) liefert
+   sie: je Datei 4 Bytes Länge, ein Kopf als JSON, dann der Inhalt.
+3. Erst wenn alles gespeichert ist: `POST /<karte>/sicherung` mit `{"marke":…}`.
 
 Mit R2 legt der Server außerdem fertige Kopien der öffentlichen Karte ab (`src/kopie.js`): Ist die Datenbank an der
 Tagesgrenze, zeigt die Seite diesen Stand samt 3D weiter. Höchstens alle 10 Minuten, mit eigenem Deckel (1000 Schreibaufrufe

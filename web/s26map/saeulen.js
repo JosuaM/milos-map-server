@@ -74,14 +74,14 @@
   }
 
   // Was auf der Hoehe y steht: "frei", "block" oder "fels" (unbekannt, niemand hat hineingesehen).
-  // So hoch ueber einem Boden, dessen Decke niemand kennt (aus Xaeros Hoehlenschichten), gilt die Stelle als frei (Pillars.java, HEADROOM).
-  const LUFT = 16;
+  // Ein Block mit freier Oberseite ist ein Boden: Darueber war Luft. Er zeigt sich in jeder Tiefe, auch wenn seine Decke niemand kennt
+  // (Xaeros Hoehlenschichten haben nur Boeden), sonst bliebe von einer Hoehle nur, was dicht unter dem Schnitt liegt (wie Pillars.cut).
   function schnitt(s, y) {
     let ueber = null;
     for (const r of s) {
       if (unterste(r) > y) { ueber = r; continue; }
       if (r.oben >= y) return "block";
-      if (r.seiten & OBEN && r.oben >= y - LUFT) return "frei";
+      if (r.seiten & OBEN) return "frei";
       break;
     }
     return !ueber || ueber.seiten & UNTEN || !(ueber.art.flags & DECKT) ? "frei" : "fels";
@@ -168,16 +168,17 @@
     return aus;
   }
   const RICHTUNGEN = [[NORD, 0, -1], [OST, 1, 0], [SUED, 0, 1], [WEST, -1, 0]];
+  const KEINE = [];   // ein ganzer Block ohne eigene Quader
 
   // n: Kante des Stuecks. saeulen(x, z): die Stuecke der Saeule oder null (dort zeichnet licht.js netz()), auch fuer die Nachbarn ringsum
   // (-1 bis n): Sonst saehe man jede Stueckkante. sicht(x, z): Hoehe, auf die man von oben sieht (auch ein paar Bloecke neben dem Stueck).
   // decke(x, z): dasselbe, aber durchs Wasser hindurch: was Schatten wirft. spiegel(x, z): oberster Wasserblock, wenn das flache Bild dort nur
-  // das Wasser zeigt, sonst NaN. kachel(art, ton, seite): Nummer der Kachel (seite 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der
+  // das Wasser zeigt, sonst NaN. glas: durchscheinende Bloecke ausser Wasser, sie werden zuletzt gezeichnet (raum.js). kachel(art, ton, seite): Nummer der Kachel (seite 0 oben, 1 Nord und Sued, 2 Ost und West, 3 das Bild der
   // gekreuzten Flaechen bzw. der Flamme). klar(art): durchscheinend. fest, tief und durch sammeln die Vierecke; gezeichnet werden sie in
   // dieser Reihenfolge (tief: Durchscheinendes unter Wasser).
   // modell(art): die Flaechen des Spielmodells { versetzt, sinkt, flaechen: [[bild, getoent, licht, 12 Ecken, 8 Bildstellen]] } oder null;
   // modellkachel(bild, art, ton): ihre Kachel; ursprung: Weltstelle der Nordwestecke (fuer die Versetzung).
-  function netz({ n, saeulen, sicht, decke = sicht, spiegel = () => NaN, kachel, klar, fest, durch, tief = durch, modell = () => null, modellkachel, ursprung = { x: 0, z: 0 } }) {
+  function netz({ n, saeulen, sicht, decke = sicht, spiegel = () => NaN, kachel, klar, fest, durch, tief = durch, glas = durch, modell = () => null, modellkachel, ursprung = { x: 0, z: 0 } }) {
     const daneben = (x, z) => (x < -1 || z < -1 || x > n || z > n ? null : saeulen(x, z));
     // Die Gewaesser je Saeule, erst beim Gebrauch gelesen; null: unbekannt.
     const wassermerk = new Array((n + 2) * (n + 2));
@@ -192,6 +193,19 @@
       const w = wasserIn(x, z);
       if (w) for (const g of w) if (g.spiegel > unter && g.grund < von) return g.spiegel;
       return TROCKEN;
+    };
+    // Ganze Bloecke, deren Modell rundum dasselbe Bild traegt (Stein, Sand: gespiegelte oder gedrehte Spielfassungen), sind ganze
+    // Bloecke wie alle anderen: Ihre Oberseite kommt aus dem flachen Bild, mit Schatten und Stufenkanten, und sie brauchen weniger Flaechen.
+    const schlichte = new Map();
+    const quaderVon = (art) => {
+      const q = art.quader;
+      if (q.length !== 2 || q[0].join() !== "0,0,0,16,16,16") return q;
+      let da = schlichte.get(art);
+      if (da === undefined) {
+        const m = modell(art);
+        schlichte.set(art, (da = !!m && m.flaechen.every((f) => f[0] === m.flaechen[0][0])));
+      }
+      return da ? KEINE : q;
     };
     // Fuer den Block, der gerade gebaut wird: ob er sich neigt und worauf er steht.
     let geneigt = false, stand = 0;
@@ -338,7 +352,7 @@
         for (let i = 0; i < s.length; i++) {
           const r = s[i];
           if (r.oben < y || unterste(r) > y) continue;
-          if (kurz(r) !== name) return r.art.quader.length ? 0 : -1;
+          if (kurz(r) !== name) return quaderVon(r.art).length ? 0 : -1;
           if (r.oben > y || (i > 0 && unterste(s[i - 1]) === y + 1 && kurz(s[i - 1]) === name)) return 1;
           return r.art.quader.length ? r.art.quader[0][4] / 16 : WASSERSTAND;
         }
@@ -403,20 +417,22 @@
         // der deckende Block darunter mit seiner Oberseite (Gras unter der Blume, Ackerboden unter dem Weizen).
         let stapel = 0;
         while (stapel < s.length && !deckt(s[stapel].art) && (!stapel || unterste(s[stapel - 1]) === s[stapel].oben + 1)) stapel++;
-        const boden = stapel < s.length && s[0].oben >= hier && s[stapel].oben <= hier && (stapel ? s[stapel].seiten & OBEN : modell(s[0].art))
+        const boden = stapel < s.length && s[0].oben >= hier && s[stapel].oben <= hier && (stapel ? s[stapel].seiten & OBEN : quaderVon(s[0].art).length && modell(s[0].art))
           ? s[stapel].oben : null;
         flach = boden !== null;
         // Von unten nach oben: So ist der Fuss jeder Wand bekannt, wenn sie gezeichnet wird.
         for (let i = s.length - 1; i >= 0; i--) {
           // Bei einem Block voll Wasser ist der Ton die Farbe seines Wassers: Er selbst bleibt ungefaerbt.
           const { oben: top, zahl, art, seiten } = s[i], ton = s[i].art.flags & NASS ? -1 : s[i].ton, unter = top - zahl, drunter = s[i + 1], anschluss = !!drunter && drunter.oben === unter;
-          const ziel = klar(art) ? (versunken(top) ? tief : durch) : fest, quader = art.quader;
+          // Glas, Eis und Schleim kommen nach Wasser und Pflanzenbildern aller Stuecke: Sonst uebermalen diese das Glas darueber.
+          const ziel = klar(art) ? (versunken(top) ? tief : art.flags & WASSER ? durch : glas) : fest, quader = quaderVon(art);
           geneigt = steht(art);
           if (geneigt) {
             stand = unter;
             for (let j = i + 1; j < s.length && s[j].oben === stand && steht(s[j].art); j++) stand = s[j].oben - s[j].zahl;
           }
-          if (fluessig(s, i)) { giessen(ziel, x, z, s, i); flach = true; continue; }
+          // Nur was selbst obenauf liegt, ersetzt das flache Bild: Sonst fehlte ueber Lava tief unten der Boden, und man saehe durch ihn.
+          if (fluessig(s, i)) { giessen(ziel, x, z, s, i); if (top === hier) flach = true; continue; }
           if (nass(s[i])) wasserseiten(x, z, s[i]);
           if (nass(s[i]) && !(art.flags & NASS)) continue;   // die Oberflaeche kommt unten
           const haengt = !geneigt, form = quader.length ? modell(art) : null, ueber = unterWasser(x, z, top + 1, top);

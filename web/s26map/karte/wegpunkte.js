@@ -146,7 +146,7 @@
       const vorher = herkunft ? alt.get(herkunft) : null;
       aus.push({
         id: vorher?.id || herkunft || wp.id, wp: wp.id, eigen: !herkunft,
-        title: d.titel, description: d.beschreibung || "", color: d.farbe, user: d.mitglieder || "",
+        title: d.titel, description: d.beschreibung || "", color: d.farbe || setVon.get(d.set)?.daten.farbe, user: d.mitglieder || "",
         icon: symbole.has(d.icon) || /^mc-[a-z0-9_]+$/.test(d.icon || "") ? d.icon : undefined,
         photos: (d.fotos || []).map((src) => ({ src, date: vorher?.photos?.find((p) => p.src === src)?.date })),
         x: o.x * f - meta.x0, y: meta.height - (o.z * f - meta.z0), coordX: o.x, coordZ: o.z,
@@ -324,17 +324,19 @@
   };
   const sichtAuswahl = () => auswahl(Object.entries(SICHT));
 
-  async function setAnlegen(name, sichtbarkeit) {
+  async function setAnlegen(name, sichtbarkeit, farbe) {
     const welt = weltId();
     if (welt === -1 || welt === undefined) throw new Error("Diese Welt ist im Kartenserver noch nicht angelegt.");
-    const a = await senden({ aktion: "anlegen", typ: "waypoint_set", daten: { name, sichtbarkeit, ...(welt === null ? {} : { welt }) } });
+    const a = await senden({ aktion: "anlegen", typ: "waypoint_set", daten: { name, sichtbarkeit, ...(farbe ? { farbe } : {}), ...(welt === null ? {} : { welt }) } });
     return a.objekt.id;
   }
 
   async function speicherSet(e) {
     const name = e.name.trim();
-    if (!e.id) { await setAnlegen(name, e.sichtbarkeit); return; }
-    await senden({ aktion: "aendern", typ: "waypoint_set", objektId: e.id, rev: e.rev, daten: { name, sichtbarkeit: e.sichtbarkeit, beschreibung: e.beschreibung } });
+    if (!e.id) { await setAnlegen(name, e.sichtbarkeit, e.farbe); return; }
+    const felder = { name, sichtbarkeit: e.sichtbarkeit, beschreibung: e.beschreibung };
+    if (e.farbe !== (V.objekt(e.id)?.daten.farbe || "")) felder.farbe = e.farbe || null;   // null nimmt die Farbe weg
+    await senden({ aktion: "aendern", typ: "waypoint_set", objektId: e.id, rev: e.rev, daten: felder });
   }
 
   async function speicherPunkt(e) {
@@ -394,6 +396,8 @@
     } else {
       feld(form, "Set-Name", eingabe("text", 60), e, "name").required = true;
       feld(form, "Sichtbar für", sichtAuswahl(), e, "sichtbarkeit");
+      const sonst = e.farbe && !FARBEN.some((f) => f[0] === e.farbe) ? [[e.farbe, "Wie bisher"]] : [];
+      feld(form, "Farbe", auswahl([["", "Automatisch"], ...FARBEN, ...sonst]), e, "farbe");
       feld(form, "Beschreibung", eingabe("textarea", 500), e, "beschreibung");
     }
     const speichern = el("button", "kr-knopf wp-haupt", "Speichern");
@@ -429,13 +433,18 @@
     function zeichneListe() {
       liste = el("div");
       const { sets, punkte } = daten();
-      if (team()) liste.append(taste("Neues Set", () => oeffneFormular({ art: "set", name: "", sichtbarkeit: "geschuetzt", beschreibung: "" })));
+      if (team()) liste.append(taste("Neues Set", () => oeffneFormular({ art: "set", name: "", sichtbarkeit: "geschuetzt", farbe: "", beschreibung: "" })));
       if (!sets.length) liste.append(el("p", "wp-leer", "Noch keine Wegpunkte."));
       for (const set of sets) {
         const meine = punkte.filter((w) => w.daten.set === set.id);
         const block = el("details", "wp-set"), kopf = el("summary");
         block.open = !zugeklappt.has(set.id);
         block.addEventListener("toggle", () => { if (block.open) zugeklappt.delete(set.id); else zugeklappt.add(set.id); });
+        if (set.daten.farbe) {
+          const punkt = el("i", "wp-farbe");
+          punkt.style.background = set.daten.farbe;
+          kopf.append(punkt);
+        }
         kopf.append(el("span", "wp-name", set.daten.name));
         if (set.sichtbarkeit !== "oeffentlich") kopf.append(el("span", "wp-marke", SICHT[set.sichtbarkeit] || set.sichtbarkeit));
         kopf.append(el("small", "", String(meine.length)));
@@ -446,7 +455,8 @@
         leiste.append(b);
         if (team()) {
           leiste.append(taste("Bearbeiten", () => oeffneFormular({ art: "set", id: set.id, rev: set.rev, name: set.daten.name,
-            sichtbarkeit: set.sichtbarkeit, beschreibung: set.daten.beschreibung || "" }), "wp-klein"));
+            sichtbarkeit: set.sichtbarkeit, farbe: set.daten.farbe || "",
+            beschreibung: set.daten.beschreibung || "" }), "wp-klein"));
           leiste.append(loeschTaste(meine.length ? "Set und " + meine.length + " Wegpunkte löschen?" : "Wirklich löschen?",
             () => tun({ aktion: "loeschen", typ: "waypoint_set", objektId: set.id, rev: set.rev }), "wp-klein"));
         }

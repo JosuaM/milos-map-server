@@ -5,6 +5,7 @@
 //   POST /<karte>/dienst   eng begrenzte Auftraege einer Integration (Discord-Ankuendigung, Weiterleitung)
 // Die Rechte stehen in objekte/rechte.js; hier wird nur festgestellt, wer fragt.
 import { STUFEN_Y } from "./hoehlen.js";
+import { zielDim } from "./welten.js";
 import { Ablage } from "./objekte/ablage.js";
 import { Objekte, fuer, SYSTEM, zaehltAlsAnkuendigung } from "./objekte/objekte.js";
 import { Verlauf } from "./objekte/verlauf.js";
@@ -176,6 +177,10 @@ export class Kanal {
 
   // Die Verbindung als Akteur. an: ihr Anhang (senden p=4 oder mitglieder, angemeldet).
   akteur(an) {
+    return { ...this.akteurOhnePlan(an), ...(an.planer ? { planer: true } : {}) };
+  }
+
+  akteurOhnePlan(an) {
     const verw = this.k.verw;
     if (!an.uuid) return { rolle: "webleser", voll: this.eingetragen(null, an.discord), discord: an.discord, name: an.name };
     // Der Kartenschluessel und ein Minecraft-Konto allein machen niemanden zum Mitglied.
@@ -233,6 +238,13 @@ export class Kanal {
       const o = e.nachher || e.vorher || e.delta.o;
       if (o.typ === "zone") this.zoneGeaendert(e.vorher, e.nachher);
     }
+    // Eine Projektflaeche aendert, was oeffentlich ist: Die Gebiete gleich neu rechnen (trennt die Mods, sie holen sie neu).
+    const projekt = ereignisse.some((e) => (e.nachher || e.vorher)?.daten?.art === "projekt" || e.vorher?.daten?.art === "projekt");
+    this.zustellen(ereignisse);
+    if (projekt) this.k.verw.gebiete(this.name);
+  }
+
+  zustellen(ereignisse) {
     const wer = this.empfaenger();
     if (!wer.length) return;
     const jetzt = Date.now();
@@ -431,7 +443,9 @@ export class Kanal {
       const uuid = this.spielerZu(t.discord);
       if (uuid && this.k.verw.gesperrt(uuid)) return null;
       const stab = STAB.includes(t.stab) ? { stab: t.stab } : {};
-      return { ...stab, discord: t.discord, uuid: uuid || undefined, name: (uuid && this.person(uuid)?.name) || name, spiel: false, bis: t.exp };
+      // Freigeschaltet fuer den Dorfplan (server/worker.js, Ticket): Der Anmelde-Server entscheidet, hier gilt es fuer die Art "plan".
+      const planer = t.planer === true ? { planer: true } : {};
+      return { ...stab, ...planer, discord: t.discord, uuid: uuid || undefined, name: (uuid && this.person(uuid)?.name) || name, spiel: false, bis: t.exp };
     }
     const t = await pruefen(d.kanalToken, this.secret(), "kanal", this.name);
     if (!t || this.k.verw.gesperrt(t.uuid)) return null;
@@ -457,7 +471,7 @@ export class Kanal {
     if (wer.spiel && wer.uuid) this.k.verw.modGesehen(wer.uuid);
     // Eine laufende Verbindung bleibt derselben Person.
     if (erneuern && (a.uuid !== wer.uuid || a.discord !== wer.discord)) return this.raus(ws, a, 4007, "Ticket ungueltig");
-    const neu = { schritt: 2, seit: a.seit, karte: a.karte, host: a.host, uuid: wer.uuid, discord: wer.discord, name: wer.name, spiel: wer.spiel, verb: wer.verb, bis: wer.bis, orte: erneuern ? a.orte : d.orte !== false, schichten: erneuern ? a.schichten : d.schichten !== false };
+    const neu = { schritt: 2, seit: a.seit, karte: a.karte, host: a.host, uuid: wer.uuid, discord: wer.discord, name: wer.name, spiel: wer.spiel, verb: wer.verb, planer: wer.planer, bis: wer.bis, orte: erneuern ? a.orte : d.orte !== false, schichten: erneuern ? a.schichten : d.schichten !== false };
     ws.serializeAttachment(neu);
     if (!erneuern) {
       const kennung = wer.uuid || wer.discord;
@@ -571,11 +585,28 @@ export class Kanal {
     return { daten };
   }
 
+  // Der Ort eines Fotos, wie ihn Besucher erfahren duerfen: nur in einem Gebiet, das ihre Karte zeigt (welten.js), und nie
+  // in einem ausgeblendeten. Ohne Gebiete ist die ganze Karte offen. Zurueck: { dimension (mit Vorsatz der Welt), x, z } oder null.
+  besucherOrt(f) {
+    const o = f.ort, welten = this.welten();
+    if (!o) return null;
+    let dim = f.dimension;
+    if (welten) {
+      const welt = welten.find((w) => w.id === f.welt);
+      const drin = (g) => g.dim === f.dimension && o.x >= g.x1 && o.x <= g.x2 && o.z >= g.z1 && o.z <= g.z2
+        && (!g.hoehe || ((o.y ?? NaN) >= g.hoehe.von && o.y <= g.hoehe.bis));
+      if (!welt?.gebiete.some(drin)) return null;
+      dim = zielDim(welt, f.dimension);
+    }
+    return this.k.verw.verborgen(dim, o.x, o.z) ? null : { dimension: dim, x: o.x, z: o.z };
+  }
+
   // Freigegebene Fotos fuer die Webkarte, ohne Anmeldung (GET /<karte>/fotos): Stelle, Blickrichtung, Bild und Anzeigename.
+  // Nur Stellen, die Besucher sehen.
   fotosOeffentlich() {
-    return this.ablage.lebende("foto").filter((f) => f.daten.zustand === "frei" && f.ort).map((f) => ({
+    return this.ablage.lebende("foto").filter((f) => f.daten.zustand === "frei" && this.besucherOrt(f)).map((f) => ({
       id: f.id, welt: f.welt, dimension: f.dimension, ort: { x: f.ort.x, z: f.ort.z }, erstelltVon: { name: f.erstelltVon?.name || "" },
-      daten: { blob: f.daten.blob, richtung: f.daten.richtung, aufgenommen: f.daten.aufgenommen, zustand: "frei" },
+      daten: { blob: f.daten.blob, richtung: f.daten.richtung, aufgenommen: f.daten.aufgenommen, zustand: "frei", ...(f.daten.galerie ? { galerie: true } : {}) },
     }));
   }
 

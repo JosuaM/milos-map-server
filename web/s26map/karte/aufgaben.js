@@ -269,32 +269,12 @@
     return img;
   }
 
-  // Auf hoechstens 1600 Punkte und unter die Grenze des Servers (700 KB) verkleinern, immer als JPEG.
-  async function verkleinern(datei) {
-    const bild = await createImageBitmap(datei, { imageOrientation: "from-image" });
-    let mass = Math.min(1, 1600 / Math.max(bild.width, bild.height)), guete = 0.85;
-    for (;;) {
-      const c = el("canvas");
-      c.width = Math.max(1, Math.round(bild.width * mass));
-      c.height = Math.max(1, Math.round(bild.height * mass));
-      const g = c.getContext("2d");
-      g.fillStyle = "#fff";   // durchsichtige PNGs sonst schwarz
-      g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(bild, 0, 0, c.width, c.height);
-      const aus = await new Promise((r) => c.toBlob(r, "image/jpeg", guete));
-      if (!aus) throw new Error("Das Bild ließ sich nicht umwandeln.");
-      if (aus.size <= 700 * 1024) { bild.close(); return aus; }
-      if (guete > 0.5) guete -= 0.15;
-      else mass *= 0.75;
-    }
-  }
-
   async function bildAnhaengen(o, datei) {
     const stand = lauf;
     meldung = "Bild wird hochgeladen …";
     zeichne();
     try {
-      const klein = await verkleinern(datei).catch(() => { throw new Error("Das ist kein lesbares Bild."); });
+      const klein = await V.verkleinern(datei, 1600).catch(() => { throw new Error("Das ist kein lesbares Bild."); });
       const id = await V.hochladen(klein);
       if (stand !== lauf) return;
       const jetzt = V.objekt(o.id);   // inzwischen vielleicht geaendert

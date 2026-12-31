@@ -1,8 +1,10 @@
-// Verwaltung → Galerie → Spielerfotos: Fotos aus der Mod prüfen und in Ordner ziehen. Was in einem Ordner liegt, steht auf
-// der öffentlichen Galerie (seiten/galerie.html). Ablehnen und Löschen entfernen die Bilddatei sofort.
+// Verwaltung → Galerie → Spielerfotos: Fotos prüfen und in Ordner ziehen. Ein Ja ("In die Galerie") stellt ein Foto auf
+// seiten/survival2026.html, ein Ordner stellt es zusätzlich als eigenes Album auf die Galerie. Ablehnen eines wartenden
+// Fotos und Löschen entfernen die Bilddatei sofort.
 // Alles von Spielern (Namen) kommt nur über textContent auf die Seite. Server: server-karte/src/galerie.js.
 window.S26Fotos = ({ wurzel, frage, anfrage, box }) => {
-  const PRUEFEN = "pruefen", OHNE = "ohne";
+  const PRUEFEN = "pruefen", OHNE = "ohne", INSEL = "insel";
+  const GALERIE = "";
   const neu = (art, klasse, text) => {
     const e = document.createElement(art);
     if (klasse) e.className = klasse;
@@ -53,15 +55,21 @@ window.S26Fotos = ({ wurzel, frage, anfrage, box }) => {
 
   const freigeben = (f) => ({ was: "objekt", aktion: "aendern", typ: "foto", objektId: f.id, rev: f.rev, daten: { zustand: "frei" } });
   const loeschen = (f) => ({ was: "objekt", aktion: "loeschen", typ: "foto", objektId: f.id, rev: f.rev });
+  const galerie = (f, ja) => ({ was: "objekt", aktion: "aendern", typ: "foto", objektId: f.id, rev: f.rev, daten: { galerie: ja } });
+  // Auf der Karte, aber für die Galerie noch nicht entschieden.
+  const offen = (f) => !!GALERIE && f.zustand !== "wartet" && f.galerie == null;
   // Ein noch nicht geprüftes Foto in einen Ordner zu ziehen, gibt es zugleich frei.
   function ablegen(f, ziel) {
     if (ziel === PRUEFEN) return;
+    if (ziel === INSEL) return tue(f.zustand === "wartet" ? freigeben(f) : galerie(f, true));
     const befehle = f.zustand === "wartet" ? [freigeben(f)] : [];
     befehle.push({ was: "galerie_ablegen", foto: f.id, ordner: ziel === OHNE ? null : ziel });
     return tue(...befehle);
   }
 
-  const inWahl = (f, w) => w === PRUEFEN ? f.zustand === "wartet" : f.zustand !== "wartet" && (w === OHNE ? !f.ordner : f.ordner === w);
+  const inWahl = (f, w) => w === PRUEFEN ? f.zustand === "wartet" || offen(f)
+    : w === INSEL ? f.zustand !== "wartet" && f.galerie === true
+      : f.zustand !== "wartet" && (w === OHNE ? !f.ordner : f.ordner === w);
 
   function ziel(id, name) {
     const b = knopf(name, () => { wahl = id; zeichnen(); }, "gf-ordner" + (wahl === id ? " an" : ""));
@@ -107,6 +115,11 @@ window.S26Fotos = ({ wurzel, frage, anfrage, box }) => {
     const reihe = neu("div", "gf-reihe");
     if (f.zustand === "wartet") {
       reihe.append(knopf("Freigeben", () => tue(freigeben(f)), "haupt"), sicher("Ablehnen", "Wirklich?", () => tue(loeschen(f))));
+    } else if (wahl === PRUEFEN) {
+      // Schon auf der Karte: Ablehnen nimmt nur die Galerie weg, das Foto bleibt.
+      reihe.append(knopf("In die Galerie", () => tue(galerie(f, true)), "haupt"), knopf("Nicht in die Galerie", () => tue(galerie(f, false))));
+    } else if (wahl === INSEL) {
+      reihe.append(knopf("Aus der Galerie", () => tue(galerie(f, false))), sicher("Löschen", "Wirklich?", () => tue(loeschen(f))));
     } else {
       // Auswahl zusätzlich zum Ziehen: am Handy gibt es kein Ziehen.
       const sel = neu("select");
@@ -135,7 +148,8 @@ window.S26Fotos = ({ wurzel, frage, anfrage, box }) => {
   function kopf() {
     const zeile = neu("div", "gf-kopf"), ordner = stand.ordner.find((o) => o.id === wahl);
     if (!ordner) {
-      zeile.append(neu("b", null, wahl === PRUEFEN ? "Zur Prüfung" : "Ohne Ordner"));
+      zeile.append(neu("b", null, wahl === PRUEFEN ? "Zur Prüfung" : wahl === INSEL ? GALERIE : "Ohne Ordner"));
+      if (wahl === INSEL) zeile.append(neu("span", "gf-hinweis", "Öffentlich in der Galerie"));
       return zeile;
     }
     const name = neu("input");
@@ -153,9 +167,9 @@ window.S26Fotos = ({ wurzel, frage, anfrage, box }) => {
       box.replaceChildren(neu("div", "leer-ansicht", fehler || "Lädt …"));
       return;
     }
-    if (wahl !== PRUEFEN && wahl !== OHNE && !stand.ordner.some((o) => o.id === wahl)) wahl = OHNE;
+    if (wahl !== PRUEFEN && wahl !== OHNE && wahl !== INSEL && !stand.ordner.some((o) => o.id === wahl)) wahl = OHNE;
     const liste = neu("nav", "gf-liste");
-    liste.append(ziel(PRUEFEN, "Zur Prüfung"), ziel(OHNE, "Ohne Ordner"), ...stand.ordner.map((o) => ziel(o.id, o.name)), neuerOrdner());
+    liste.append(ziel(PRUEFEN, "Zur Prüfung"), ...(GALERIE ? [ziel(INSEL, GALERIE)] : []), ziel(OHNE, "Ohne Ordner"), ...stand.ordner.map((o) => ziel(o.id, o.name)), neuerOrdner());
     const rechts = neu("div", "gf-rechts"), raster = neu("div", "gf-raster");
     const hier = stand.fotos.filter((f) => inWahl(f, wahl));
     raster.append(...hier.map(karte));

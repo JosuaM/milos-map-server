@@ -7,6 +7,8 @@ import { verbinden } from "../bytes.js";
 export const speicherMethoden = {
   // Der eine Wecker des Durable Objects: erst Angenommenes schreiben, dann einbauen, wenn es dran ist.
   async alarm() {
+    this.verbrauch.anfrage(1);
+    this.bremsePruefen();
     this.schreiben(false);
     this.kanal.objekte.haltenAlle();
     this.kanal.ablauf();
@@ -27,8 +29,26 @@ export const speicherMethoden = {
     const schicht = [this.einbau, ...(this.geinbau.s.name ? [this.geinbau] : [])].find((s) => Date.now() - s.s.gefegt >= FEGEN.alleMs);
     if (schicht) await this.einbau.nacheinander(() => schicht.fegen()).catch((fehler) => console.error("Aufraeumen:", fehler));
     this.schreiben(false);
+    this.einbau.zaehlerSichern();
+    if (this.geinbau.s.name) this.geinbau.zaehlerSichern();
+    this.speicherMerken();
     this.verkehr.sichern();
     await this.wecker();
+  },
+
+  // Die Belegung, soweit sie gerade im Speicher liegt (nie dafuer alle Zeilen lesen).
+  speicherMerken() {
+    const merken = (name, schicht) => {
+      if (schicht.summe !== null && schicht.summe !== undefined && schicht.grenzen) this.verbrauch.belegung(name, schicht.summe, schicht.grenzen.bytes);
+    };
+    merken("kacheln", this.einbau);
+    if (this.geinbau.s.name) merken("geschuetzt", this.geinbau);
+    const size = this.ctx.storage.sql.databaseSize;
+    if (size) this.verbrauch.belegung("datenbank", size, 5 * 1024 * 1024 * 1024);
+  },
+
+  verbrauchStand() {
+    return { ...this.verbrauch.stand(), sicherung: this.sicherung.stand() };
   },
 
   // Gebuendelt schreiben, beide Schichten in einem Zug.
@@ -47,9 +67,20 @@ export const speicherMethoden = {
     return true;
   },
 
+  // Das Protokoll (wer was zuletzt geaendert hat) wird nur so oft geschrieben wie die Zeilen je Gegend, sonst jedes Buendel.
+  protokollFaellig(alles) {
+    if (!this.verw.protokollNeu) return false;
+    this.protokollSeit ||= Date.now();
+    if (!alles && Date.now() - this.protokollSeit < this.gebietMs) return false;
+    this.protokollSeit = 0;
+    return true;
+  },
+
   schreiben(alles = true) {
     const gebiete = this.gebieteFaellig(alles);
+    const protokoll = this.protokollFaellig(alles);
     if (!this.puffer.length && !this.gpuffer.length) {
+      if (protokoll) this.verw.protokollSpeichern();
       if (gebiete || this.alter.faellig()) {
         let neu = null;
         this.mess.sqlSchreiben++;
@@ -63,7 +94,7 @@ export const speicherMethoden = {
     this.ctx.storage.transactionSync(() => {
       if (this.puffer.length) this.teileSchreiben(this.sql, this.m, this.puffer, this.einbau.s.zu_id);
       if (this.gpuffer.length) this.teileSchreiben(this.g.sql, this.gm, this.gpuffer, this.geinbau.s.zu_id);
-      this.verw.protokollSpeichern();
+      if (protokoll) this.verw.protokollSpeichern();
       if (gebiete) {
         this.abgleich.speichern();
         this.biome.speichern();
@@ -146,13 +177,14 @@ export const speicherMethoden = {
       this.sql.exec("DELETE FROM texturen");
       this.sql.exec("UPDATE meta SET e = ?, nr = 0, bytes = 0 WHERE id = 1", this.m.e);
     });
-    for (const z of this.zuseher()) json(z, this.einbau.gruss());
+    for (const z of this.zuseher()) json(z, this.verw.fuerBesucher(this.einbau.karte, this.einbau.gruss()));
     this.anMitglieder((z) => this.kartenBestand(z, {}, this.kanal.ablage.stand));
     json(ws, { geleert: true });
   },
 
   webSocketClose(ws, code) {
     zu(ws, code === 1005 || code === 1006 ? 1000 : code, "");
+    this.verbrauch.speichern(!this.ctx.getWebSockets("senden").some((b) => b !== ws));
     this.ortWeg(ws);
     this.zuschauerWeg(ws);
     this.verkehr.sichern(10000);   // wer geht, hat alles bekommen: der beste Moment, bevor das Objekt einschlaeft

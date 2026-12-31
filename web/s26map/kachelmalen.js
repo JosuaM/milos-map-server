@@ -27,6 +27,8 @@
         const name = `${tx}_${tz}`;
         const erwartet = !stand && echteDims(dim).some((d) => verzeichnis(d).t[name] || (K.gk.dims[d] && K.gk.dims[d][name]) || geschuetztStand(d, name));
         laden.push(datei(dim, tx, tz, stand, s >= 1).then((t) => {
+          // Aufgeschnittene Kacheln setzen nur den Ausschnitt zusammen, den dieses Bild liest (kacheldaten.js, hoehlendatei).
+          if (t?.bereit) t.bereit(x1 - RAND * mal - tx * 256, z1 - RAND * mal - tz * 256, x2 + RING * mal - tx * 256, z2 + RING * mal - tz * 256);
           if (t) da.set(name, t);
           if (erwartet && (!t || t.fehlt)) fehlt = true;
         }));

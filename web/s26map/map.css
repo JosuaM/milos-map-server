@@ -259,6 +259,9 @@ html, body {
 .size-btn svg { display: block; }
 /* Leaflet 1.9 mischt Kacheln per plus-lighter: bei Ueberlappung entstehen helle Linien und es kostet Leistung */
 .leaflet-container .leaflet-tile { mix-blend-mode: normal !important; }
+/* Beim stufenlosen Zoom liegen Kachelkanten zwischen Bildschirmpunkten: Ohne einen Hauch Ueberlappung scheint beim Verschieben
+   der dunkle Grund als Strich durch. */
+.leaflet-container .block-kacheln .leaflet-tile { width: 256.5px !important; height: 256.5px !important; }
 .leaflet-container.px .leaflet-tile { image-rendering: pixelated; }
 #coords {
   position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 2500;

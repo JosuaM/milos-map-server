@@ -329,10 +329,30 @@
     // keine Verbindung steht oder keine Antwort kommt.
     anfrage: (inhalt) => frage("objekt", inhalt),
     personen: () => frage("personen", {}),
-    // Ein Bild zu einer Aufgabe hochladen (Helfer): erst anbieten, dann mit der Freigabe schicken. Liefert die Bild-Kennung.
-    async hochladen(bild) {
+    // Auf hoechstens "kante" Punkte und unter die Grenze des Servers (700 KB) verkleinern, immer als JPEG.
+    async verkleinern(datei, kante) {
+      const bild = await createImageBitmap(datei, { imageOrientation: "from-image" });
+      let mass = Math.min(1, kante / Math.max(bild.width, bild.height)), guete = 0.85;
+      for (;;) {
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(bild.width * mass));
+        c.height = Math.max(1, Math.round(bild.height * mass));
+        const g = c.getContext("2d");
+        g.fillStyle = "#fff";   // durchsichtige PNGs sonst schwarz
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(bild, 0, 0, c.width, c.height);
+        const aus = await new Promise((r) => c.toBlob(r, "image/jpeg", guete));
+        if (!aus) throw new Error("Das Bild ließ sich nicht umwandeln.");
+        if (aus.size <= 700 * 1024) { bild.close(); return aus; }
+        if (guete > 0.5) guete -= 0.15;
+        else mass *= 0.75;
+      }
+    },
+    // Ein Bild hochladen (zweck "task": Bild an einer Aufgabe, "foto": Spielerfoto): erst anbieten, dann mit der Freigabe
+    // schicken. Liefert die Bild-Kennung.
+    async hochladen(bild, zweck = "task") {
       const pruefsumme = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await bild.arrayBuffer()))].map((b) => b.toString(16).padStart(2, "0")).join("");
-      const a = await this.anfrage({ typ: "task", aktion: "blob_anbieten", daten: { zweck: "task", mime: bild.type, bytes: bild.size, sha256: pruefsumme } });
+      const a = await this.anfrage({ typ: zweck, aktion: "blob_anbieten", daten: { zweck, mime: bild.type, bytes: bild.size, sha256: pruefsumme } });
       if (!a.ok) throw new Error(a.fehler === "limit" ? "Kein Platz mehr für Bilder (oder zu viele heute)." : "Der Server nimmt das Bild nicht an.");
       const r = await fetch(basis().replace(/^ws/, "http") + "blobs", { method: "POST", headers: { Authorization: "Bearer " + a.uploadToken, "Content-Type": bild.type }, body: bild }).catch(() => null);
       const d = r?.ok ? await r.json() : null;
