@@ -136,6 +136,24 @@ export const anfrageMethoden = {
       if (request.method === "GET") {
         if (!(await this.darfBerichteLesen(request, hat))) return berichtAntwort({ ok: false }, 401);
         this.fehlerberichte ??= new Fehlerberichte(this.sql);
+        // Wer ist gerade mit der Karte verbunden? Fuer den Waechter in Home: nur Anwesenheit (Namen der sendenden
+        // Mods, keine Orte), hinter demselben Schluessel wie die Berichte. Verbindungen im Abmelden (weg) zaehlen nicht.
+        if (url.searchParams.has("live")) {
+          const offene = (art) => this.ctx.getWebSockets(art).filter((ws) => {
+            const a = ws.deserializeAttachment();
+            return a && !a.weg;
+          });
+          const sender = offene("senden").map((ws) => ws.deserializeAttachment());
+          const spieler = new Map();
+          for (const a of sender) {
+            if (typeof a.uuid === "string" && typeof a.name === "string" && !spieler.has(a.uuid)) spieler.set(a.uuid, { name: a.name });
+          }
+          return berichtAntwort({ live: {
+            sendend: spieler.size || sender.length,
+            zusehend: offene("zusehen").length,
+            spieler: [...spieler.values()].slice(0, 30),
+          } });
+        }
         if (url.searchParams.has("verlaeufe")) return berichtAntwort({ verlaeufe: (this.verlaeufe ??= new Verlaeufe(this.sql)).liste() });
         const id = url.searchParams.get("id");
         if (id === null) return berichtAntwort({ berichte: this.fehlerberichte.lesen() });
