@@ -13,7 +13,7 @@ export const darfVoll = (a) => istMitglied(a) || a.voll === true;
 export const istHelfer = (a) => istTeam(a) || (a.rolle === "mitglied" && a.helfer === true);
 
 // Die einzigen Arten, die es ueberhaupt oeffentlich gibt.
-export const OEFFENTLICH = ["waypoint_set", "waypoint", "task", "notice", "time"];
+export const OEFFENTLICH = ["waypoint_set", "waypoint", "task", "notice", "time", "area"];
 // Auch geschuetzt nur fuer Mitglieder, nie fuer reine Webleser.
 const NUR_MITGLIEDER = ["inbox", "trace", "zone"];
 
@@ -31,9 +31,9 @@ export const platzFrei = (daten) => { const n = daten.plaetze ?? 1; return n ===
 // und Verlaeufe (wird protokolliert).
 export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = null } = {}) {
   if (a.rolle === "dienst" || abgelaufen(o, jetzt)) return false;
-  // Gruppen und ihre Zeichnungen: nur wer drin ist, und das Team. board(id) liefert die Gruppe; ohne ihn bleibt es zu.
+  // Gruppen, ihre Zeichnungen und Gebiete: nur wer drin ist, und das Team. board(id) liefert die Gruppe; ohne ihn bleibt es zu.
   if (o.typ === "board") return istTeam(a) || imBoard(a, o);
-  if (o.typ === "drawing" && o.daten.board) return istTeam(a) || (!!board && imBoard(a, board(o.daten.board)));
+  if ((o.typ === "drawing" || o.typ === "area") && o.daten.board) return istTeam(a) || (!!board && imBoard(a, board(o.daten.board)));
   // Ein Foto vor der Pruefung: nur das Team und wer es gemacht hat.
   if (o.typ === "foto" && o.daten.zustand !== "frei") return istTeam(a) || (istMitglied(a) && !!a.uuid && o.erstelltVon?.id === a.uuid);
   if (o.typ === "inbox") {
@@ -92,6 +92,15 @@ export function darf(a, aktion, typ, o = null, daten = null) {
     case "board":
       if (aktion === "anlegen") return !!a.uuid;
       return ["einladen", "ausladen", "loeschen"].includes(aktion) && leitet(a, o);
+    // Gebiete legt jedes Mitglied an. Wem es zugewiesen ist, der aendert nur die Form; zuweisen darf nur das Team.
+    case "area":
+      if (aktion === "anlegen") return istTeam(a) || (!!a.uuid && !daten?.zugewiesen);
+      if (aktion === "loeschen") return eigen || istTeam(a);
+      if (aktion !== "aendern") return false;
+      if (istTeam(a)) return true;
+      if (daten?.zugewiesen !== undefined) return false;
+      if (eigen) return true;
+      return !!a.uuid && o.daten.zugewiesen?.id === a.uuid && Object.keys(daten || {}).every((k) => k === "ringe");
     case "foto":
       if (aktion === "anlegen") return !!a.uuid;
       if (aktion === "aendern") return istTeam(a);
@@ -125,7 +134,7 @@ export function gekuerzt(a, o) {
   if (o.typ === "time") delete aus.erstelltVon;
   // Uebernommen hat auch, wer nur ueber Discord angemeldet ist (Verwaltung): dessen Kennung geht nur das Team an.
   if (aus.daten.uebernommen) aus.daten.uebernommen = aus.daten.uebernommen.map((p) => (!oeffentlich && /^[0-9a-f]{32}$/.test(p.id) ? p : { name: p.name }));
-  for (const feld of ["uebernommenVon", "erledigtVon", "spieler", "sender", "empfaenger", "quelle", "gestartetVon", "beendetVon", "globalGeloeschtVon"]) {
+  for (const feld of ["uebernommenVon", "erledigtVon", "spieler", "sender", "empfaenger", "quelle", "gestartetVon", "beendetVon", "globalGeloeschtVon", "zugewiesen"]) {
     if (aus.daten[feld]) aus.daten[feld] = wer(aus.daten[feld]);
   }
   return aus;

@@ -33,6 +33,10 @@ export function ausgabe(o) {
     const { p, ...daten } = o.daten;
     aus.daten = { ...daten, punkte: entpackenPunkte(p) };
   }
+  if (o.typ === "area") {
+    const { p, ...daten } = o.daten;
+    aus.daten = { ...daten, ringe: p.map(entpackenPunkte) };
+  }
   return aus;
 }
 export const fuer = (a, o) => gekuerzt(a, ausgabe(o));
@@ -42,7 +46,7 @@ function konnteSehen(a, o, moderation, board) {
   if (o.typ === "inbox") return (moderation && istTeam(a)) || (!!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid));
   if (o.typ === "trace") return !!a.uuid && o.daten.spieler?.id === a.uuid;
   // Wer ausgeladen wurde, muss erfahren, dass Gruppe und Striche weg sind (nur die ID, kein Inhalt).
-  if (o.typ === "board" || (o.typ === "drawing" && o.daten.board)) return istMitglied(a);
+  if (o.typ === "board" || ((o.typ === "drawing" || o.typ === "area") && o.daten.board)) return istMitglied(a);
   if (istTeam(a)) return true;
   return sieht(a, { ...o, geloescht: undefined, sichtbarkeit: o.war, daten: { ...o.daten, bis: undefined } }, { board });
 }
@@ -51,6 +55,7 @@ const SICHTBAR_ALS = {
   waypoint_set: ["oeffentlich", "geschuetzt", "teamintern"],
   task: ["oeffentlich", "geschuetzt", "teamintern"],
   notice: ["oeffentlich", "geschuetzt", "teamintern"],
+  area: ["oeffentlich", "geschuetzt"],
   death: ["geschuetzt"], event: ["geschuetzt"], inbox: ["geschuetzt"], drawing: ["geschuetzt"], zone: ["geschuetzt"], board: ["geschuetzt"], foto: ["geschuetzt"],
 };
 
@@ -294,7 +299,7 @@ export class Objekte {
       : o.typ === "waypoint" ? { set: o.daten.set }
       : o.typ === "death" ? { spieler: o.daten.spieler }
       : o.typ === "board" ? { leiter: o.daten.leiter, mitglieder: o.daten.mitglieder }
-      : o.typ === "drawing" && o.daten.board ? { board: o.daten.board }
+      : (o.typ === "drawing" || o.typ === "area") && o.daten.board ? { board: o.daten.board }
       : o.typ === "foto" ? { zustand: o.daten.zustand }
       : {};
     const neu = { ...o, rev: o.rev + 1, daten, ort: null, geaendertVon: wer, geaendertAm: zeit, geloescht: { am: zeit, von: wer, ...(grund ? { grund } : {}) } };
@@ -431,6 +436,20 @@ export class Objekte {
         Object.assign(felder, { leiter: { id: a.uuid, name: a.name }, mitglieder: [] });
         break;
       }
+      case "area": {
+        o.welt = this.welt(daten.welt, true);
+        o.dimension = dimension(daten.dimension);
+        o.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit, "geschuetzt");
+        this.grenze(lebende.length, GRENZEN.area.karte, "Gebiete je Karte");
+        this.grenze(lebende.filter((g) => g.erstelltVon.id === a.uuid).length, GRENZEN.area.ersteller, "eigene Gebiete");
+        if (felder.board) {
+          const b = this.ablage.holen("board", felder.board);
+          if (!b || b.geloescht || !(istTeam(a) || imBoard(a, b))) throw new Fehler("nicht_gefunden", "Gruppe");
+        }
+        felder.zugewiesen = this.zugewiesen(felder.zugewiesen);
+        this.gebietRichten(o, felder.ringe);
+        break;
+      }
       case "foto": {
         o.welt = this.welt(daten.welt, true);
         o.dimension = dimension(daten.dimension);
@@ -534,6 +553,26 @@ export class Objekte {
     o.daten = daten;
     o.ort = { x: alle[0][0], y: null, z: alle[0][1] };
   }
+  zugewiesen(wen) {
+    if (!wen) return null;
+    const p = this.person(wen);
+    if (!p) throw new Fehler("nicht_gefunden", "Spieler");
+    return { id: p.id, name: p.name };
+  }
+  // Ringe gepackt ablegen. In Sperrzonen wird nichts angenommen; gerechnet wird mit den umschliessenden Rechtecken.
+  gebietRichten(o, neu) {
+    const alle = neu.flat(), xs = alle.map((q) => q[0]), zs = alle.map((q) => q[1]);
+    const bereich = { x1: Math.min(...xs), z1: Math.min(...zs), x2: Math.max(...xs), z2: Math.max(...zs) };
+    if (o.daten.board && o.sichtbarkeit !== "geschuetzt") throw new Fehler("ungueltig", "Gruppen-Gebiete sind nicht oeffentlich");
+    const gesperrt = this.ablage.lebende("zone").some((z) => z.daten.aktiv && z.welt === o.welt && z.dimension === o.dimension
+      && bereich.x1 <= z.daten.x2 && bereich.x2 > z.daten.x1 && bereich.z1 <= z.daten.z2 && bereich.z2 > z.daten.z1);
+    if (gesperrt) throw new Fehler("kein_recht", "Sperrzone");
+    const daten = { ...o.daten, p: neu.map(packenPunkte), bereich };
+    delete daten.ringe;
+    if (groesse(daten) > GRENZEN.area.bytes) throw new Fehler("limit", "Gebiet zu gross");
+    o.daten = daten;
+    o.ort = { x: alle[0][0], y: null, z: alle[0][1] };
+  }
   zoneRichten(o) {
     const d = o.daten;
     [d.x1, d.x2] = [Math.min(d.x1, d.x2), Math.max(d.x1, d.x2)];
@@ -568,9 +607,9 @@ export class Objekte {
         for (const w of this.ablage.lebende("waypoint")) if (w.daten.set === alt.id) this.entfernen(w, wer, ereignisse, "Set geloescht");
       }
       if (typ === "board") {
-        for (const d of [...this.ablage.lebende("drawing")]) if (d.daten.board === alt.id) this.entfernen(d, wer, ereignisse, "Gruppe geloescht");
+        for (const d of [...this.ablage.lebende("drawing"), ...this.ablage.lebende("area")]) if (d.daten.board === alt.id) this.entfernen(d, wer, ereignisse, "Gruppe geloescht");
       }
-      if (typ === "zone" || typ === "inbox" || (fremd && ["drawing", "death", "task", "board", "foto"].includes(typ))) this.ablage.audit(typ + ".loeschen", wer, { id: alt.id }, this.jetzt());
+      if (typ === "zone" || typ === "inbox" || (fremd && ["drawing", "death", "task", "board", "foto", "area"].includes(typ))) this.ablage.audit(typ + ".loeschen", wer, { id: alt.id }, this.jetzt());
       const weg = this.entfernen(alt, wer, ereignisse);
       return { rev: weg.rev, objekt: null };
     }
@@ -628,7 +667,7 @@ export class Objekte {
     this.speichern(neu, aktion, wer, ereignisse, alt);
     // Neu Eingeladene holen nur Geaendertes nach: Die Striche der Gruppe bekommen deshalb einen neuen Stand.
     if (aktion === "einladen") {
-      for (const d of [...this.ablage.lebende("drawing")]) if (d.daten.board === neu.id) this.speichern({ ...d, rev: d.rev + 1 }, "aendern", wer, ereignisse, d);
+      for (const d of [...this.ablage.lebende("drawing"), ...this.ablage.lebende("area")]) if (d.daten.board === neu.id) this.speichern({ ...d, rev: d.rev + 1 }, "aendern", wer, ereignisse, d);
     }
     if (aktion === "abhaken") this.meldung("notice_" + neu.id, {
       titel: (neu.daten.status === "erledigt" ? "Abgehakt: " : "Wieder offen: ") + alt.daten.titel.slice(0, 60),
@@ -687,6 +726,13 @@ export class Objekte {
           Object.assign(neu.daten, { beendetVon: neu.geaendertVon, beendetAm: neu.geaendertAm });
         }
         if (groesse(neu.daten) > GRENZEN.event.bytes) throw new Fehler("limit", "Event zu gross");
+        break;
+      }
+      case "area": {
+        if (felder.zugewiesen !== undefined) neu.daten.zugewiesen = this.zugewiesen(felder.zugewiesen);
+        const ringeNeu = felder.ringe ?? alt.daten.p.map(entpackenPunkte);
+        delete neu.daten.p;
+        this.gebietRichten(neu, ringeNeu);
         break;
       }
       case "drawing": {

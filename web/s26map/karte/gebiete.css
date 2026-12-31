@@ -1,0 +1,8 @@
+/* Gebiete auf der Karte (karte/gebiete.js). Die Leiste kommt aus zeichnen.css. */
+.gb-anker { background: none; border: 0; }
+.gb-schild { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; white-space: nowrap; pointer-events: none; color: #fff; font: 600 13px "Roboto", system-ui, Arial, sans-serif; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 6px #000; }
+.gb-schild span { font-size: 12px; }
+.gb-ecke, .gb-halb { background: none; border: 0; cursor: move; }
+.gb-ecke::after, .gb-halb::after { content: ""; position: absolute; inset: 3px; background: #fff; border: 2px solid #000; box-sizing: border-box; }
+.gb-halb::after { inset: 5px; background: #b0b0b0; border-width: 1px; }
+.gb-name { padding: 7px 9px; border: 0; border-radius: 8px; background: #2c303a; color: #fff; font: inherit; width: 160px; }

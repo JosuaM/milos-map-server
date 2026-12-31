@@ -102,7 +102,7 @@ export class Kanal {
 
   // Was der Server kann: Die Mod zeigt nur, was hier steht.
   funktionen(a) {
-    return ["aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
+    return ["aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", "gebiete", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
   }
 
   // Ein Spieler dieser Karte (als Empfaenger einer Nachricht oder zum Anzeigen), sonst null.

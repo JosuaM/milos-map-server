@@ -51,7 +51,7 @@ const AUDIT = new Set(["bloecke_aus", "besitzer", "team", "team_weg", "sperren",
   "mitglied", "mitglied_weg", "helfer", "webleser_ablehnen", "migration", "sicherung"]);
 const WIEDER = { fehler: 60000, voll: 6 * 3600000 };
 // Ueber "verwalten": nur was zur Karte gehoert. Postfach, Verlauf, Tod und Zeit bleiben auf ihren eigenen Wegen.
-const OBJEKT_ARTEN = ["waypoint_set", "waypoint", "task", "notice", "event", "zone", "drawing", "board", "foto"];
+const OBJEKT_ARTEN = ["waypoint_set", "waypoint", "task", "notice", "event", "zone", "drawing", "board", "foto", "area"];
 const OBJEKT_AKTIONEN = ["lesen", "anlegen", "aendern", "loeschen", "abhaken", "freigeben", "blob_anbieten", "einladen", "ausladen"];
 const OBJEKT_STATUS = { kein_recht: 403, nicht_gefunden: 404, konflikt: 409, rate: 429 };
 

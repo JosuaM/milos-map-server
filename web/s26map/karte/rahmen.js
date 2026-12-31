@@ -153,6 +153,7 @@
     verlauf: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>',
     verwaltung: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
     Suche: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+    Gebiete: '<path d="M5 6l9-2 6 8-4 8-11-3z"/><path d="M4 4h2v4H4zM19 11h2v2h-2z" fill="currentColor"/>',
     Zeichnen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>',
   };
   function taste(id, titel, an, tun) {

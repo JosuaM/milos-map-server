@@ -1,7 +1,7 @@
 // Die Objektarten: Grenzen und Pruefung der Eingaben (Vertrag Etappe 3, Abschnitte 4, 5, 9). Reine Funktionen, keine Rechte.
 import { DIMS } from "../welten.js";
 
-export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone", "board", "foto"];
+export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone", "board", "foto", "area"];
 export const SICHTEN = ["oeffentlich", "geschuetzt", "teamintern"];
 
 export const GRENZEN = {
@@ -14,6 +14,7 @@ export const GRENZEN = {
   inbox: { karte: 10000, spieler: 500, text: 500, textHart: 2000, jeStunde: 3, stumm: 50 },
   drawing: { karte: 1000, ersteller: 150, punkte: 2000, bytes: 16 * 1024 },
   zone: { aktiv: 200 },
+  area: { karte: 1000, ersteller: 60, ringe: 24, punkte: 1500, bytes: 20 * 1024 },
   blob: { bytes: 700 * 1024, mindestens: 100 },
   board: { karte: 200, leiter: 10, mitglieder: 50 },
   foto: { karte: 2000, jeTag: 20, jeMonat: 200 },
@@ -176,6 +177,14 @@ const FELDER = {
     // "wartet": die Verwaltung zieht ein Foto zurueck (nur sie darf Fotos aendern, rechte.js).
     zustand: (v) => wahl(v, ["frei", "wartet"], "Zustand"),
   },
+  // Ein Gebiet: Ringe aus Blockecken. Ein Block gehoert dazu, wenn seine Mitte darin liegt (gerade/ungerade: Loecher sind Ringe).
+  area: {
+    name: (v) => zeile(v, 60, true, "Name"),
+    farbe: (v) => farbe(v) ?? falsch("Farbe"),
+    ringe: (v) => ringe(v),
+    board: (v) => kennung(v, "Gruppe"),
+    zugewiesen: (v) => (v === null ? null : uuid(v)),
+  },
   zone: {
     zweck: (v) => wahl(v, ["sperre"], "Zweck"),
     modus: (v) => wahl(v, ["einfrieren"], "Modus"),
@@ -196,6 +205,15 @@ export function punkte(v, mindestens = 0) {
   return v.map((p) => (Array.isArray(p) && p.length === 2 ? [koordinate(p[0]), koordinate(p[1])] : falsch("Punkte")));
 }
 
+export function ringe(v) {
+  if (!Array.isArray(v) || !v.length || v.length > GRENZEN.area.ringe) falsch("Ringe");
+  let zahl = 0;
+  return v.map((r) => {
+    if (!Array.isArray(r) || r.length < 3 || (zahl += r.length) > GRENZEN.area.punkte) falsch("Ringe");
+    return r.map((p) => (Array.isArray(p) && p.length === 2 ? [koordinate(p[0]), koordinate(p[1])] : falsch("Punkte")));
+  });
+}
+
 const PFLICHT = {
   waypoint_set: ["name"],
   waypoint: ["set", "titel", "positionen"],
@@ -207,10 +225,11 @@ const PFLICHT = {
   drawing: ["form", "farbe", "breite", "punkte"],
   zone: ["x1", "z1", "x2", "z2"],
   board: ["name"],
+  area: ["name", "farbe", "ringe"],
   foto: ["blob", "richtung", "neigung", "aufgenommen"],
 };
 // Nach dem Anlegen nicht mehr aenderbar.
-const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"], drawing: ["board"], foto: ["blob", "richtung", "neigung", "aufgenommen"] };
+const FEST = { waypoint: ["set"], inbox: ["empfaenger", "text"], notice: ["art"], drawing: ["board"], area: ["board"], foto: ["blob", "richtung", "neigung", "aufgenommen"] };
 
 // Prueft die Fachfelder. neu: Anlegen (Pflichtfelder), sonst Aendern (nur die genannten Felder). Zurueck: die sauberen Felder.
 export function felderPruefen(typ, daten, neu) {
