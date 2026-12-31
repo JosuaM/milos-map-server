@@ -164,7 +164,7 @@
       if (vorausGeholt.has(adresse)) continue;
       vorausGeholt.add(adresse);
       vorausOffen++;
-      fetch(adresse, { priority: "low" }).then((r) => r.blob()).catch(() => {}).finally(() => { vorausOffen--; vorausWeiter(); });
+      holen(adresse, { priority: "low" }).then((r) => r.blob()).catch(() => {}).finally(() => { vorausOffen--; vorausWeiter(); });
     }
   }
 

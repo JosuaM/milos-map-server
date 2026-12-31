@@ -6,6 +6,8 @@
   const BASE = document.currentScript ? document.currentScript.src.replace(/[^/]*$/, "") : "";
   // Am eigenen PC (karte_testen.bat, admin.bat) gibt es den R2-Speicher nicht: dann von der echten Seite holen
   const R2 = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? "" : "";
+  // Alte Staende kommen auf der Insel-Seite aus dem oeffentlichen Speicher (kacheldaten.js, AUSSEN).
+  const AUSSEN = "";
   const EMPTY = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
   const S26TileLayer = L.TileLayer.extend({
@@ -23,6 +25,12 @@
       tile.style.width = size + "px";
       tile.style.height = size + "px";
     },
+    createTile(coords, done) {
+      const bild = L.TileLayer.prototype.createTile.call(this, coords, done);
+      // Fehlt ein alter Stand im oeffentlichen Speicher noch, liefert ihn die Webseite.
+      if (AUSSEN) L.DomEvent.on(bild, "error", () => { if (bild.src.startsWith(AUSSEN)) bild.src = bild.src.replace(AUSSEN, "/kacheln"); });
+      return bild;
+    },
     getTileUrl(coords) {
       const meta = this.options.meta;
       const level = -coords.z - this.options.shift;
@@ -30,7 +38,7 @@
       const row = info ? info.rows + coords.y : -1; // Leaflet-y ist negativ, Kachel unten = -1
       if (!info || coords.x < 0 || coords.x >= info.cols || row < 0 || row >= info.rows) return EMPTY;
       // Alte Staende (archiv/...) liegen nicht im Repo, sondern im R2-Speicher (archiv_hochladen.py)
-      const ordner = this.options.dir.startsWith("archiv/") ? `${R2}/kacheln/${this.options.dir}` : `${BASE}${this.options.dir}`;
+      const ordner = this.options.dir.startsWith("archiv/") ? (AUSSEN ? `${AUSSEN}/${this.options.dir}` : `${R2}/kacheln/${this.options.dir}`) : `${BASE}${this.options.dir}`;
       return `${ordner}/${level}/${coords.x}_${row}.webp?v=${meta.version}`;
     }
   });

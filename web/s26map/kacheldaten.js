@@ -192,9 +192,22 @@
   // Was es nicht gibt (404), wird FEHLT_MS lang nicht noch einmal geholt: Sonst fragt jedes neue Zeichnen wieder, und jeder
   // Abruf zaehlt gegen die Aufrufe am Tag (30.12.2026: zehntausende vergebliche Abrufe der Nachtbilder).
   const FEHLT_MS = 300000, nichtDa = new Map();
+  // Die Bilder und Datendateien unter /kacheln/ liegen noch einmal in einem oeffentlichen Speicher mit eigener Adresse: Ein
+  // Abruf dort zaehlt nicht gegen die Aufrufe am Tag. Fehlt dort etwas (noch nicht hochgeladen), gilt die Adresse der Webseite.
+  // Verzeichnisse (.js, .json) kommen immer von der Webseite. Wer hd/ oder archiv/ beschreibt, schreibt in beide Speicher.
+  const AUSSEN = "", IM_NETZ = false;
+  function draussen(adresse) {
+    if (!IM_NETZ) return "";
+    const u = new URL(adresse, self.location.href);
+    if (!u.pathname.startsWith("/kacheln/") || u.pathname.startsWith("/kacheln/hd/live/") || !/\.(webp|bin|png)$/.test(u.pathname)) return "";
+    return AUSSEN + u.pathname.slice("/kacheln".length) + u.search;
+  }
+  const abruf = (adresse, mehr) => fetch(adresse, AbortSignal.timeout ? { ...mehr, signal: AbortSignal.timeout(30000) } : mehr);
   const holen = async (adresse, mehr = {}) => {
     if (nichtDa.get(adresse) > Date.now()) return new Response(null, { status: 404 });
-    const antwort = await fetch(adresse, AbortSignal.timeout ? { ...mehr, signal: AbortSignal.timeout(30000) } : mehr);
+    const aussen = !mehr.headers && draussen(adresse);
+    let antwort = aussen ? await abruf(aussen, mehr).catch(() => null) : null;
+    if (!antwort?.ok) antwort = await abruf(adresse, mehr);
     if (antwort.status === 404) {
       if (nichtDa.size > 4000) nichtDa.clear();
       nichtDa.set(adresse, Date.now() + FEHLT_MS);
