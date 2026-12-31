@@ -1,7 +1,10 @@
 // Die Objektarten: Grenzen und Pruefung der Eingaben (Vertrag Etappe 3, Abschnitte 4, 5, 9). Reine Funktionen, keine Rechte.
 import { DIMS } from "../welten.js";
 
-export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone", "board", "foto", "area"];
+export const TYPEN = ["waypoint_set", "waypoint", "task", "death", "notice", "event", "inbox", "drawing", "time", "trace", "zone", "board", "foto", "area", "behaelter", "gegenstand"];
+// Teilen (teilen.js): Behaelter an ihrer Stelle und Gegenstaende mit eigenem Namen. Eigener Weg und eigenes Tagesbudget.
+export const TEILEN = ["behaelter", "gegenstand"];
+export const LINIENARTEN = ["voll", "gestrichelt", "gepunktet", "schraffiert"];
 export const SICHTEN = ["oeffentlich", "geschuetzt", "teamintern"];
 
 export const GRENZEN = {
@@ -18,6 +21,10 @@ export const GRENZEN = {
   blob: { bytes: 700 * 1024, mindestens: 100 },
   board: { karte: 200, leiter: 10, mitglieder: 50 },
   foto: { karte: 2000, jeTag: 20, jeMonat: 200 },
+  mitglieder: 20,
+  // Ringe je Spieler und je Karte: Ist er voll, geht zuerst Abgebautes, dann das Aelteste (teilen.js).
+  behaelter: { karte: 3000, spieler: 200, stapel: 54, anzahl: 6400, bytes: 12 * 1024 },
+  gegenstand: { karte: 1000, spieler: 50 },
 };
 
 export class Fehler extends Error {
@@ -67,6 +74,16 @@ const nurBekannte = (daten, felder) => {
 // Die Huellenfelder, die ein Client beim Anlegen oder Aendern in "daten" mitgeben darf.
 export const HUELLE = ["welt", "dimension", "ort", "sichtbarkeit"];
 
+// Leute an einem Gebiet oder Wegpunkt: UUID und Anzeigename, hoechstens GRENZEN.mitglieder, jeder einmal.
+const personen = (v) => {
+  if (!Array.isArray(v) || v.length > GRENZEN.mitglieder) falsch("Mitglieder");
+  const aus = new Map();
+  for (const p of v) {
+    const id = uuid(p?.id);
+    aus.set(id, { id, name: zeile(p?.name, 32, true, "Name") });
+  }
+  return [...aus.values()];
+};
 const material = (v) => {
   if (!Array.isArray(v) || v.length > GRENZEN.task.material) falsch("Material");
   return v.map((m) => ({ text: zeile(m?.text, 80, true, "Material"), anzahl: zeile(m?.anzahl, 20, false, "Anzahl"), done: m?.done === true }));
@@ -98,12 +115,13 @@ const positionen = (v) => {
 
 // Die Arten eines Gebiets (Feld "art", ohne Angabe "flaeche"). Freie Flaeche und Dorfplan-Flaechen haben "ringe", Strasse und
 // Wegpunkt eine "linie" aus Blockmitten; eine Projektflaeche ("projekt") bestimmt, was Besucher sehen (welten.js).
+// Haus, Grundstueck, Feld und Platz gibt es auch als freie Flaeche (nur die Form); zum Dorfplan gehoert, was ein "plan" hat.
 export const PLAN_FLAECHEN = ["haus", "grundstueck", "feld", "platz"];
 export const PLAN_LINIEN = ["strasse", "waypoint"];
 export const PLAN_ARTEN = [...PLAN_FLAECHEN, ...PLAN_LINIEN];
 export const AREA_ARTEN = ["flaeche", ...PLAN_ARTEN, "projekt"];
 // Wer darf was: freie Flaechen jedes Mitglied, Dorfplan Team und Helfer, Projektflaechen nur das Team (rechte.js).
-export const artGruppe = (art) => (art === "projekt" ? "projekt" : PLAN_ARTEN.includes(art) ? "plan" : "flaeche");
+export const artGruppe = (art, plan) => (art === "projekt" ? "projekt" : plan || PLAN_LINIEN.includes(art) ? "plan" : "flaeche");
 export const ZUSTAENDE = ["fertig", "umbau", "abriss", "anfrage", "imbau"];
 const EINRICHTUNGEN = ["fertig", "wenig", "mittel", "viel"];
 
@@ -126,8 +144,11 @@ const FELDER = {
     ordnung: (v) => (Number.isInteger(v) && Math.abs(v) < 100000 ? v : falsch("Ordnung")),
     beschreibung: (v) => absatz(v, 500),
     herkunft: (v) => wahl(v, ["migration", "system"], "Herkunft"),
-    // Farbe aller Punkte des Sets, die keine eigene haben.
+    // Farbe aller Punkte und Gebiete des Sets, die keine eigene haben.
     farbe,
+    // Aussehen der Gebiete des Sets.
+    linienart: (v) => wahl(v, LINIENARTEN, "Linienart"),
+    staerke: (v) => (Number.isInteger(v) && v >= 1 && v <= 6 ? v : falsch("Staerke")),
     // Ablauf (ISO-Zeitpunkt, hoechstens 3 Tage voraus): danach verschwindet das Set samt Punkten. null = dauerhaft.
     bis: (v) => (v === null ? null : typeof v === "string" && v.length <= 40 && Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : falsch("bis")),
   },
@@ -140,7 +161,8 @@ const FELDER = {
     positionen,
     fotos,
     kopplung: (v) => wahl(v, ["gekoppelt", "entkoppelt"], "Kopplung"),
-    mitglieder: (v) => zeile(v, 200),
+    // Liste [{id, name}]. Aeltere Mods, die Webseite und die Uebernahme schreiben Namen mit Komma als Text: beides bleibt gueltig.
+    mitglieder: (v) => (Array.isArray(v) ? personen(v) : zeile(v, 200)),
     bilder: (v) => bilder(v),
     ortsart: (v) => (v === null ? null : wahl(v, ["dorf", "schloss"], "Ortsart")),
     kurztext: (v) => zeile(v, 300),
@@ -208,7 +230,11 @@ const FELDER = {
   area: {
     art: (v) => wahl(v, AREA_ARTEN, "Art"),
     name: (v) => zeile(v, 60, false, "Name"),
-    farbe: (v) => farbe(v) ?? falsch("Farbe"),
+    // null oder "": keine eigene Farbe.
+    farbe: (v) => farbe(v) ?? "",
+    // Das Set (waypoint_set), zu dem das Gebiet gehoert: seine Kategorie. "" = keins.
+    set: (v) => (v === null || v === "" ? "" : kennung(v, "Set")),
+    mitglieder: personen,
     ringe: (v) => ringe(v),
     board: (v) => kennung(v, "Gruppe"),
     zugewiesen: (v) => (v === null ? null : uuid(v)),
@@ -217,7 +243,7 @@ const FELDER = {
     linie,
     griffe,
     breite: (v) => (Number.isInteger(v) && v >= 1 && v <= 60 ? v : falsch("Breite")),
-    zustand: (v) => wahl(v, ZUSTAENDE, "Zustand"),
+    zustand: (v) => (v === null || v === "" ? "" : wahl(v, ZUSTAENDE, "Zustand")),
     einrichtung: (v) => (v === null || v === "" ? "" : wahl(v, EINRICHTUNGEN, "Einrichtung")),
     besitzer: (v) => zeile(v, 80, false, "Besitzer"),
     notiz: (v) => zeile(v, 400, false, "Notiz"),

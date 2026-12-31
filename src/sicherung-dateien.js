@@ -23,9 +23,10 @@ export async function sicherungDateien(request, env, ctx, url) {
   if (!Array.isArray(namen) || !namen.length || namen.length > DATEIEN || namen.some((n) => typeof n !== "string" || !n || n.length > 1024)) {
     return antwort({ fehler: "ungueltig" }, 400);
   }
-  const { readable, writable } = new TransformStream();
+  // Die Dateien reicht die Laufzeit selbst durch (pipeTo): Stueck fuer Stueck in JavaScript zu kopieren kostet mehr Rechenzeit,
+  // als ein Aufruf hat, und die Antwort risse ab.
+  const { readable, writable } = typeof IdentityTransformStream === "function" ? new IdentityTransformStream() : new TransformStream();
   const schreiben = (async () => {
-    const w = writable.getWriter();
     try {
       for (const name of namen) {
         const objekt = await env.KACHELN.get(name);
@@ -33,13 +34,15 @@ export async function sicherungDateien(request, env, ctx, url) {
         const vorn = new Uint8Array(4 + kopf.length);
         new DataView(vorn.buffer).setUint32(0, kopf.length, true);
         vorn.set(kopf, 4);
+        const w = writable.getWriter();
         await w.write(vorn);
-        if (objekt) for await (const stueck of objekt.body) await w.write(stueck);
+        w.releaseLock();
+        if (objekt) await objekt.body.pipeTo(writable, { preventClose: true });
       }
-      await w.close();
+      await writable.close();
     } catch (fehler) {
       console.error("Sicherung:", fehler);
-      await w.abort(fehler);      // die Gegenseite sieht eine abgebrochene Antwort und bestaetigt nichts
+      await writable.abort(fehler).catch(() => {});   // die Gegenseite sieht eine abgebrochene Antwort und bestaetigt nichts
     }
   })();
   ctx?.waitUntil(schreiben.catch(() => {}));

@@ -851,9 +851,11 @@ export class Einbau {
     };
     for (const z of this.sql.exec("SELECT dim, name, wer, neuWer FROM kacheln").toArray()) if (passt(z, z.wer, z.neuWer)) treffer.add(`${z.dim}/${z.name}`);
     for (const z of this.sql.exec("SELECT dim, name, wer FROM alt").toArray()) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
-    for (const z of this.zeit?.eintraege() || []) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
+    // Loeschzone "karte": Alte Staende bleiben, also auch ihre Kacheln unberuehrt.
+    const alte = auftrag.gebiet?.modus !== "karte";
+    for (const z of (alte && this.zeit?.eintraege()) || []) if (passt(z, z.wer)) treffer.add(`${z.dim}/${z.name}`);
     // Kacheln, die es nur noch in der Geschichte gibt.
-    if (g && this.historieIntervall()) {
+    if (g && alte && this.historieIntervall()) {
       for (const z of this.sql.exec("SELECT dims FROM karten_historie UNION ALL SELECT dims FROM karten_historie_lauf").toArray()) {
         for (const [dim, d] of Object.entries(JSON.parse(z.dims))) for (const name of Object.keys(d.t)) if (passt({ dim, name })) treffer.add(`${dim}/${name}`);
       }
@@ -869,7 +871,7 @@ export class Einbau {
   // Fuer die Verwaltung: Eine Kachel ohne die Spalten, fuer die weg(UUID, dim, x, z) gilt, als neuen Stand schreiben. Alle
   // anderen Fassungen dieser Kachel werden geloescht, auch die aufgehobenen. Ist fuers Schreiben kein Platz mehr, verschwindet bei
   // einem Gebiet lieber die ganze Kachel, beim Zuruecknehmen wartet der Auftrag.
-  async kachelSaeubern(kachel, weg, gebiet) {
+  async kachelSaeubern(kachel, weg, gebiet, geschichte = true) {
     const [dim, name] = kachel.split("/"), [tx, tz] = name.split("_").map(Number);
     const e = this.k.m.e, R2 = this.r2;
     const da = this.sql.exec("SELECT * FROM kacheln WHERE dim = ? AND name = ?", dim, name).toArray()[0];
@@ -920,7 +922,7 @@ export class Einbau {
     }
     loeschen.delete(bleibt);
     if (loeschen.size) await R2.delete([...loeschen]);
-    await this.geschichteOhne(dim, name);
+    if (geschichte) await this.geschichteOhne(dim, name);
     return v;
   }
 

@@ -22,6 +22,8 @@
 
   const app = () => R.app;
   const team = () => V.darf("team") && V.sicht !== "oeffentlich";
+  // Mitglieder sind ein Text ("A, B") oder die Liste der Mod [{id, name}].
+  const namen = (v) => (Array.isArray(v) ? v.map((m) => m.name).join(", ") : v || "");
   const el = (art, klasse, text) => {
     const e = document.createElement(art);
     if (klasse) e.className = klasse;
@@ -146,7 +148,7 @@
       const vorher = herkunft ? alt.get(herkunft) : null;
       aus.push({
         id: vorher?.id || herkunft || wp.id, wp: wp.id, eigen: !herkunft,
-        title: d.titel, description: d.beschreibung || "", color: d.farbe || setVon.get(d.set)?.daten.farbe, user: d.mitglieder || "",
+        title: d.titel, description: d.beschreibung || "", color: d.farbe || setVon.get(d.set)?.daten.farbe, user: namen(d.mitglieder),
         icon: symbole.has(d.icon) || /^mc-[a-z0-9_]+$/.test(d.icon || "") ? d.icon : undefined,
         photos: (d.fotos || []).map((src) => ({ src, date: vorher?.photos?.find((p) => p.src === src)?.date })),
         x: o.x * f - meta.x0, y: meta.height - (o.z * f - meta.z0), coordX: o.x, coordZ: o.z,
@@ -283,7 +285,7 @@
     else for (const [s, p] of Object.entries(d.positionen)) seiten[s] = { ...p };
     entwurf = {
       art: "punkt", id: wp.id, rev: wp.rev, wer: ich(), set: d.set, titel: d.titel, beschreibung: d.beschreibung || "",
-      mitglieder: d.mitglieder || "", icon: d.icon || "", farbe: d.farbe || "", hatIcon: !!d.icon, hatFarbe: !!d.farbe,
+      mitglieder: namen(d.mitglieder), mitgliederAnfang: namen(d.mitglieder), icon: d.icon || "", farbe: d.farbe || "", hatIcon: !!d.icon, hatFarbe: !!d.farbe,
       seiten, anfang: JSON.stringify(seiten),
     };
     R.oeffne("wegpunkte");
@@ -346,6 +348,8 @@
       positionen[dim] = { x: Math.round(Number(p.x)), z: Math.round(Number(p.z)), ...(y ? { y: Math.round(Number(y)) } : {}) };
     }
     const felder = { titel: e.titel.trim(), beschreibung: e.beschreibung, mitglieder: e.mitglieder.trim() };
+    // Die Mitgliederliste der Mod (mit UUIDs) nicht durch den gleichen Text ersetzen.
+    if (e.id && felder.mitglieder === e.mitgliederAnfang) delete felder.mitglieder;
     if (e.icon) felder.icon = e.icon;
     if (e.farbe) felder.farbe = e.farbe;
     if (!e.id) {

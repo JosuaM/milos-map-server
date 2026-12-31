@@ -211,7 +211,7 @@
   function vorFuer(dim) {
     const m = ARBEITER ? K.vorab : window.S26_VOR;
     // Eigene Karten (gemeinsam) haben nichts Vorgerendertes: das Verzeichnis gehoert zur Hauptwelt.
-    if (istNether(dim) || !m || info().gemeinsam || (K.gk.e && (K.gk.e !== m.e || (K.gk.r || 0) !== m.r))) return null;
+    if (!m || info().gemeinsam || (K.gk.e && (K.gk.e !== m.e || (K.gk.r || 0) !== m.r))) return null;
     let d = m.dims[dim];
     // Ab rv 5 stehen in den Bildern alle Bloecke, auch die der Grundkarte (g: deren Fassung). Kam seither eine neue, gilt wieder das Grundbild.
     if (d && m.rv >= 5) {
@@ -221,7 +221,8 @@
     }
     // weit: Die ganz weiten Bilder enthalten die Grundbilder ihres Laufs. Sie gelten nur, solange seither keine neue Grundkarte kam.
     // wp: Kantenlaenge der ganz weiten Bilder (aeltere Laeufe: 512). wk: dieselben mit 512 Punkten daneben (nicht in aelteren Laeufen).
-    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, wp: m.wp || 512, wk: d.wk || null, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 ? d.w : null } : null;
+    // Ganz weite Bilder hat nicht jede Dimension (der Nether ist dafuer zu klein): dann keine leere Liste.
+    return d ? { u: d.u, voll: !!d.voll, n: d.n || null, wp: m.wp || 512, wk: d.wk || null, w: m.rv >= 2 && m.atlas === info().atlas && Date.parse(m.t) >= (info().v || 0) * 1000 && Object.keys(d.w || {}).length ? d.w : null } : null;
   }
   // Reichen die ganz weiten Bilder bei s Bildpunkten je Block? Eines ersetzt 16 Uebersichtsbilder, das wiegt eine leichte
   // Vergroesserung (bis anderthalbfach) auf.
@@ -249,7 +250,8 @@
           else if (vor.w[name]) adressen.push(`../vor/${dim}/w/${name}-${vor.w[name]}.webp`);
         }
         else {
-          if (v && !(neu && neu.f && vor.voll)) adressen.push(stand && !zeitstand(stand) ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
+          // Die Grundbilder des Nethers zeigen noch Ebenen unter der Decke: heute gelten dort nur die vorgerenderten.
+          if (v && !(neu && neu.f && vor.voll) && !(istNether(dim) && !stand)) adressen.push(stand && !zeitstand(stand) ? `alt/${v}.webp` : `${dim}/u/${name}.webp?v=${v}`);
           if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
         }
         if (!adressen.length) continue;
@@ -377,10 +379,29 @@
     return luecke() ? "luecke" : true;
   }
 
+  // Hat der Nether unter dieser Flaeche fuer alles, was es dort gibt, ein vorgerendertes Bild?
+  function netherBilder(a) {
+    const vor = vorFuer(a.dim);
+    if (!vor || !vor.voll) return false;
+    const listen = [verzeichnis(a.dim).t, K.gk.dims[a.dim] || {}], neu = K.ueber.dims[a.dim];
+    const da = (name) => listen.some((l) => l[name]) || !!neu?.has(name);
+    for (let uz = Math.floor(a.bz0 / 512); uz * 512 < a.bz0 + a.anzahl; uz++) {
+      for (let ux = Math.floor(a.bx0 / 512); ux * 512 < a.bx0 + a.anzahl; ux++) {
+        if (vor.u[`${ux}_${uz}`]?.f) continue;
+        if ([0, 1, 2, 3].some((i) => da(`${ux * 2 + (i & 1)}_${uz * 2 + (i >> 1)}`))) return false;
+      }
+    }
+    return true;
+  }
+
   // Eine Kachel zeichnen. Bis 2 Bildschirmpunkte je Block sind die fertigen Uebersichtsbilder (2 Pixel je Block) scharf.
-  // Die fertigen Bilder des Nethers enthalten noch alte Staende aus einer Ebene unter der Decke. Er wird darum auch herausgezoomt aus den
-  // Blockdaten gezeichnet (wenige Kacheln), wo diese Staende wegfallen.
-  const mitUebersicht = (a) => !a.nacht && !a.spawn && a.fern && (a.dim !== "nether" || (!!a.stand && !zeitstand(a.stand))) && Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
+  // Die Grundbilder des Nethers enthalten noch alte Staende aus einer Ebene unter der Decke. Heute zaehlen dort darum nur die
+  // vorgerenderten (ohne diese Staende); fehlt eines, wird aus den Blockdaten gezeichnet.
+  function mitUebersicht(a) {
+    if (a.nacht || a.spawn || !a.fern) return false;
+    if (a.dim === "nether" && (!a.stand || zeitstand(a.stand))) return !a.stand && netherBilder(a);
+    return Object.keys(verzeichnis(a.dim, a.stand).u || {}).length > 0;
+  }
 
   async function malen(g, a) {
     // Ganz weit draussen sind die Aenderungen weniger Tage nicht zu sehen, und alle Kacheln dafuer zu laden waere zu viel.

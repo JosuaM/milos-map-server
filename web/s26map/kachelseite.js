@@ -3,7 +3,7 @@
   const K = globalThis.S26Kacheln;
   const {
     KANTE, RAND, SELBST, aufnehmen, basis, dateien, echteDims, entpacken, gkTex, grunddim, gruppenSetzen, gsGlieder,
-    gsNeueste, hoehle, holen, laubgrau, leinwand, lochdaten, malen, mittelwerte, ohneAusweisGesperrt, pixeltexturenLeeren,
+    gsNeueste, hoehle, holen, istNether, laubgrau, leinwand, lochdaten, malen, mittelwerte, ohneAusweisGesperrt, pixeltexturenLeeren,
     slGegenden, staende, toene, vergessen, vorFuer, zellbilder,
   } = K;
   let arbeiter = null, nummer = 0;
@@ -142,7 +142,7 @@
     const bilder = (namen) => {
       for (const name of namen) {
         const v = d.dims[dim].u[name], neu = vor && vor.u[name];
-        if (v && !(neu && neu.f && vor.voll)) adressen.push(`${dim}/u/${name}.webp?v=${v}`);
+        if (v && !(neu && neu.f && vor.voll) && !istNether(dim)) adressen.push(`${dim}/u/${name}.webp?v=${v}`);
         if (neu && neu.f) adressen.push(`../vor/${dim}/u/${name}-${neu.f}.webp`);
       }
     };

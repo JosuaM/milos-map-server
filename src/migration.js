@@ -11,6 +11,7 @@ import { felderPruefen, zeile, absatz, GRENZEN, SICHTEN, koordinate } from "./ob
 import { bildArt } from "./blobs.js";
 import { DIMS, zielDim } from "./welten.js";
 import { hex } from "./bytes.js";
+import { pausiert } from "./hoehlen.js";
 
 const wer = { art: "migration", name: "Migration" };
 const ungueltig = (hinweis) => ({ status: 400, daten: { fehler: "ungueltig", hinweis } });
@@ -56,7 +57,8 @@ function sperrzonen(k, karte, trocken, ereignisse) {
   if (v.auftraege.length) return ungueltig("Erst die offenen Loeschauftraege zu Ende fuehren (\"weiter\").");
   const welten = verw.gebiete(karte);
   const neu = [], unklar = [];
-  for (const g of v.gebiete) {
+  // Pausierte Gebiete bleiben, wie sie sind: Eine Sperrzone wuerde auch das Vorhandene verbergen.
+  for (const g of v.gebiete.filter((x) => !pausiert(x))) {
     let welt = null, dim = g.dim;
     if (welten) {
       // Welche Welten haben unter diesem Namen eine Dimension? Bei mehreren zaehlt, in wessen Gebiete das Rechteck reicht.

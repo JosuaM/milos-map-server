@@ -38,7 +38,8 @@
   let zauber = false, stufe = 1, sucht = false, an = false, gewaehlt = "", neuePunkte = null, leiste = null, meldung = "", farbe = FARBEN[3][0], sehen = "", personen = null;
   let griffe = null, vorschau = null, gehalten = null;   // gehalten: neue Form, bis der Server antwortet
 
-  const freie = () => V.objekte("area").filter((o) => !o.daten.art);   // "art" steht nur bei Plan und Projekt
+  // Frei ist, was weder zum Dorfplan gehoert noch Projektflaeche ist (auch mit der Form "haus", "feld" usw.).
+  const freie = () => V.objekte("area").filter((o) => !o.daten.plan && o.daten.art !== "projekt");
   const bereicheAn = () => typeof areasVisible === "undefined" || areasVisible;   // seite/daten.js
   const ringe = (o) => (gehalten?.id === o.id ? gehalten.ringe : o.daten.ringe);
 
@@ -48,21 +49,38 @@
     const ring = alle.reduce((a, b) => (flaeche(b) > flaeche(a) ? b : a));
     return [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length];
   }
+  // Ein Gebiet kann zu einem Set gehoeren (Kategorie): Ohne eigene Farbe gilt die des Sets, dazu dessen Linie und Staerke.
+  const setVon = (o) => (o.daten.set ? V.objekte("waypoint_set").find((s) => s.id === o.daten.set) : null);
+  const farbeVon = (o) => o.daten.farbe || setVon(o)?.daten.farbe || "#ffaa00";
+  const STRICHE = { voll: null, gestrichelt: "10 8", gepunktet: "1 7" };   // schraffiert: wie ohne Angabe
+  function linie(o, stil) {
+    const d = setVon(o)?.daten || {};
+    const aus = { ...stil, ...(d.staerke ? { weight: d.staerke } : {}) };
+    if (d.linienart in STRICHE) Object.assign(aus, { dashArray: STRICHE[d.linienart], lineCap: d.linienart === "gepunktet" ? "round" : "butt" });
+    return aus;
+  }
+  // "Anna, Ben, Cem +2"
+  function leute(o) {
+    const alle = (o.daten.mitglieder || []).map((m) => m.name);
+    return alle.slice(0, 3).join(", ") + (alle.length > 3 ? ` +${alle.length - 3}` : "");
+  }
   function schild(o) {
     const d = el("div", "gb-schild");
     d.append(el("b", "", o.daten.name));
     if (o.daten.zugewiesen?.name) {
       const wem = el("span", "", o.daten.zugewiesen.name);
-      wem.style.color = o.daten.farbe;
+      wem.style.color = farbeVon(o);
       d.append(wem);
     }
+    if (o.daten.mitglieder?.length) d.append(el("span", "", leute(o)));
     return d;
   }
   // Ausserhalb des Werkzeugs: nur die Grenze wie eine Landesgrenze, nicht anklickbar, der Name in der Mitte.
   function ansehen(gruppe, o, alle) {
-    const rand = S26Style.areaBorder(o.daten.farbe);
-    for (const stil of [rand.halo, rand.line]) L.polygon(alle.map(latlng), stil).addTo(gruppe);
-    const html = `<div class="area-label">${createAreaTooltip({ name: o.daten.name, note: o.daten.zugewiesen?.name, color: o.daten.farbe })}</div>`;
+    const rand = S26Style.areaBorder(farbeVon(o));
+    for (const stil of [rand.halo, linie(o, rand.line)]) L.polygon(alle.map(latlng), stil).addTo(gruppe);
+    const note = [o.daten.zugewiesen?.name, leute(o)].filter(Boolean).join(" · ");
+    const html = `<div class="area-label">${createAreaTooltip({ name: o.daten.name, note, color: farbeVon(o) })}</div>`;
     L.marker(app().latlng(...mitte(alle)), { interactive: false, keyboard: false, zIndexOffset: -500, icon: L.divIcon({ className: "area-icon", iconSize: [0, 0], html }) }).addTo(gruppe);
   }
   const ebene = R.ebene({
@@ -75,7 +93,7 @@
         if (!hier(o)) continue;
         const alle = ringe(o), wahl = an && o.id === gewaehlt;
         if (!an) { ansehen(gruppe, o, alle); continue; }
-        const form = L.polygon(alle.map(latlng), { color: o.daten.farbe, weight: wahl ? 4 : 2, fillOpacity: wahl ? 0.3 : 0.14, interactive: !neuePunkte && !zauber, bubblingMouseEvents: false });
+        const form = L.polygon(alle.map(latlng), linie(o, { color: farbeVon(o), weight: wahl ? 4 : 2, fillOpacity: wahl ? 0.3 : 0.14, interactive: !neuePunkte && !zauber, bubblingMouseEvents: false }));
         form.on("click", () => { gewaehlt = o.id; meldung = ""; bauen(); ebene.neu(); });
         form.addTo(gruppe);
         L.marker(app().latlng(...mitte(alle)), { interactive: false, keyboard: false, icon: L.divIcon({ className: "gb-anker", iconSize: [0, 0], html: schild(o) }) }).addTo(gruppe);
@@ -233,7 +251,7 @@
       name.maxLength = 60;
       name.setAttribute("aria-label", "Name");
       name.addEventListener("change", () => { if (name.value.trim()) { name.blur(); aendern(o, { name: name.value }); } });
-      leiste.append(name, farbwahl(o.daten.farbe, (w) => aendern(o, { farbe: w })));
+      leiste.append(name, farbwahl(farbeVon(o), (w) => aendern(o, { farbe: w })));
       if (V.darf("team")) {
         const wem = o.daten.zugewiesen?.id || "";
         const alle = personen || (o.daten.zugewiesen ? [{ uuid: wem, name: o.daten.zugewiesen.name }] : []);

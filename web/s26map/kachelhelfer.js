@@ -255,8 +255,13 @@
     let wecken = null, unterwegs = 0;
     const geweckt = () => new Promise((r) => { wecken = r; });
     const wach = () => { if (wecken) { wecken(); wecken = null; } };
+    // Nah wird aus den Bloecken gezeichnet, und das dauert (Daten holen, rechnen). Damit nicht so lange nichts dasteht, kommt
+    // zuerst das fertige Uebersichtsbild vergroessert, das scharfe Bild dahinter in die Schlange.
+    const vorabFaellig = (a) => !a.vorabDa && !a.fern && !a.neu && !a.stand && !a.nacht && !a.spawn && !a.raum && !a.nurNeues && !!vorFuer(a.dim)?.voll;
+    const vorabBilder = (a) => uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, null).map((p) => p.bilder);
     function vorladen(a) {
       if (a.nurNeues) return [];
+      if (vorabFaellig(a)) return vorabBilder(a);
       if (a.nacht && a.fern) return nachtbilder(a).map((p) => p.bild);
       if (mitUebersicht(a)) {
         const scharf = uebersichtHolen(a.dim, a.bx0, a.bz0, a.anzahl, a.s, a.stand).map((p) => p.bilder);
@@ -330,6 +335,18 @@
           await atmen();
           return !abgesagt.has(nr);
         };
+        if (vorabFaellig(a)) {
+          // Ohne Bild an dieser Stelle nichts zeigen: Ein leeres ersetzte die groberen Kacheln, die noch dort liegen.
+          if (vorabBilder(a).length && (await ausUebersicht(g, a.dim, a.bx0, a.bz0, a.anzahl, a.s, null, dauern, pause)) === true && !abgesagt.has(nr)) await schicken(nr, c, true, dauern);
+          c.width = c.height = 0;
+          if (abgesagt.has(nr)) return;
+          // Hinten angestellt: Erst bekommen alle wartenden Kacheln ihr Vorabbild, dann wird scharf gezeichnet.
+          a.vorabDa = true;
+          a.laedt = a.bereit = false;
+          neue.set(nr, a);
+          ende = true;
+          return;
+        }
         // Nur das oft sekundenlange Nachziehen ferner Kacheln laesst wartende Auftraege zwischendurch vor.
         // Das eigentliche Detailzeichnen bleibt ununterbrochen, damit nahe Kacheln nicht wiederholt ausgebremst werden.
         const vordraengeln = async () => {

@@ -5,7 +5,8 @@
 //   {"was":"objekt","aktion":...,"typ":...,"objektId","rev","daten"}   Wegpunkte, Aufgaben und Co. ueber denselben Weg (OBJEKTE.md)
 //   {"was":"stand"}                                        <- Spieler, letzte Aenderungen, Sperren, Gebiete
 //   {"was":"sperren"|"entsperren"|"zuruecknehmen","uuid":"<32 hex>"}
-//   {"was":"ausblenden","dim":"overworld","x1":,"z1":,"x2":,"z2":,"name":""}   {"was":"einblenden","id":N}
+//   {"was":"ausblenden","dim":"overworld","x1":,"z1":,"x2":,"z2":,"name":"","modus":"pausieren"|"karte"|"alles"}
+//        Vorgabe "karte" (OBJEKTE.md, "Loeschzone")                             {"was":"einblenden","id":N}
 //   {"was":"weiter"}                                       Zuruecknehmen oder Ausblenden weiterfuehren, solange "offen" > 0 ist
 //   {"was":"schluessel"}                                   <- {"zeile":"https://<host>/<karte>/#<neu>"}, der alte gilt nicht mehr
 //   {"was":"welten_setzen","welten":[...]}                 welche Welten und Gebiete auf die Karte duerfen (Format: welten.js), null = wieder die Vorgabe
@@ -41,7 +42,7 @@ import { migrieren } from "./migration.js";
 import { zeile } from "./objekte/typen.js";
 import { Voll } from "./einbau.js";
 import { abdruck, auspacken, hex, packen, verbinden } from "./bytes.js";
-import { ohneHoehle, trifft, zusammen, imBereich } from "./hoehlen.js";
+import { ohneHoehle, trifft, zusammen, imBereich, pausiert } from "./hoehlen.js";
 import { finden, lobbyEingabe, ohnePort, pruefen as weltenPruefen, wirksam, projektFlaechen, zielDim } from "./welten.js";
 
 const GRENZEN = { verlauf: 300, spieler: 2000, gebiete: 200, kachelnJeSchritt: 4, team: 25, zugaenge: 1000, zugaengeJeSpieler: 3, mitglieder: 500, helfer: 100,
@@ -51,6 +52,7 @@ const BLOCKGRUPPEN = ["chests", "signs", "banners", "heads", "switches"];
 const AUDIT = new Set(["bloecke_aus", "besitzer", "team", "team_weg", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "welten_setzen", "schluessel",
   "altdaten", "mitglied", "mitglied_weg", "helfer", "webleser_ablehnen", "migration", "sicherung"]);
 const WIEDER = { fehler: 60000, voll: 6 * 3600000 };
+export const MODI = ["pausieren", "karte", "alles"];
 // Ueber "verwalten": nur was zur Karte gehoert. Postfach, Verlauf, Tod und Zeit bleiben auf ihren eigenen Wegen.
 const OBJEKT_ARTEN = ["waypoint_set", "waypoint", "task", "notice", "event", "zone", "drawing", "board", "foto", "area"];
 const OBJEKT_AKTIONEN = ["lesen", "anlegen", "aendern", "loeschen", "abhaken", "freigeben", "blob_anbieten", "einladen", "ausladen"];
@@ -221,7 +223,7 @@ export class Verwaltung {
     // Bis 0.43.0 blieben beim Ausblenden die Hoehlen stehen: die vorhandenen Gebiete einmal nachraeumen.
     if (!this.v.hoehlenNach) {
       this.v.hoehlenNach = true;
-      for (const gebiet of this.v.gebiete) this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
+      for (const gebiet of this.v.gebiete) if (!pausiert(gebiet)) this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
     }
   }
 
@@ -486,8 +488,9 @@ export class Verwaltung {
     return Object.hasOwn(this.v.sperren, uuid);
   }
 
-  verborgen(dim, x, z) {
-    return this.v.gebiete.some((g) => imRechteck(g, dim, x, z));   // Orte und Biome: jede Zone ganz
+  // neu: auch Pausiertes zaehlt (Live-Orte sind immer etwas Neues).
+  verborgen(dim, x, z, neu = false) {
+    return this.v.gebiete.some((g) => (neu || !pausiert(g)) && imRechteck(g, dim, x, z));   // Orte und Biome: jede Zone ganz
   }
 
   // Ein angenommenes Teil ohne alles aus ausgeblendeten Gebieten. null: Es bleibt nichts uebrig.
@@ -568,7 +571,7 @@ export class Verwaltung {
     // Nur was wirklich gesaeubert wurde, wird wieder verlangt: Vergaesse der Abgleich nach jedem Schritt die ganze Karte, schickten alle
     // Mods immer wieder alles von vorn.
     const sauber = async (einbau, liste) => {
-      const [dim, name] = liste[0].split("/"), v = await einbau.kachelSaeubern(liste[0], weg, !!auftrag.gebiet);
+      const [dim, name] = liste[0].split("/"), v = await einbau.kachelSaeubern(liste[0], weg, !!auftrag.gebiet, auftrag.gebiet?.modus !== "karte");
       liste.shift();
       this.k.abgleich.vergessenKachel(dim, ...name.split("_").map(Number));
       this.k.abgleich.speichern();
@@ -763,7 +766,7 @@ export class Verwaltung {
     const r = await this.ausfuehren(m, karte, host, inReihe, wer);
     if (AUDIT.has(m.was) && !r.daten.fehler && !((m.was === "migration" || m.was === "altdaten") && m.trocken !== false)) {
       const { rolle, ...akteur } = wer;
-      this.k.kanal.ablage.audit("verwaltung." + m.was, akteur, { uuid: m.uuid || m.name || undefined, discord: m.discord || undefined, teil: m.teil || undefined, id: m.id });
+      this.k.kanal.ablage.audit("verwaltung." + m.was, akteur, { uuid: m.uuid || m.name || undefined, discord: m.discord || undefined, teil: m.teil || undefined, id: m.id, modus: m.was === "ausblenden" ? m.modus || "karte" : undefined });
     }
     return r;
   }
@@ -933,14 +936,21 @@ export class Verwaltung {
         const zahlen = [m.x1, m.z1, m.x2, m.z2];
         if (typeof m.dim !== "string" || !/^[a-z_]{1,32}$/.test(m.dim) || !zahlen.every((n) => Number.isInteger(n) && Math.abs(n) <= 30000000)) return ungueltig;
         if (m.hoehe != null && !([m.hoehe.von, m.hoehe.bis].every((n) => Number.isInteger(n) && Math.abs(n) <= 4096) && m.hoehe.von <= m.hoehe.bis)) return ungueltig;
+        // pausieren: nichts Neues mehr. karte (Vorgabe): dazu die jetzigen Kacheln loeschen. alles: dazu jeden alten Stand
+        // (Zeitleiste, Geschichte), endgueltig. Gebiete ohne "modus" (vor dieser Fassung angelegt) gelten wie "alles".
+        if (m.modus !== undefined && !MODI.includes(m.modus)) return ungueltig;
         if (this.v.gebiete.length >= GRENZEN.gebiete) return { status: 400, daten: { fehler: "zu viele Gebiete" } };
+        const modus = m.modus || "karte";
         await reihe(() => {
           const gebiet = { id: this.v.naechste++, name: String(m.name || "").trim().slice(0, 60), dim: m.dim,
-            x1: Math.min(m.x1, m.x2), z1: Math.min(m.z1, m.z2), x2: Math.max(m.x1, m.x2), z2: Math.max(m.z1, m.z2),
+            x1: Math.min(m.x1, m.x2), z1: Math.min(m.z1, m.z2), x2: Math.max(m.x1, m.x2), z2: Math.max(m.z1, m.z2), modus,
             ...(m.oberflaeche === false ? { oberflaeche: false } : {}), ...(m.hoehe ? { hoehe: { von: m.hoehe.von, bis: m.hoehe.bis } } : {}) };
           this.v.gebiete.push(gebiet);
-          this.k.saeulen?.loeschen({ gebiet });
-          this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
+          // Pausieren laesst alles Vorhandene, wie es ist: kein Auftrag.
+          if (modus !== "pausieren") {
+            this.k.saeulen?.loeschen({ gebiet });
+            this.v.auftraege.push({ gebiet, teile: true, offen: [], wartet: 0, fehler: "" });
+          }
           this.speichern();
         });
         if (!inReihe) await this.lauf;

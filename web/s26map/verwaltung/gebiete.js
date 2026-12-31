@@ -125,11 +125,14 @@ function gebieteZeichnen() {
   const gebiete = el("gebiete");
   gebiete.replaceChildren();
   for (const g of stand.gebiete) {
-    const name = g.name || "Gebiet " + g.id;
-    gebiete.append(gebietZeile(name, g.dim === "overworld" ? "" : dimKurz(g.dim), flaechenText(g) + grenzenText(g),
+    const name = g.name || "Gebiet " + g.id, pause = g.modus === "pausieren";
+    const art = pause ? "pausiert" : g.modus === "karte" ? "alte Stände bleiben" : "";
+    gebiete.append(gebietZeile(name, [g.dim === "overworld" ? "" : dimKurz(g.dim), art].filter(Boolean).join(" · "), flaechenText(g) + grenzenText(g),
       knopf("Ansehen", "", () => zeige(g.dim, g.x1, g.z1, g.x2, g.z2)),
-      knopf("Wieder zeigen", "", async () => {
-        if (await ja(`„${name}“ wieder zeigen?`, "Zu sehen ist, was ab jetzt dort gesendet wird.", "Wieder zeigen")) tue({ was: "einblenden", id: g.id }).then(zonenLaden);
+      knopf(pause ? "Wieder aufnehmen" : "Wieder zeigen", "", async () => {
+        const [frage, text, tat] = pause ? [`„${name}“ wieder aufnehmen?`, "Von dort wird wieder aufgezeichnet.", "Wieder aufnehmen"]
+          : [`„${name}“ wieder zeigen?`, "Zu sehen ist, was ab jetzt dort gesendet wird.", "Wieder zeigen"];
+        if (await ja(frage, text, tat)) tue({ was: "einblenden", id: g.id }).then(zonenLaden);
       })));
   }
   if (!stand.gebiete.length) gebiete.append(neu("div", "nichts", "Keine Löschzone."));

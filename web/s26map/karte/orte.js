@@ -78,7 +78,9 @@
     const dim = app().lage().basis;
     const p = d.positionen?.[dim] || d.positionen?.overworld || d.positionen?.nether || d.positionen?.end;
     if (p) box.append(el("div", "or-info", [`X ${p.x}`, p.y === undefined ? "" : `Y ${p.y}`, `Z ${p.z}`].filter(Boolean).join(", ")));
-    if (d.mitglieder) box.append(el("div", "or-info", "Mitglieder: " + d.mitglieder.split(",").map((s) => s.trim()).filter(Boolean).join(", ")));
+    // Text ("A, B") oder die Liste der Mod [{id, name}].
+    const leute = Array.isArray(d.mitglieder) ? d.mitglieder.map((m) => m.name) : (d.mitglieder || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (leute.length) box.append(el("div", "or-info", "Mitglieder: " + leute.join(", ")));
     if (d.plan) box.append(bildAus(d.plan, "Plan von " + d.titel));
     for (const id of d.bilder || []) box.append(blobBild(id, "Bild von " + d.titel));
     if (art) {

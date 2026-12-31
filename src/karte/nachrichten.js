@@ -7,6 +7,7 @@ import { originalPruefen } from "../original.js";
 import { istLobby, finden, zielDim } from "../welten.js";
 import { zufallHex } from "../kanal.js";
 import { abgleichErlaubt, gesperrt } from "../zonen.js";
+import { pausiert } from "../hoehlen.js";
 
 export const nachrichtMethoden = {
   webSocketMessage(ws, daten) {
@@ -139,7 +140,9 @@ export const nachrichtMethoden = {
         const welt = this.weltVon(a);
         if (welt === undefined) return raus(1012, "Gebiete neu");
         const erlaubt = abgleichErlaubt(welt, this.kanal.zonen(), a.p >= 4 && this.geschuetzt(welt));
-        if (!this.biome.nachricht(a.uuid, m.biome, (d) => (welt ? zielDim(welt, d) : d), erlaubt)) return raus(4000, "ungueltig");
+        const ziel = (d) => (welt ? zielDim(welt, d) : d), pausen = this.verw.v.gebiete.filter(pausiert);
+        const offen = (d, cx, cz) => erlaubt(d, cx, cz) && !pausen.some((g) => g.dim === ziel(d) && cx * 16 <= g.x2 && cx * 16 + 15 >= g.x1 && cz * 16 <= g.z2 && cz * 16 + 15 >= g.z1);
+        if (!this.biome.nachricht(a.uuid, m.biome, ziel, offen)) return raus(4000, "ungueltig");
         if (this.biome.neu.size) await this.einbau.wecker();
         return;
       }

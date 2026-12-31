@@ -10,6 +10,7 @@
 // Nur was jeder sehen darf, nur bei Karten ohne Anmeldepflicht. Aendert der Betreiber etwas (Zuruecknehmen, Ausblenden, Gebiete),
 // gehen alle Kopien weg und entstehen neu. Kosten: nie. Jeder Schreibaufruf zaehlt ins Budget der Karte (einbau.js).
 import { nurAngemeldet } from "./zusehen.js";
+import { pausiert } from "./hoehlen.js";
 
 // alleMs: fruehestens so oft. jeWecken: Aufrufe zu R2 sind je Wecken begrenzt. amTag/bytes: eigener Deckel unter dem der Karte.
 export const KOPIE = { alleMs: 600000, jeWecken: 8, amTag: 1000, bytes: 100 * 1024 * 1024 };
@@ -37,7 +38,7 @@ export class Kopie {
   }
 
   recht(karte) {
-    return JSON.stringify([this.k.m.e, this.k.verw.v.r, this.k.verw.welten(karte), this.k.verw.v.gebiete, this.k.kanal.zonen()]);
+    return JSON.stringify([this.k.m.e, this.k.verw.v.r, this.k.verw.welten(karte), this.k.verw.v.gebiete.filter((g) => !pausiert(g)), this.k.kanal.zonen()]);
   }
 
   was() {

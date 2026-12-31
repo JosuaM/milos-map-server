@@ -424,15 +424,18 @@
         <span>X</span><input id="gX2" type="number" data-koord="x" required>
         <span>Z</span><input id="gZ2" type="number" data-koord="z" required>
       </div>
+      <label><input type="radio" name="gModus" value="pausieren"> Nur nichts Neues mehr</label>
+      <label><input type="radio" name="gModus" value="karte" checked> Karte hier löschen</label>
+      <label><input type="radio" name="gModus" value="alles"> Auch alle alten Stände</label>
       <label><input id="gOber" type="checkbox" checked> Oberfläche</label>
       <div class="ecken">
         <span>Y von</span><input id="gYVon" type="number" placeholder="alles">
         <span>Y bis</span><input id="gYBis" type="number" placeholder="alles">
       </div>
-      <p>Niemand bekommt von hier noch etwas zu sehen. Was bisher von hier gesendet wurde, wird gelöscht.</p>
+      <p id="gHinweis"></p>
       <div class="knoepfe">
         <button type="button" id="gAbbrechen">Abbrechen</button>
-        <button class="haupt rot">Löschen</button>
+        <button class="haupt rot" id="gWeiter">Löschen</button>
       </div>
     </form>
   </dialog>

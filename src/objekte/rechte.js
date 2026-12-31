@@ -22,6 +22,9 @@ const NUR_MITGLIEDER = ["inbox", "trace", "zone"];
 export const abgelaufen = (o, jetzt = Date.now()) => (o.typ === "notice" || o.typ === "waypoint_set") && !!o.daten?.bis && Date.parse(o.daten.bis) <= jetzt;
 
 const beteiligt = (a, o) => !!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid);
+// Behaelter: wer ihn hingestellt und wer ihn zuletzt gemeldet hat. Gegenstand: wem er gehoert und wer ihn traegt.
+export const beteiligtAmTeilen = (a, o) => !!a.uuid
+  && (o.daten.besitzer?.id === a.uuid || (o.typ === "behaelter" ? o.daten.zuletzt?.id : o.daten.traeger?.id) === a.uuid);
 
 export const imBoard = (a, b) => !!b && !b.geloescht && !!a.uuid && istMitglied(a) && (b.daten.leiter?.id === a.uuid || !!b.daten.mitglieder?.some((m) => m.id === a.uuid));
 export const leitet = (a, b) => istTeam(a) || (!!a.uuid && b.daten.leiter?.id === a.uuid);
@@ -33,6 +36,8 @@ export const platzFrei = (daten) => { const n = daten.plaetze ?? 1; return n ===
 // und Verlaeufe (wird protokolliert).
 export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = null } = {}) {
   if (a.rolle === "dienst" || abgelaufen(o, jetzt)) return false;
+  // Geteilte Behaelter und Gegenstaende: nur die Beteiligten (auch nicht das Team, der Inhalt ist ihre Sache).
+  if (o.typ === "behaelter" || o.typ === "gegenstand") return istMitglied(a) && beteiligtAmTeilen(a, o);
   // Gruppen, ihre Zeichnungen und Gebiete: nur wer drin ist, und das Team. board(id) liefert die Gruppe; ohne ihn bleibt es zu.
   if (o.typ === "board") return istTeam(a) || imBoard(a, o);
   if ((o.typ === "drawing" || o.typ === "area") && o.daten.board) return istTeam(a) || (!!board && imBoard(a, board(o.daten.board)));
@@ -57,7 +62,9 @@ export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = nu
 export function darf(a, aktion, typ, o = null, daten = null) {
   // Oeffentliche, Webleser und Dienste schreiben nie; Dienste haben ihren eigenen, engen Eingang (dienst.js). Einzige Ausnahme:
   // wer fuer den Dorfplan freigeschaltet ist (Ticket "planer"), pflegt dessen Eintraege, auch ohne Minecraft-Verknuepfung.
-  const planer = typ === "area" && a.planer === true && artGruppe(o ? o.daten.art : daten?.art) === "plan";
+  // Art und Plan eines Gebiets: beim Anlegen aus der Eingabe, sonst vom vorhandenen Objekt.
+  const gebiet = typ === "area" ? artGruppe((o ? o.daten : daten)?.art, (o ? o.daten : daten)?.plan) : null;
+  const planer = a.planer === true && gebiet === "plan";
   if (!istMitglied(a) && !planer) return false;
   const eigen = !!o && !!a.uuid && o.erstelltVon?.art === "minecraft" && o.erstelltVon.id === a.uuid;
   switch (typ) {
@@ -99,7 +106,7 @@ export function darf(a, aktion, typ, o = null, daten = null) {
     // Gebiete legt jedes Mitglied an. Wem es zugewiesen ist, der aendert nur die Form; zuweisen darf nur das Team.
     // Dorfplan-Objekte pflegen Team und Helfer, Projektflaechen nur das Team (loeschen nur der Betreiber).
     case "area": {
-      const gruppe = artGruppe(o ? o.daten.art : daten?.art);
+      const gruppe = gebiet;
       if (gruppe === "projekt") return ["anlegen", "aendern"].includes(aktion) ? istTeam(a) : aktion === "loeschen" && a.betreiber === true;
       const pflegt = gruppe === "plan" ? istHelfer(a) || planer : !!a.uuid && (aktion === "anlegen" || eigen);
       if (aktion === "anlegen") return istTeam(a) || (pflegt && !daten?.zugewiesen);
@@ -114,6 +121,11 @@ export function darf(a, aktion, typ, o = null, daten = null) {
       if (aktion === "anlegen") return !!a.uuid;
       if (aktion === "aendern") return istTeam(a);
       return aktion === "loeschen" && (istTeam(a) || eigen);
+    // Beobachtungen aus der Mod. Wegnehmen (nicht mehr verfolgen) darf nur der Besitzer.
+    case "behaelter":
+    case "gegenstand":
+      if (aktion === "anlegen" || aktion === "melden") return a.spiel === true && !!a.uuid;
+      return aktion === "loeschen" && !!a.uuid && o.daten.besitzer?.id === a.uuid;
     case "time":
       return aktion === "anlegen" && a.spiel === true;
     case "trace":
@@ -143,6 +155,8 @@ export function gekuerzt(a, o) {
   if (o.typ === "time") delete aus.erstelltVon;
   // Uebernommen hat auch, wer nur ueber Discord angemeldet ist (Verwaltung): dessen Kennung geht nur das Team an.
   if (aus.daten.uebernommen) aus.daten.uebernommen = aus.daten.uebernommen.map((p) => (!oeffentlich && /^[0-9a-f]{32}$/.test(p.id) ? p : { name: p.name }));
+  // Die UUIDs der Leute an einem Gebiet oder Wegpunkt sehen Besucher nicht, nur die Namen.
+  if (oeffentlich && (o.typ === "area" || o.typ === "waypoint") && Array.isArray(aus.daten.mitglieder)) aus.daten.mitglieder = aus.daten.mitglieder.map(({ name }) => ({ name }));
   for (const feld of ["uebernommenVon", "erledigtVon", "spieler", "sender", "empfaenger", "quelle", "gestartetVon", "beendetVon", "globalGeloeschtVon", "zugewiesen"]) {
     if (aus.daten[feld]) aus.daten[feld] = wer(aus.daten[feld]);
   }

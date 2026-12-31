@@ -19,6 +19,8 @@ export function trifft(g, dim) {
   if (von > hoch || bis < tief) return false;
   return von <= tief && bis >= hoch ? true : [von, bis];
 }
+// Ein pausiertes Gebiet (Loeschzone "pausieren") nimmt nur nichts Neues an; was schon da ist, wird weiter gezeigt.
+export const pausiert = (g) => g.modus === "pausieren";
 // Die Treffer mehrerer Zonen zusammen: true, eine Liste von Bereichen oder false.
 export function zusammen(treffer) {
   const bereiche = [];

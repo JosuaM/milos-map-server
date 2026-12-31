@@ -5,6 +5,7 @@ import { darfVoll } from "../objekte/rechte.js";
 import { ausweisAus } from "../zusehen.js";
 import { zielDim, mitProjekten } from "../welten.js";
 import { gesperrt } from "../zonen.js";
+import { pausiert } from "../hoehlen.js";
 import { antwort } from "../verwaltung.js";
 import { packKopf } from "../packung.js";
 
@@ -86,7 +87,7 @@ export const lesewegMethoden = {
       const aus = this.saeulen.uebersicht((dim, ...ecken) => mitglied || offen(dim, ...ecken, false), mitglied);
       return new Response(JSON.stringify(aus), { headers: { ...kopf, "Content-Type": "application/json", "Cache-Control": mitglied ? "private, no-store" : "public, max-age=15" } });
     }
-    const [rx, rz] = teile[4].split("_").map(Number), verboten = [...this.kanal.zonen(), ...this.verw.v.gebiete];
+    const [rx, rz] = teile[4].split("_").map(Number), verboten = [...this.kanal.zonen(), ...this.verw.v.gebiete.filter((g) => !pausiert(g))];
     const zu = (art, dim, x, z) => verboten.some((g) => g.dim === dim && x <= g.x2 && x + 15 >= g.x1 && z <= g.z2 && z + 15 >= g.z1 && (art === "i" || g.oberflaeche !== false));
     const daten = this.saeulen.gegend(teile[3], rx, rz, (art, dim, x, z) => !zu(art, dim, x, z) && (mitglied || (art === "a" && offen(dim, x, z, x + 15, z + 15, true))));
     return daten ? new Response(daten, { headers: { ...kopf, "Content-Type": "application/octet-stream" } }) : antwort({ fehler: "nicht_gefunden" }, 404);

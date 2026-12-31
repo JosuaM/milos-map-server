@@ -53,7 +53,7 @@ export const ortMethoden = {
     const aus = [], zonen = this.kanal.zonen();
     for (const [, [, a]] of beste) {
       // Positionen in Sperrzonen und in ausgeblendeten Gebieten sieht niemand.
-      if (!a.ort || this.verw.verborgen(...a.ort) || gesperrt(zonen, a.ort[0], Math.floor(a.ort[1]), Math.floor(a.ort[2]))) continue;
+      if (!a.ort || this.verw.verborgen(...a.ort, true) || gesperrt(zonen, a.ort[0], Math.floor(a.ort[1]), Math.floor(a.ort[2]))) continue;
       aus.push([a.name, ...a.ort]);
       alter?.push(Math.max(0, Date.now() - (a.ortZeit || 0)));
     }

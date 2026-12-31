@@ -1,7 +1,8 @@
 // Die Objektoperationen (Vertrag Etappe 3, 4, 5 und 8.3). Eine Anfrage, eine Antwort und die Ereignisse, die daraus folgen.
 // Verbindungen kennt dieses Modul nicht: Wer was davon erfaehrt, entscheidet kanal.js mit denselben Regeln (rechte.js).
-import { TYPEN, GRENZEN, Fehler, felderPruefen, kopplungPruefen, punkte, packenPunkte, entpackenPunkte, ort, dimension, uuid, groesse, zeile, artGruppe, PLAN_LINIEN } from "./typen.js";
-import { sieht, darf, gekuerzt, istTeam, istHelfer, istMitglied, abgelaufen, imBoard, uebernehmer } from "./rechte.js";
+import { TYPEN, TEILEN, GRENZEN, Fehler, felderPruefen, kopplungPruefen, punkte, packenPunkte, entpackenPunkte, ort, dimension, uuid, groesse, zeile, artGruppe, PLAN_ARTEN, PLAN_LINIEN } from "./typen.js";
+import { sieht, darf, gekuerzt, istTeam, istHelfer, istMitglied, abgelaufen, imBoard, uebernehmer, beteiligtAmTeilen } from "./rechte.js";
+import { teilen } from "./teilen.js";
 
 const SEITE = 60000;                                  // so viele Zeichen Objekte je Antwort, dann wird geblaettert
 const EIMER = { platz: 40, jeSekunde: 3 };            // Bremse gegen Anfragenfluten je Akteur
@@ -11,6 +12,9 @@ const DELTA_PUNKTE = 500;
 // Freistufe: 100.000 geschriebene Zeilen am Tag, die Kartenteile brauchen davon den groessten Teil. So viele duerfen
 // Objektanfragen schreiben. Verlauf und Zeit haben eigene Grenzen und zaehlen nicht.
 export const ZEILEN_AM_TAG = { mitglied: 3000, team: 20000, mitglieder: 30000 };
+// Behaelter und Gegenstaende melden sich von selbst: eigenes Budget, damit sie nie das Bearbeiten der Karte aufbrauchen.
+export const TEILEN_AM_TAG = { spieler: 1500, alle: 10000 };
+const OHNE_SCHREIBEN = ["lesen", "bekannt"];
 // Was gegen die Obergrenze der Ankuendigungen zaehlt: von Menschen und vom Dienst angelegte, nicht die Meldungen des
 // Servers (Abgehakt, Events, Webleser) und nicht die Tickets.
 export const zaehltAlsAnkuendigung = (n) => !n.daten.ticket && (n.daten.art === "discord" || n.daten.quelle?.art !== "system");
@@ -22,7 +26,9 @@ export function neueId(typ, jetzt = Date.now()) {
   return `${typ}_${zeit}${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => crockford[b % 32]).join("")}`;
 }
 
-export const alsAkteur = (a) => (a.betreiber ? { art: "betreiber", name: a.name } : a.uuid ? { art: "minecraft", id: a.uuid, name: a.name } : { art: "discord", id: a.discord, name: a.name });
+// Wer ein Minecraft-Konto hat, steht mit dessen Kennung da, auch als Discord-Stab ("betreiber"): Ohne Kennung erkennt der
+// Server Eigenes nicht wieder (Postfach, Zeichnungen, Hilferuf). "betreiber" bleibt nur, wer kein Konto hat (Verwaltung).
+export const alsAkteur = (a) => (a.uuid ? { art: "minecraft", id: a.uuid, name: a.name } : a.betreiber ? { art: "betreiber", name: a.name } : { art: "discord", id: a.discord, name: a.name });
 export const SYSTEM = { art: "system", name: "Server" };
 
 // Was ein Client bekommt: die Huelle aus dem Vertrag, ohne die inneren Felder.
@@ -37,12 +43,19 @@ export function ausgabe(o) {
     const { p, ...daten } = o.daten;
     aus.daten = { ...daten, ...(p ? { ringe: p.map(entpackenPunkte) } : {}) };
   }
+  if (o.typ === "behaelter") {
+    const { vorbesitzer, ...daten } = o.daten;
+    aus.daten = daten;
+  }
   return aus;
 }
 export const fuer = (a, o) => gekuerzt(a, ausgabe(o));
 
 // Haette der Akteur dieses Objekt frueher sehen koennen? Nur dann erfaehrt er beim Nachholen, dass es weg ist.
 function konnteSehen(a, o, moderation, board) {
+  // Nie mehr als die Beteiligten: Die Nummer eines Behaelters nennt seine Stelle. Wer ihn an einen neuen Besitzer verloren hat,
+  // erfaehrt es noch.
+  if (o.typ === "behaelter" || o.typ === "gegenstand") return beteiligtAmTeilen(a, o) || (!!a.uuid && o.daten.vorbesitzer === a.uuid);
   if (o.typ === "inbox") return (moderation && istTeam(a)) || (!!a.uuid && (o.daten.sender?.id === a.uuid || o.daten.empfaenger?.id === a.uuid));
   if (o.typ === "trace") return !!a.uuid && o.daten.spieler?.id === a.uuid;
   // Wer ausgeladen wurde, muss erfahren, dass Gruppe und Striche weg sind (nur die ID, kein Inhalt).
@@ -56,6 +69,7 @@ const SICHTBAR_ALS = {
   task: ["oeffentlich", "geschuetzt", "teamintern"],
   notice: ["oeffentlich", "geschuetzt", "teamintern"],
   area: ["oeffentlich", "geschuetzt"],
+  behaelter: ["geschuetzt"], gegenstand: ["geschuetzt"],
   death: ["geschuetzt"], event: ["geschuetzt"], inbox: ["geschuetzt"], drawing: ["geschuetzt"], zone: ["geschuetzt"], board: ["geschuetzt"], foto: ["geschuetzt"],
 };
 
@@ -88,19 +102,24 @@ export class Objekte {
   }
 
   // Vor einer Aenderung: Ist das Tageskontingent an Zeilen aufgebraucht? Zurueck: die Funktion, die den Verbrauch bucht.
-  kontingent(a) {
+  kontingent(a, fuerTeilen = false) {
     const heute = Math.floor(this.jetzt() / TAG);
     const sql = this.ablage.sql;
+    // Spalte "team": 0 Mitglied, 1 Team, 2 Teilen (eigene Zeile "t:<uuid>").
     if (this.tag.tag !== heute) {
-      this.tag = { tag: heute, mitglieder: 0, je: new Map() };
+      this.tag = { tag: heute, mitglieder: 0, teilen: 0, je: new Map() };
       sql.exec("DELETE FROM zeilenbremse WHERE tag < ?", heute);
       for (const z of sql.exec("SELECT wer, team, n FROM zeilenbremse").toArray()) {
         this.tag.je.set(z.wer, z.n);
-        if (!z.team) this.tag.mitglieder += z.n;
+        if (z.team === 0) this.tag.mitglieder += z.n;
+        else if (z.team === 2) this.tag.teilen += z.n;
       }
     }
-    const t = this.tag, wer = a.uuid || a.discord || "?", team = istTeam(a);
-    if ((t.je.get(wer) || 0) >= (team ? ZEILEN_AM_TAG.team : ZEILEN_AM_TAG.mitglied) || (!team && t.mitglieder >= ZEILEN_AM_TAG.mitglieder)) {
+    const t = this.tag, team = istTeam(a);
+    const art = fuerTeilen ? 2 : team ? 1 : 0;
+    const wer = (fuerTeilen ? "t:" : "") + (a.uuid || a.discord || "?"), bisher = t.je.get(wer) || 0;
+    if (fuerTeilen ? bisher >= TEILEN_AM_TAG.spieler || t.teilen >= TEILEN_AM_TAG.alle
+      : bisher >= (team ? ZEILEN_AM_TAG.team : ZEILEN_AM_TAG.mitglied) || (!team && t.mitglieder >= ZEILEN_AM_TAG.mitglieder)) {
       throw new Fehler("limit", "Tagesgrenze fuer Aenderungen erreicht");
     }
     const vorher = this.ablage.geschrieben;
@@ -109,8 +128,9 @@ export class Objekte {
       if (!n) return;
       n++;                                                   // die Zeile der Zaehlung selbst
       t.je.set(wer, (t.je.get(wer) || 0) + n);
-      if (!team) t.mitglieder += n;
-      sql.exec("INSERT OR REPLACE INTO zeilenbremse VALUES (?, ?, ?, ?)", wer, heute, team ? 1 : 0, t.je.get(wer));
+      if (art === 0) t.mitglieder += n;
+      else if (art === 2) t.teilen += n;
+      sql.exec("INSERT OR REPLACE INTO zeilenbremse VALUES (?, ?, ?, ?)", wer, heute, art, t.je.get(wer));
       this.ablage.geschrieben++;
     };
   }
@@ -133,7 +153,9 @@ export class Objekte {
       const aktion = m.aktion;
       if (m.typ !== undefined && !TYPEN.includes(m.typ)) throw new Fehler("ungueltig", "Objektart");
       let erg;
-      const buchen = a.betreiber || aktion === "lesen" || m.typ === "trace" || m.typ === "time" ? null : this.kontingent(a);
+      const geteilt = TEILEN.includes(m.typ);
+      // Der Betreiber zaehlt nicht, ausser beim Teilen: Das meldet seine Mod genauso von selbst.
+      const buchen = (a.betreiber && !geteilt) || OHNE_SCHREIBEN.includes(aktion) || m.typ === "trace" || m.typ === "time" ? null : this.kontingent(a, geteilt);
       if (aktion === "lesen") erg = await this.lesen(a, m);
       else if (aktion === "stumm" && m.typ === "inbox") erg = this.stumm(a, m.daten);
       else if (aktion === "blob_anbieten") {
@@ -147,6 +169,7 @@ export class Objekte {
           if (!this.verlauf) throw new Fehler("nicht_verfuegbar");
           erg = await this.verlauf.mutieren(a, m, ereignisse);
         } else if (m.typ === "time") erg = this.zeitMelden(a, m.daten, ereignisse);
+        else if (geteilt && ["anlegen", "melden", "bekannt"].includes(aktion)) erg = teilen(this, a, m, ereignisse);
         else if (aktion === "anlegen") erg = this.anlegen(a, m.typ, m.daten, ereignisse);
         else {
           const bild = m.typ === "foto" && aktion === "loeschen" ? this.ablage.holen("foto", m.objektId)?.daten.blob : null;
@@ -301,6 +324,8 @@ export class Objekte {
       : o.typ === "board" ? { leiter: o.daten.leiter, mitglieder: o.daten.mitglieder }
       : (o.typ === "drawing" || o.typ === "area") && o.daten.board ? { board: o.daten.board }
       : o.typ === "foto" ? { zustand: o.daten.zustand }
+      : o.typ === "behaelter" ? { besitzer: o.daten.besitzer, zuletzt: o.daten.zuletzt }
+      : o.typ === "gegenstand" ? { besitzer: o.daten.besitzer, traeger: o.daten.traeger }
       : {};
     const neu = { ...o, rev: o.rev + 1, daten, ort: null, geaendertVon: wer, geaendertAm: zeit, geloescht: { am: zeit, von: wer, ...(grund ? { grund } : {}) } };
     this.offen.delete(o.id);
@@ -339,6 +364,7 @@ export class Objekte {
         o.sichtbarkeit = set.sichtbarkeit;
         felder.kopplung ??= "gekoppelt";
         kopplungPruefen(felder);
+        if (Array.isArray(felder.mitglieder) && !felder.mitglieder.length) delete felder.mitglieder;
         this.wegpunktOrt(o);
         this.bilderPruefen(a, felder.bilder, []);
         this.grenze(lebende.length, GRENZEN.waypoint.karte, "Wegpunkte je Karte");
@@ -441,12 +467,14 @@ export class Objekte {
         o.dimension = dimension(daten.dimension);
         o.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit, "geschuetzt");
         this.grenze(lebende.length, GRENZEN.area.karte, "Gebiete je Karte");
-        if (artGruppe(felder.art) === "flaeche") this.grenze(lebende.filter((g) => g.erstelltVon.id === a.uuid && artGruppe(g.daten.art) === "flaeche").length, GRENZEN.area.ersteller, "eigene Gebiete");
+        const frei = (d) => artGruppe(d.art, d.plan) === "flaeche";
+        if (frei(felder)) this.grenze(lebende.filter((g) => g.erstelltVon.id === a.uuid && frei(g.daten)).length, GRENZEN.area.ersteller, "eigene Gebiete");
         if (felder.board) {
           const b = this.ablage.holen("board", felder.board);
           if (!b || b.geloescht || !(istTeam(a) || imBoard(a, b))) throw new Fehler("nicht_gefunden", "Gruppe");
         }
         felder.zugewiesen = this.zugewiesen(felder.zugewiesen);
+        this.setGibt(felder.set, o.welt);
         this.gebietRichten(o, felder.ringe);
         break;
       }
@@ -518,6 +546,7 @@ export class Objekte {
     for (const set of [...this.ablage.lebende("waypoint_set")]) {
       if (!abgelaufen(set, jetzt)) continue;
       for (const w of [...this.ablage.lebende("waypoint")]) if (w.daten.set === set.id) this.entfernen(w, SYSTEM, ereignisse, "Set abgelaufen");
+      this.setLoesen(set, SYSTEM, ereignisse);
       this.entfernen(set, SYSTEM, ereignisse, "abgelaufen");
     }
   }
@@ -562,14 +591,30 @@ export class Objekte {
     if (!p) throw new Fehler("nicht_gefunden", "Spieler");
     return { id: p.id, name: p.name };
   }
+  setGibt(id, welt) {
+    if (!id) return;
+    const set = this.ablage.holen("waypoint_set", id);
+    if (!set || set.geloescht || set.welt !== welt) throw new Fehler("nicht_gefunden", "Set");
+  }
+  // Ein Set geht: Seine Gebiete bleiben, ohne Set. Wer keine eigene Farbe hat, behaelt die bisherige des Sets.
+  setLoesen(set, wer, ereignisse) {
+    const zeit = new Date(this.jetzt()).toISOString();
+    for (const g of [...this.ablage.lebende("area")]) {
+      if (g.daten.set !== set.id) continue;
+      const { set: weg, ...daten } = g.daten;
+      if (!daten.farbe && artGruppe(daten.art, daten.plan) === "flaeche") daten.farbe = set.daten.farbe || "#ffaa00";
+      this.speichern({ ...g, daten, rev: g.rev + 1, geaendertVon: wer, geaendertAm: zeit }, "aendern", wer, ereignisse, g);
+    }
+  }
   // Ringe gepackt ablegen. In Sperrzonen wird nichts angenommen; gerechnet wird mit den umschliessenden Rechtecken.
   // neu: die Ringe (Flaechen) oder nichts (Strasse und Wegpunkt haben eine "linie").
   gebietRichten(o, neu) {
     const d = { ...o.daten };
-    const gruppe = artGruppe(d.art), linie = PLAN_LINIEN.includes(d.art);
+    const gruppe = artGruppe(d.art, d.plan), linie = PLAN_LINIEN.includes(d.art);
     if (d.art === "flaeche") delete d.art;
     if (gruppe === "plan") {
       if (!d.plan) throw new Fehler("ungueltig", "Plan fehlt");
+      if (!PLAN_ARTEN.includes(d.art)) throw new Fehler("ungueltig", "Art ist im Dorfplan fest");
       if (d.board) throw new Fehler("ungueltig", "Dorfplan ohne Gruppe");
       if (linie) {
         const l = d.linie, mindestens = d.art === "strasse" ? 2 : 1;
@@ -582,12 +627,12 @@ export class Objekte {
         delete d.linie;
         delete d.griffe;
         delete d.breite;
-        if (d.art === "haus" || d.art === "grundstueck" || d.art === "feld") d.zustand ??= "fertig";
+        // Nur beim Anlegen: Danach bleibt "ohne Status" auch ohne.
+        if (o.rev === 1 && (d.art === "haus" || d.art === "grundstueck" || d.art === "feld")) d.zustand ??= "fertig";
       }
     } else {
       if (d.plan || d.linie) throw new Fehler("ungueltig", "nur Dorfplan");
       if (!d.name) throw new Fehler("ungueltig", "Name fehlt");
-      if (gruppe === "flaeche" && !d.farbe) throw new Fehler("ungueltig", "Farbe fehlt");
     }
     if (!linie && !neu) throw new Fehler("ungueltig", "Ringe fehlen");
     if (gruppe === "projekt") {
@@ -596,7 +641,8 @@ export class Objekte {
       if (mehr.length || ring.length !== 4 || ring.some(([x, z], i) => { const [u, v] = ring[(i + 1) % 4]; return (x === u) === (z === v); })
         || o.dimension !== "overworld" || d.board) throw new Fehler("ungueltig", "Projektflaechen sind Rechtecke der Oberwelt");
     }
-    for (const n of ["einrichtung", "besitzer", "notiz", "bearbeiter", "bearbeiterSeit", "name", "gebiet"]) if (d[n] === "") delete d[n];
+    for (const n of ["einrichtung", "besitzer", "notiz", "bearbeiter", "bearbeiterSeit", "name", "gebiet", "set", "farbe", "zustand"]) if (d[n] === "") delete d[n];
+    if (d.mitglieder && !d.mitglieder.length) delete d.mitglieder;
     if (d.zustand !== "imbau") {
       delete d.bearbeiter;
       delete d.bearbeiterSeit;
@@ -648,6 +694,7 @@ export class Objekte {
     if (aktion === "loeschen") {
       if (typ === "waypoint_set") {
         for (const w of this.ablage.lebende("waypoint")) if (w.daten.set === alt.id) this.entfernen(w, wer, ereignisse, "Set geloescht");
+        this.setLoesen(alt, wer, ereignisse);
       }
       if (typ === "board") {
         for (const d of [...this.ablage.lebende("drawing"), ...this.ablage.lebende("area")]) if (d.daten.board === alt.id) this.entfernen(d, wer, ereignisse, "Gruppe geloescht");
@@ -723,8 +770,10 @@ export class Objekte {
 
   felderAendern(a, neu, alt, daten, ereignisse) {
     const typ = neu.typ;
-    // null nimmt bei Wegpunkten Farbe oder Symbol und bei Sets die Farbe wieder weg (weglassen heisst: bleibt).
-    const weg = (typ === "waypoint" ? ["icon", "farbe"] : typ === "waypoint_set" ? ["farbe"] : []).filter((n) => daten?.[n] === null);
+    // null nimmt bei Wegpunkten Farbe oder Symbol, bei Sets Farbe, Linienart und Staerke und bei Gebieten die eigene Farbe
+    // wieder weg (weglassen heisst: bleibt).
+    const NEHMBAR = { waypoint: ["icon", "farbe"], waypoint_set: ["farbe", "linienart", "staerke"], area: ["farbe"] };
+    const weg = (NEHMBAR[typ] || []).filter((n) => daten?.[n] === null);
     const felder = felderPruefen(typ, weg.length ? Object.fromEntries(Object.entries(daten).filter(([n]) => !weg.includes(n))) : daten, false);
     Object.assign(neu.daten, felder);
     for (const n of weg) delete neu.daten[n];
@@ -746,6 +795,7 @@ export class Objekte {
         if (daten.sichtbarkeit !== undefined && daten.sichtbarkeit !== alt.sichtbarkeit) throw new Fehler("ungueltig", "Sichtbarkeit kommt vom Set");
         if (daten.welt !== undefined && daten.welt !== alt.welt) throw new Fehler("ungueltig", "Welt kommt vom Set");
         kopplungPruefen(neu.daten);
+        if (Array.isArray(neu.daten.mitglieder) && !neu.daten.mitglieder.length) delete neu.daten.mitglieder;
         this.wegpunktOrt(neu);
         this.bilderPruefen(a, felder.bilder, alt.daten.bilder ?? []);
         if (groesse(neu.daten) > GRENZEN.waypoint.bytes) throw new Fehler("limit", "Wegpunkt zu gross");
@@ -777,8 +827,9 @@ export class Objekte {
         break;
       }
       case "area": {
-        if (artGruppe(neu.daten.art) !== artGruppe(alt.daten.art)) throw new Fehler("ungueltig", "Art ist fest");
+        if (artGruppe(neu.daten.art, neu.daten.plan) !== artGruppe(alt.daten.art, alt.daten.plan)) throw new Fehler("ungueltig", "Art ist fest");
         if (felder.zugewiesen !== undefined) neu.daten.zugewiesen = this.zugewiesen(felder.zugewiesen);
+        this.setGibt(felder.set, neu.welt);
         const ringeNeu = felder.ringe ?? alt.daten.p?.map(entpackenPunkte) ?? null;
         delete neu.daten.p;
         this.gebietRichten(neu, ringeNeu);

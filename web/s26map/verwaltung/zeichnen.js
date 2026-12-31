@@ -183,7 +183,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") zeichnenEn
 const ARTEN = {
   oeffentlich: ["oeffentlich", "Was hier liegt, sehen alle."],
   sperre: ["sperrzonen", "Von hier wird nichts mehr aufgezeichnet. Was schon da ist, bleibt."],
-  loesch: ["gebiete", "Von hier wird alles gelöscht und nicht mehr gezeigt."],
+  loesch: ["gebiete", "Nichts Neues von hier, auf Wunsch wird auch gelöscht."],
   altdaten: ["altdaten", "Falsch aus Xaero übernommene Gegenden entfernen. Derselbe Import bringt sie nicht zurück, echte Besuche füllen sie wieder."],
 };
 let art = "oeffentlich";
@@ -284,8 +284,22 @@ el("altForm").addEventListener("submit", async (e) => {
   tue({ ...befehl, trocken: false, anzahl: altGezaehlt });
 });
 
+// Was die drei Arten der Loeschzone tun (server-karte/OBJEKTE.md, verwalten.js "ausblenden")
+const LOESCH_HINWEIS = {
+  pausieren: "Von hier wird nichts Neues angenommen. Was schon auf der Karte ist, bleibt.",
+  karte: "Die Karte hier wird gelöscht und nimmt nichts mehr an. Alte Stände in der Zeitleiste bleiben.",
+  alles: "Wie oben, dazu verschwindet jeder alte Stand dieser Gegend aus der Zeitleiste. Endgültig.",
+};
+function loeschWahl() {
+  const modus = el("gebietForm").gModus.value;
+  el("gHinweis").textContent = LOESCH_HINWEIS[modus];
+  el("gWeiter").textContent = modus === "pausieren" ? "Pausieren" : "Löschen";
+}
+el("gebietForm").addEventListener("change", loeschWahl);
 function loeschFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
   el("gName").value = "";
+  el("gebietForm").gModus.value = "karte";
+  loeschWahl();
   grenzenLeeren("g");
   dimensionen("gDim");
   [el("gX1").value, el("gZ1").value, el("gX2").value, el("gZ2").value] = [x1, z1, x2, z2];
@@ -298,7 +312,7 @@ el("gebietForm").addEventListener("submit", (e) => {
   const wahl = grenzen("g");
   if (!wahl) return;
   el("gebietDialog").close();
-  tue({ was: "ausblenden", dim: el("gDim").value, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2"), ...wahl });
+  tue({ was: "ausblenden", modus: el("gebietForm").gModus.value, dim: el("gDim").value, name: el("gName").value, x1: zahl("gX1"), z1: zahl("gZ1"), x2: zahl("gX2"), z2: zahl("gZ2"), ...wahl });
 });
 
 function sperrFragen(x1 = "", z1 = "", x2 = "", z2 = "") {
