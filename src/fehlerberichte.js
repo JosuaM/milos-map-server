@@ -81,6 +81,7 @@ export class Fehlerberichte {
   }
 
   aufraeumen(jetzt) {
+    this.liste = null;
     this.sql.exec("DELETE FROM fehlerberichte WHERE zeit <= ?", jetzt - TAGE);
   }
 
@@ -115,13 +116,18 @@ export class Fehlerberichte {
   }
 
   // Die knappe Liste: je Bericht nur die Kernfelder; anhang sagt, dass es mehr gibt (einzeln abholen).
+  // Home und Milo fragen rund um die Uhr, meist hat sich nichts geaendert: Die Liste bleibt im Arbeitsspeicher, bis ein
+  // Bericht dazukommt, hoechstens eine Stunde. Gelesene Zeilen zaehlen (5 Mio. am Tag).
   lesen(jetzt = Date.now()) {
+    if (this.liste && jetzt >= this.liste.seit && jetzt - this.liste.seit < 3600000) return this.liste.wert;
     this.aufraeumen(jetzt);
-    return this.sql.exec("SELECT id, zeit, diagnose FROM fehlerberichte ORDER BY zeit, id LIMIT ?", BERICHT.anzahl).toArray()
+    const wert = this.sql.exec("SELECT id, zeit, diagnose FROM fehlerberichte ORDER BY zeit, id LIMIT ?", BERICHT.anzahl).toArray()
       .map(({ id, zeit, diagnose }) => {
         const d = JSON.parse(diagnose);
         return { id, zeit, diagnose: Object.fromEntries(KERN.map((k) => [k, d[k]])), anhang: Object.keys(d).length > KERN.length, spieler: d.spieler };
       });
+    this.liste = { seit: jetzt, wert };
+    return wert;
   }
 
   einzeln(id, jetzt = Date.now()) {

@@ -189,7 +189,18 @@
   const leinwand = (breite) => flaeche(breite, breite);
 
   // Ein Abruf, dessen Inhalt nie ankommt (kommt vor), soll kein Loch bleiben: nach der Frist gilt er als fehlgeschlagen.
-  const holen = (adresse, mehr = {}) => fetch(adresse, AbortSignal.timeout ? { ...mehr, signal: AbortSignal.timeout(30000) } : mehr);
+  // Was es nicht gibt (404), wird FEHLT_MS lang nicht noch einmal geholt: Sonst fragt jedes neue Zeichnen wieder, und jeder
+  // Abruf zaehlt gegen die Aufrufe am Tag (30.12.2026: zehntausende vergebliche Abrufe der Nachtbilder).
+  const FEHLT_MS = 300000, nichtDa = new Map();
+  const holen = async (adresse, mehr = {}) => {
+    if (nichtDa.get(adresse) > Date.now()) return new Response(null, { status: 404 });
+    const antwort = await fetch(adresse, AbortSignal.timeout ? { ...mehr, signal: AbortSignal.timeout(30000) } : mehr);
+    if (antwort.status === 404) {
+      if (nichtDa.size > 4000) nichtDa.clear();
+      nichtDa.set(adresse, Date.now() + FEHLT_MS);
+    }
+    return antwort;
+  };
 
   // kante: das Bild gleich in dieser Groesse dekodieren (0 = wie es ist).
   async function bild(adresse, kante = 0) {
