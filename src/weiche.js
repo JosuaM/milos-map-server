@@ -163,11 +163,11 @@ async function weiter(request, env, ctx) {
       return env.RAUM.get(env.RAUM.idFromName(welten[1]), { locationHint: "weur" }).fetch(request);
     }
     // Etappe 3: geschuetzte Kacheln, Bilder, Integration. Ausweis und Rechte prueft das Durable Object.
-    const etappe3 = /^\/([a-z0-9]{1,24})\/(?:(dienst)|(blobs)(?:\/[a-z0-9_-]{1,60})?|(geschuetzt)\/kachel\/[a-z_]{1,32}\/-?\d{1,7}_-?\d{1,7}\/\d{1,10}-\d{1,10})$/.exec(url.pathname);
+    const etappe3 = /^\/([a-z0-9]{1,24})\/(?:(dienst)|(blobs)(?:\/[a-z0-9_-]{1,60})?|(geschuetzt)\/(?:paket|kachel\/[a-z_]{1,32}\/-?\d{1,7}_-?\d{1,7}\/\d{1,10}-\d{1,10}))$/.exec(url.pathname);
     if (etappe3 && Object.hasOwn(kmap, etappe3[1])) {
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: PRIVATKOPF });
       const [, karte, dienst, blobs] = etappe3;
-      const post = dienst || (blobs && url.pathname === `/${karte}/blobs`);
+      const post = dienst || (blobs && url.pathname === `/${karte}/blobs`) || url.pathname === `/${karte}/geschuetzt/paket`;
       if (request.method !== (post ? "POST" : "GET")) return antwort({ fehler: post ? "nur POST" : "nur GET" }, 405);
       // Ohne Zusage gar nicht erst wecken. Ein oeffentliches Bild braucht keine.
       if (!/^Bearer [^\s]{1,2048}$/.test(request.headers.get("Authorization") || "") && !(blobs && !post)) return privat({ ok: false, fehler: "kein_recht" }, 401);

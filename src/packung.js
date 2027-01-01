@@ -15,7 +15,7 @@ import { brotliCompressSync, brotliDecompressSync, constants, gunzipSync, gzipSy
 // MB, erlaubt sind 30 s). lohnt: sonst bleibt das Original.
 export const PACKEN = { entpackt: 3 * 1024 * 1024, jeAufruf: 6 * 1024 * 1024, lohnt: 0.9 };
 const BR = { packung: "br" };
-const istGepackt = (objekt) => objekt?.customMetadata?.packung === "br";
+export const istGepackt = (objekt) => objekt?.customMetadata?.packung === "br";
 
 function glieder(bytes) {
   const aus = [], sicht = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

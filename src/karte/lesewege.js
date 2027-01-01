@@ -7,7 +7,10 @@ import { zielDim, mitProjekten } from "../welten.js";
 import { gesperrt } from "../zonen.js";
 import { pausiert } from "../hoehlen.js";
 import { antwort } from "../verwaltung.js";
-import { packKopf } from "../packung.js";
+import { packKopf, istGepackt } from "../packung.js";
+
+// Ein Buendel (Setup der Mod): so viele Kacheln je Aufruf, und ab so vielen Bytes hoert die Antwort auf.
+const PAKET = { kacheln: 48, bytes: 4 * 1024 * 1024 };
 
 export const lesewegMethoden = {
   // Die HTTP-Wege von Etappe 3. Wer fragt, sagt ein Ticket, ein Kanaltoken oder eine Freigabe im Authorization-Kopf.
@@ -42,10 +45,35 @@ export const lesewegMethoden = {
     if (was === "blobs") return kanal.blobs.antwort(akteur, teile[3]);
     if (!akteur) return json3({ ok: false, fehler: "kein_recht" }, 401);
     if (!darfVoll(akteur)) return json3({ ok: false, fehler: "kein_recht" }, 403);
+    if (teile[3] === "paket") return this.kachelPaket(await kleineAnfrage(request, 8192), json3);
     const [, , , , dim, name, stand] = teile, [e, v] = stand.split("-");
     const objekt = this.geschuetzt() ? await this.geinbau.r2.get(this.geinbau.schluessel(e, dim, name, v)) : null;
     if (!objekt) return json3({ ok: false, fehler: "nicht_gefunden" }, 404);
     return new Response(objekt.body, { headers: { ...PRIVATKOPF, "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=31536000, immutable", ...packKopf(objekt) } });
+  },
+
+  // Viele Kacheln in einem Aufruf (Setup der Mod): {"kacheln":[["g"|"o", dim, "x_z", e, stand], ...]}, "g" geschuetzt, "o" oeffentlich
+  // eingebaut. Antwort in derselben Reihenfolge je [Art u8: 0 fehlt, 1 roh, 2 Brotli][Laenge u32 LE][Inhalt]. Wird sie gross, hoert sie
+  // frueher auf: Den Rest fragt die Mod noch einmal.
+  async kachelPaket(m, json3) {
+    const liste = m?.kacheln;
+    const gut = (k) => Array.isArray(k) && (k[0] === "g" || k[0] === "o") && /^[a-z_]{1,32}$/.test(k[1]) && /^-?\d{1,7}_-?\d{1,7}$/.test(k[2])
+      && Number.isSafeInteger(k[3]) && k[3] >= 0 && Number.isSafeInteger(k[4]) && k[4] >= 0;
+    if (!Array.isArray(liste) || !liste.length || liste.length > PAKET.kacheln || !liste.every(gut)) return json3({ ok: false, fehler: "ungueltig" }, 400);
+    const stuecke = [];
+    let bytes = 0;
+    for (const [schicht, dim, name, e, v] of liste) {
+      if (bytes >= PAKET.bytes) break;
+      const einbau = schicht === "g" ? (this.geschuetzt() ? this.geinbau : null) : this.einbau;
+      const objekt = einbau?.r2 ? await einbau.r2.get(einbau.schluessel(e, dim, name, v)) : null;
+      const inhalt = objekt ? new Uint8Array(await objekt.arrayBuffer()) : new Uint8Array(0);
+      const kopf = new Uint8Array(5);
+      kopf[0] = !objekt ? 0 : istGepackt(objekt) ? 2 : 1;
+      new DataView(kopf.buffer).setUint32(1, inhalt.length, true);
+      stuecke.push(kopf, inhalt);
+      bytes += inhalt.length;
+    }
+    return new Response(await new Blob(stuecke).arrayBuffer(), { headers: { ...PRIVATKOPF, "Content-Type": "application/octet-stream", "Cache-Control": "no-store" } });
   },
 
   // Wer liest da? Ohne Ausweis nur, was in einem Gebiet liegt, mit dem Ausweis eines Mitglieds alles.
