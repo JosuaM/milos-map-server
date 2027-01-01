@@ -27,6 +27,8 @@
   const netz = reihe(100);            // Hin- und Rueckweg des Live-WebSocket (ping/pong, ms)
   const erste = { kachel: 0 };        // wann die erste Kachel sichtbar wurde
   const auslastung = reihe(300);      // belegte Helfer-Auftraege je Helfer (Stichprobe 2x/s)
+  // Woraus die Zeit einer Kachel besteht (aus den Angaben des Zeichen-Helfers).
+  const anteile = { warten: reihe(200), laden: reihe(200), zeichnen: reihe(200), nachziehen: reihe(200) };
   window.S26Kacheldetails = () => [...kacheldetails];
   window.S26LiveWerte = () => live.alle();
   window.S26NetzWerte = () => netz.alle();
@@ -49,6 +51,26 @@
   // Verdeckt ruhen die Bilder: die Pause beim Zurueckkommen ist kein Aussetzer.
   document.addEventListener("visibilitychange", () => { letzteFrame = 0; });
 
+  // War die Seite zwischendurch verdeckt? Dann bremst der Browser, und lange Zeiten sagen wenig.
+  let verdeckt = document.hidden ? 1 : 0;
+  document.addEventListener("visibilitychange", () => { if (document.hidden) verdeckt++; });
+
+  // Was der Browser ueber die vorgerenderten Bilder hinaus selbst nachzeichnen muss: Eingebautes seit dem Vorrendern und,
+  // angemeldet, die geschuetzte Schicht (sie steckt nie in einem vorgerenderten Bild).
+  function nachzuzeichnen() {
+    const K = window.S26Kacheln, vor = window.S26_VOR;
+    if (!K || !K.gk) return "unbekannt";
+    let neu = 0, geschuetzt = 0;
+    for (const dim in K.gk.dims) {
+      for (const [name, v] of Object.entries(K.gk.dims[dim])) {
+        const [tx, tz] = name.split("_").map(Number), u = vor?.dims?.[dim]?.u?.[`${tx >> 1}_${tz >> 1}`];
+        if (!(u && u.k[name] === v)) neu++;
+      }
+    }
+    for (const dim in (K.gs && K.gs.dims) || {}) geschuetzt += Object.values(K.gs.dims[dim]).filter(Boolean).length;
+    return `${neu} neue Kacheln seit dem Vorrendern (${vor?.t || "?"}), ${geschuetzt} geschuetzte${K.gs ? " (angemeldet)" : ""}`;
+  }
+
   // Die Haken, die blockkacheln.js beim Zeichnen ruft (nichts davon kostet ohne diese Datei).
   window.S26Mess = {
     // Eine neue Kachel stand nach ms Millisekunden da (Zoomstufe z, fern = weit draussen).
@@ -62,6 +84,11 @@
     kachelDetail(detail) {
       kacheldetails.push(detail);
       if (kacheldetails.length > 200) kacheldetails.shift();
+      if (detail.neu) return;
+      anteile.warten.push((detail.bisHelfer || 0) + (detail.schlange || 0));
+      anteile.laden.push((detail.vorab || 0) + (detail.daten || 0));
+      anteile.zeichnen.push(Math.max(0, (detail.grund || 0) - (detail.daten || 0)) + (detail.bild || 0));
+      anteile.nachziehen.push(detail.neues || 0);
     },
     // Von der Live-Meldung des Kartenservers bis zur sichtbaren Aenderung.
     live(ms) { live.push(ms); },
@@ -114,6 +141,7 @@
       frameP95Ms: dauern ? dauern.p95 : null,
       aussetzer50, aussetzer100, frames,
       kachelJeZoom: jeZoom,
+      anteile: Object.fromEntries(Object.entries(anteile).map(([name, r]) => [name, r.werte()])),
       liveMs: live.werte(),
       liveNetzMs: netz.werte(),
       helferAuslastung: auslastung.werte(),
@@ -134,9 +162,17 @@
       `Bildrate: ${zahl(w.fpsMitte)} fps (Frame-p95 ${w.frameP95Ms} ms, Aussetzer >50 ms: ${w.aussetzer50}, >100 ms: ${w.aussetzer100})`,
       "Kachelbauzeit in ms, Mitte (p95, max, n):",
       zoom || "  –",
+      "Anteile daran in ms, Mitte (p95, max, n):",
+      `  Warten auf einen Helfer: ${fmt(w.anteile.warten)}`,
+      `  Daten laden: ${fmt(w.anteile.laden)}`,
+      `  Zeichnen: ${fmt(w.anteile.zeichnen)}`,
+      `  Neues nachziehen (nach dem ersten Bild): ${fmt(w.anteile.nachziehen)}`,
       `Live bis sichtbar in ms: ${fmt(w.liveMs)}`,
       `Live-WebSocket hin+rueck in ms: ${fmt(w.liveNetzMs)}`,
-      `Helfer-Auslastung 0..1: ${fmt(w.helferAuslastung)}`,
+      `Auftraege je Helfer: ${fmt(w.helferAuslastung)}`,
+      `Bildschirm: ${innerWidth} x ${innerHeight} (x${devicePixelRatio}), Prozessorkerne: ${navigator.hardwareConcurrency || "?"}, Netz: ${navigator.connection?.effectiveType || "?"}${navigator.connection?.downlink ? " (" + navigator.connection.downlink + " Mbit/s)" : ""}`,
+      `Nachzuzeichnen: ${nachzuzeichnen()}`,
+      `Seite verdeckt waehrend der Messung: ${verdeckt} mal`,
       `Speicher in MB: ${fmt(w.speicherMb)}`,
       `Spielerkoepfe/Marker: ${w.koepfe}, Kachelbilder im DOM: ${w.kachelnImDom}, deren Pixel etwa ${w.kachelbildMb} MB (max ${w.kachelbildMaxMb} MB)`,
       `Adresse: ${location.href}`
@@ -144,22 +180,35 @@
     return text;
   };
 
-  // Kleine Anzeige unten links: die laufenden Zahlen und ein Knopf, der den Bericht kopiert.
+  // Kleine Anzeige oben links (unten liegen am Handy die Leisten darueber): die laufenden Zahlen und ein Knopf, der den Bericht kopiert.
   const kasten = document.createElement("div");
-  kasten.style.cssText = "position:fixed;left:6px;bottom:6px;z-index:99999;background:#101820dd;color:#c0d8e8;font:11px/1.5 monospace;" +
-    "padding:6px 8px;border-radius:4px;pointer-events:auto;white-space:pre;max-width:46vw";
+  kasten.style.cssText = "position:fixed;left:6px;top:calc(env(safe-area-inset-top, 0px) + 110px);z-index:99999;background:#101820dd;color:#c0d8e8;font:11px/1.5 monospace;" +
+    "padding:6px 8px;border-radius:4px;pointer-events:auto;white-space:pre-wrap;max-width:min(46em, calc(100vw - 120px))";
   const knopf = document.createElement("button");
   knopf.textContent = "Bericht kopieren";
-  knopf.style.cssText = "margin-top:4px;font:11px monospace;cursor:pointer";
-  knopf.onclick = () => {
+  knopf.style.cssText = "margin-top:4px;font:13px monospace;padding:6px 10px;cursor:pointer";
+  // Manche Browser (in anderen Apps) erlauben die Zwischenablage nicht: Dann steht der Bericht markiert da, zum Kopieren von Hand.
+  const feld = document.createElement("textarea");
+  feld.readOnly = true;
+  feld.style.cssText = "display:none;width:100%;height:30vh;margin-top:4px;font:16px monospace;user-select:text;-webkit-user-select:text";
+  knopf.onclick = async () => {
     const text = window.messungBericht();
-    navigator.clipboard?.writeText(text);
     console.log(text);
-    knopf.textContent = "kopiert (auch in der Konsole)";
-    setTimeout(() => { knopf.textContent = "Bericht kopieren"; }, 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      feld.style.display = "none";
+      knopf.textContent = "kopiert (auch in der Konsole)";
+    } catch (e) {
+      feld.value = text;
+      feld.style.display = "block";
+      feld.focus();
+      feld.setSelectionRange(0, text.length);
+      knopf.textContent = "bitte den markierten Text kopieren";
+    }
+    setTimeout(() => { knopf.textContent = "Bericht kopieren"; }, 4000);
   };
   const zeilen = document.createElement("div");
-  kasten.append(zeilen, knopf);
+  kasten.append(knopf, zeilen, feld);
   const einbauen = () => { document.body.appendChild(kasten); };
   document.body ? einbauen() : document.addEventListener("DOMContentLoaded", einbauen);
 
@@ -171,7 +220,7 @@
       `fps: ${zahl(w.fpsMitte)} (p95 ${w.frameP95Ms} ms) Aussetzer ${w.aussetzer50}/${w.aussetzer100}\n` +
       `Kachel ms mitte/p95: ${zoom || "–"}\n` +
       `live→sichtbar: ${fmt(w.liveMs)} ms\n` +
-      `Helfer: ${fmt(w.helferAuslastung)}  Speicher MB: ${fmt(w.speicherMb)}\n` +
+      `Auftraege je Helfer: ${fmt(w.helferAuslastung)}  Speicher MB: ${fmt(w.speicherMb)}\n` +
       `Koepfe: ${w.koepfe}  Kacheln im DOM: ${w.kachelnImDom}  Kachelpixel MB: ${w.kachelbildMb}/${w.kachelbildMaxMb}`;
   }, 500);
 })();

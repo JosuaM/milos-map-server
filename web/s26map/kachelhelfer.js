@@ -286,7 +286,7 @@
           try { teile = vorladen(a); } catch (e) { /* das Zeichnen meldet den Fehler selbst */ }
           a.laedt = laedtSchon = true;
           unterwegs += teile.length;
-          const da = () => { unterwegs -= teile.length; a.bereit = true; wach(); };   // auch nach einem Fehler
+          const da = () => { unterwegs -= teile.length; a.bereit = true; a.bereitUm = Date.now(); wach(); };   // auch nach einem Fehler
           Promise.all(teile).then(da, da);
         }
       }
@@ -312,7 +312,8 @@
       const angefangen = Date.now();
       const dauern = {
         bisHelfer: (a.angekommen || angefangen) - (a.geschickt || a.angekommen || angefangen),
-        schlange: angefangen - (a.angekommen || angefangen),
+        vorab: Math.max(0, (a.bereitUm || angefangen) - (a.angekommen || angefangen)),   // Daten geholt, noch bevor er dran war
+        schlange: angefangen - (a.bereitUm || a.angekommen || angefangen),
         angefangen
       };
       try {
