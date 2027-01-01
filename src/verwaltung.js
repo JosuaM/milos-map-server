@@ -411,6 +411,7 @@ export class Verwaltung {
     const rolle = stab ? this.rolleVon(stab) : this.rolle(uuid);
     const was = typeof m?.was === "string" ? m.was : "";
     const TEAM = new Set(["stand", "verkehr", "sperren", "entsperren", "zuruecknehmen", "ausblenden", "einblenden", "altdaten", "welten_setzen", "weiter", "lobby", "mitglied", "mitglied_weg", "helfer", "webleser", "webleser_ablehnen", "personen", "galerie", "galerie_ordner", "galerie_ablegen"]);
+    TEAM.add("namen_pruefen");
     const darf = rolle === "besitzer" ? TEAM.has(was) || ["team", "team_weg", "schluessel", "entdecken", "audit", "einsichten", "bloecke_aus"].includes(was) : rolle === "team" && TEAM.has(was);
     const nein = { status: 403, daten: { fehler: "kein Recht" } };
     if (!darf) return nein;
@@ -786,7 +787,8 @@ export class Verwaltung {
     if (!uuid) return nein(typeof m.name === "string" ? "Spieler unbekannt" : "ungueltig");
     if (m.basis !== undefined && (typeof m.basis !== "string" || m.basis.length > 80)) return nein("Basis");
     const alt = v.mitglieder?.[uuid];
-    const name = this.p.spieler[uuid]?.name || (typeof m.name === "string" ? m.name.slice(0, 16) : "") || alt?.name || kanal.liste?.personen?.get(uuid)?.name || "";
+    const name = (typeof m.name === "string" && /^[A-Za-z0-9_]{1,16}$/.test(m.name) ? m.name : "") ||
+      alt?.name || kanal.liste?.personen?.get(uuid)?.name || this.p.spieler[uuid]?.name || "";
     const kennungen = new Set([alt?.discord].filter(Boolean));
     // false: Es aendert sich kein Recht (etwa nur die Basis), dann bleibt die Verbindung stehen.
     let rechteNeu = true;
@@ -803,19 +805,35 @@ export class Verwaltung {
       if (!alt && Object.keys(v.mitglieder).length >= GRENZEN.mitglieder) return nein("zu viele Mitglieder");
       const discord = m.discord === undefined ? alt?.discord || "" : String(m.discord);
       if (discord && !/^\d{5,20}$/.test(discord)) return nein("Discord-ID");
+      if (m.rolle !== undefined) {
+        if (!["team", "helfer", "mitglied"].includes(m.rolle) || uuid === v.besitzer) return nein("Rolle");
+        if (wer.rolle === "team" && (m.rolle === "team" || this.rolle(uuid) || this.istStab(uuid))) return { status: 403, daten: { fehler: "kein Recht" } };
+        if (m.rolle === "team" && !Object.hasOwn(v.team || {}, uuid) && Object.keys(v.team || {}).length >= GRENZEN.team) return nein("Team ist voll");
+        if (m.rolle === "helfer" && !Object.hasOwn(v.helfer || {}, uuid) && Object.keys(v.helfer || {}).length >= GRENZEN.helfer) return nein("zu viele Helfer");
+      }
+      const basis = m.basis === undefined ? alt?.basis || "" : zeile(m.basis, 80);
       if (discord) {
         // Eine Discord-ID gehoert zu einem Spieler. Vom Besitzer oder Team kann das Team sie nicht wegnehmen.
         const andere = Object.entries(v.mitglieder).filter(([u, e]) => u !== uuid && e.discord === discord);
         if (wer.rolle === "team" && andere.some(([u]) => this.rolle(u))) return { status: 403, daten: { fehler: "kein Recht" } };
-        for (const [u, e] of andere) { delete e.discord; this.trennen((a) => a.uuid === u, 1012, "Rechte neu"); }
+        for (const [u, e] of andere) { delete e.discord; delete e.discordName; this.trennen((a) => a.uuid === u, 1012, "Rechte neu"); }
         kennungen.add(discord);
       }
       // Wer die Verknuepfung gesetzt hat, aendert sich nur, wenn sie mitgeschickt wird: Sonst wuerde das Speichern der Basis
       // durch den Besitzer eine vom Team gesetzte Verknuepfung stillschweigend zu seiner machen.
       const von = m.discord === undefined && alt?.von ? alt.von : wer.rolle;
-      const basis = m.basis === undefined ? alt?.basis || "" : zeile(m.basis, 80);
-      rechteNeu = discord !== (alt?.discord || "") || (!!discord && von !== alt?.von);
-      v.mitglieder[uuid] = { name, ...(discord ? { discord } : {}), discordName: String(m.discordName ?? alt?.discordName ?? "").slice(0, 40), ...(basis ? { basis } : {}), von };
+      rechteNeu = !alt || discord !== (alt?.discord || "") || (!!discord && von !== alt?.von);
+      const discordName = String(m.discordName ?? (discord === alt?.discord ? alt.discordName : "") ?? "").slice(0, 40);
+      v.mitglieder[uuid] = { name, ...(discord ? { discord } : {}), discordName, ...(basis ? { basis } : {}), von };
+      if (m.rolle !== undefined) {
+        rechteNeu ||= (this.rolle(uuid) || (Object.hasOwn(v.helfer || {}, uuid) ? "helfer" : "mitglied")) !== m.rolle;
+        if (m.rolle === "team") {
+          (v.team ??= {})[uuid] = name;
+          this.verknuepfungPruefen(uuid);
+        } else delete v.team?.[uuid];
+        if (m.rolle === "helfer") (v.helfer ??= {})[uuid] = name;
+        else delete v.helfer?.[uuid];
+      }
       // Wer jetzt verknuepft ist, ist kein offener Webleser mehr.
       if (discord && v.webleser?.[discord]) v.webleser[discord].status = "eingetragen";
     }
@@ -830,6 +848,7 @@ export class Verwaltung {
     if (e?.von !== "team" || !e.discord) return;
     const discord = e.discord;
     delete e.discord;
+    delete e.discordName;
     this.trennen((a) => a.discord === discord, 1012, "Rechte neu");
   }
 
@@ -1063,8 +1082,9 @@ export class Verwaltung {
         }
       }
       case "personen":
-        await k.kanal.listeHolen();
-        return { daten: { personen: k.kanal.personen({ rolle: "besitzer" }) } };       // hierher kommen nur Team, Besitzer und Betreiber
+      case "namen_pruefen":
+        await k.kanal.listeHolen(m.was === "namen_pruefen");
+        return { daten: { personen: k.kanal.personen({ rolle: "besitzer" }), discordVorschlaege: k.kanal.discordVorschlaege() } };
       case "webleser":
         return { daten: { webleser: Object.entries(this.v.webleser || {}).map(([discord, e]) => ({ discord, ...e })) } };
       case "audit":

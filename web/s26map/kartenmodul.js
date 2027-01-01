@@ -252,7 +252,8 @@
         let m = marker.get(z.schluessel);
         if (!m) {
           const teile = z.art === "sichtbar" ? normalIcon(z.namen[0], farbe) : randIcon(z.namen, farbe);
-          m = { teile, signatur, blatt: L.marker(z.latlng, { icon: teile.icon, keyboard: false, interactive: false, zIndexOffset: 2000 }).addTo(ebene) };
+          m = { teile, signatur, blatt: L.marker(z.latlng, { icon: teile.icon, keyboard: true, interactive: true, zIndexOffset: 2000 }).addTo(ebene) };
+          m.blatt.on("click", () => window.S26Fern?.liveZu(z.namen[0]));
           marker.set(z.schluessel, m);
         } else {
           if (m.signatur !== signatur) {
@@ -277,7 +278,14 @@
     }
     window.addEventListener("s26orte", (e) => { orte = e.detail; annehmen(orte); zeichnen(); });
     map.on("move zoom resize", planen);
-    return { zeichnen, liste: () => orte.slice() };
+    return {
+      zeichnen,
+      liste: () => orte.slice(),
+      position: name => {
+        const s = lauf.get(name);
+        return s ? [name, s.dim, ...stelle(s, performance.now())] : null;
+      }
+    };
   }
 
   window.S26Karte = { SERVER, karten, ausschnitt, markerRoh, bereicheRoh, ansicht, spieler };

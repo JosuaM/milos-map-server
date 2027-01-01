@@ -8,6 +8,7 @@ import { istLobby, finden, zielDim } from "../welten.js";
 import { zufallHex } from "../kanal.js";
 import { abgleichErlaubt, gesperrt } from "../zonen.js";
 import { pausiert } from "../hoehlen.js";
+import { mitgliederKonfiguriert } from "../beitritt.js";
 
 export const nachrichtMethoden = {
   webSocketMessage(ws, daten) {
@@ -75,7 +76,10 @@ export const nachrichtMethoden = {
         const grund = art === "offen" ? "" : await ausweisFehler(this.env, m, uuid, ausweistext(a.host, a.karte, a.zufall, name));
         if (grund) return raus(4002, "Ausweis ungueltig: " + grund);
         if (a.zugang && a.zugang !== uuid) return raus(4002, "Ausweis ungueltig: zugang");
-        if (a.zugang && !(await this.mitgliedErlaubt(a.karte, art, uuid, name))) return raus(4002, "Ausweis ungueltig: kein Mitglied");
+        // Ein gemeinsamer Schluessel ersetzt die Mitgliedschaft nicht. Offene Testkarten und der
+        // oeffentliche Lesekanal bleiben davon unberuehrt.
+        if ((a.zugang || (art !== "offen" && mitgliederKonfiguriert(this.env, a.karte))) &&
+            !(await this.mitgliedErlaubt(a.karte, art, uuid, name))) return raus(4002, "Ausweis ungueltig: kein Mitglied");
         if (this.verw.gesperrt(uuid)) return raus(4002, "Ausweis ungueltig: gesperrt");
         if (art !== "offen" && await this.nurOriginal()) {
           // Grund "Fassung: mod" (muss auf "mod" enden): Eine Mod ohne Pruefung meldet dann "Mod veraltet".

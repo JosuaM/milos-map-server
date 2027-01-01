@@ -1,12 +1,42 @@
 // Steuer-Bruecke fuer den eingebetteten Rahmen (map/index.html auf karte.example.org). Die Seite hat
 // dieselbe Herkunft, deshalb ruft ihre kompakte Leiste unten diese Funktionen direkt auf.
 if (document.documentElement.classList.contains("eingebettet")) {
+  let verfolgt = null, folgeFrame = 0;
+  function folgen(name) {
+    verfolgt = name;
+    window.dispatchEvent(new CustomEvent("s26-folgen", { detail: name }));
+    if (name && !folgeFrame) folgeFrame = requestAnimationFrame(folgeBild);
+  }
+  function folgeBild() {
+    folgeFrame = 0;
+    if (!verfolgt) return;
+    zurPerson(spielerEbene.position(verfolgt));
+    folgeFrame = requestAnimationFrame(folgeBild);
+  }
+
   const altApplyFern = applyMap;
   applyMap = function () {
     const r = altApplyFern.apply(this, arguments);
     window.dispatchEvent(new CustomEvent("s26-karte", { detail: window.S26Fern.zustand() }));
     return r;
   };
+  function zurPerson(p) {
+    if (!p) return false;
+    const [, dim, x, z] = p;
+    if (KARTE_ID && !(MAPS[mapKey].dimensionen || []).some(d => d.key === dim)) return false;
+    if (!KARTE_ID && dim !== "overworld" && dim !== "nether") return false;
+    if (dim !== currentDimension() || version && !version.current) {
+      if (KARTE_ID) eventDimension = dim;
+      inNether = dimensionNether(dim);
+      version = null;
+      applyMap(false);
+    }
+    const f = inNether ? 8 : 1;
+    const ziel = toLatLng(shownMeta(), x * f, z * f);
+    userMovedMap = true;
+    if (!map.getCenter().equals(ziel, 1e-6)) map.panTo(ziel, { animate: false });
+    return true;
+  }
   window.S26Fern = {
     // Wegpunkte, Aufgaben, Biome ... (karte/rahmen.js): der Rahmen zeigt sie neben seiner Leiste
     eck: () => window.S26Rahmen?.eck() ?? null,
@@ -35,30 +65,13 @@ if (document.documentElement.classList.contains("eingebettet")) {
     },
     // Wer gerade mit der Mod verbunden ist: [Name, Dimension, x, z]
     live: () => spielerEbene.liste().map(([name, dim, x, z]) => ({ name, dim, x, z })),
-    // Kamera direkt zu einem Live-Spieler fuehren; bei Bedarf vorher in dessen Dimension wechseln
     liveZu: (name) => {
-      const p = spielerEbene.liste().find((e) => e[0] === name);
-      if (!p) return false;
-      const [, dim, x, z] = p;
-      if (KARTE_ID) {
-        const dims = MAPS[mapKey].dimensionen || [];
-        if (!dims.some((d) => d.key === dim)) return false;
-        if (dim !== currentDimension()) {
-          eventDimension = dim;
-          inNether = dimensionNether(dim);
-          version = null;
-          applyMap(false);
-        }
-      } else {
-        if (dim !== 'overworld' && dim !== 'nether') return false;
-        const nether = dim === 'nether';
-        if (nether !== inNether) { inNether = nether; version = null; applyMap(false); }
-      }
-      const f = dimensionNether(dim) ? 8 : 1;
-      userMovedMap = true;
-      map.flyTo(toLatLng(shownMeta(), x * f, z * f), Math.max(map.getZoom(), 1), { duration: 1.2 });
+      if (!zurPerson(spielerEbene.position(name))) return false;
+      folgen(name);
       return true;
     },
+    entsperren: () => folgen(null),
+    verfolgt: () => verfolgt,
     // Suche des Rahmens: Basen (Marker) aller Karten + Mitglieder, wie im Mitglieder-Fenster
     suchen: (q) => {
       const kopfKey = (u) => (window.S26_MEMBER_UUIDS || {})[String(u).toLowerCase()] || u;

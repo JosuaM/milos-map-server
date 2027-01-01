@@ -48,7 +48,7 @@ function aufnehmen(eingang, liste) {
   // stab: Eintraege mit der Gruppe admin, mod oder support. "unsicher" (UUID nur aus dem Anzeigenamen geraten) zaehlt nicht.
   const stab = new Set();
   // ids: alle Discord-IDs der Liste, auch von Eintraegen ohne UUID (sie duerfen die ganze Karte sehen).
-  const ids = new Set();
+  const ids = new Set(), discordNamen = new Map(), rollen = new Map();
   for (const e of eintraege) {
     if (typeof e === "string") {
       const uuid = uuidNormal(e);
@@ -58,11 +58,17 @@ function aufnehmen(eingang, liste) {
     }
     if (!e || typeof e !== "object" || e.aktiv === false || e.active === false) continue;
     const uuid = uuidNormal(e.uuid), nummer = String(e.discord ?? e.id ?? "");
-    if (/^\d{17,20}$/.test(nummer)) ids.add(nummer);
+    if (/^\d{17,20}$/.test(nummer)) {
+      ids.add(nummer);
+      discordNamen.set(nummer, text(e.username, 40) || text(e.name, 40));
+    }
     if (uuidGut(uuid)) {
       uuids.add(uuid);
       const person = { name: text(e.mc, 16) || text(e.name, 32), discordName: text(e.username, 40) };
       personen.set(uuid, person);
+      const sichtbare = new Map([["admin", "Admin"], ["mod", "Moderator"], ["support", "Support"], ["dev", "Entwicklung"], ["member", "Mitglied"]]);
+      const gruppen = Array.isArray(e.rollen) ? e.rollen : [e.group];
+      rollen.set(uuid, [...sichtbare].filter(([g]) => gruppen.includes(g)).map(([, name]) => name));
       if (["admin", "mod", "support"].includes(e.group) && !e.unsicher) stab.add(uuid);
       if (/^\d{17,20}$/.test(nummer)) discord.set(nummer, uuid);
     }
@@ -72,12 +78,12 @@ function aufnehmen(eingang, liste) {
       if (!uuidGut(uuid)) nurName.add(String(feld).toLowerCase());
     }
   }
-  return { uuids, namen, nurName, discord, personen, ids, stab };
+  return { uuids, namen, nurName, discord, personen, ids, stab, discordNamen, rollen };
 }
 
-async function holen(quelle) {
+async function holen(quelle, manuell = false) {
   const jetzt = Date.now(), alt = cache.get(quelle);
-  if (alt?.liste && jetzt - alt.zeit < FRISCH_MS) return alt.liste;
+  if (alt?.liste && jetzt - alt.zeit < (manuell ? 15_000 : FRISCH_MS)) return alt.liste;
   // Nach einem Fehler nicht bei jeder Nachricht neu fragen (bis zu 8 s je Versuch). Und waehrend einer fragt, nehmen die anderen die alte Liste.
   if (alt?.pause > jetzt) return alt.liste && jetzt - alt.zeit < ALT_MS ? alt.liste : null;
   if (alt?.liste && jetzt - alt.zeit < ALT_MS) cache.set(quelle, { ...alt, pause: jetzt + PAUSE_MS });
@@ -102,14 +108,14 @@ async function holen(quelle) {
 }
 
 /** Die Mitgliederliste der Karte, oder null, wenn sie nicht feststeht. */
-export async function mitglieder(env, karte) {
+export async function mitglieder(env, karte, manuell = false) {
   const cfg = konfiguration(env, karte);
   if (!cfg) return null;
   const eintraege = [];
   for (const feld of [cfg.uuids, cfg.namen, cfg.members, cfg.mitglieder]) if (Array.isArray(feld)) eintraege.push(...feld);
   const direkt = eintraege.length ? aufnehmen(eintraege) : null;
   if (direkt) return direkt;
-  return typeof cfg.quelle === "string" && cfg.quelle.length <= 300 ? holen(cfg.quelle) : null;
+  return typeof cfg.quelle === "string" && cfg.quelle.length <= 300 ? holen(cfg.quelle, manuell) : null;
 }
 
 /** Nur eine oeffentlich lesbare Liste ("quelle"): Direkt eingetragene Mitglieder bleiben privat (spielersuche.js). */

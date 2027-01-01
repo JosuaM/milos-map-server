@@ -58,6 +58,21 @@ export function sieht(a, o, { moderation = false, jetzt = Date.now(), board = nu
   return a.rolle === "webleser" && a.voll === true && !NUR_MITGLIEDER.includes(o.typ);
 }
 
+// Alte Namenslisten verleihen keine Rechte. Entscheidend ist die UUID in der gespeicherten Liste.
+function darfMitbearbeiten(a, o, daten) {
+  const leute = o?.daten.mitglieder;
+  if (!a.uuid || !Array.isArray(leute) || !leute.some((p) => p.id === a.uuid)) return false;
+  if (daten?.sichtbarkeit !== undefined && daten.sichtbarkeit !== o.sichtbarkeit) return false;
+  if (daten?.set !== undefined && daten.set !== o.daten.set) return false;
+  if (daten?.zugewiesen !== undefined || daten?.besitzer !== undefined) return false;
+  if (daten?.mitglieder === undefined) return true;
+  return Array.isArray(daten.mitglieder) && daten.mitglieder.length === leute.length &&
+    leute.every((p, i) => {
+      const neu = daten.mitglieder[i];
+      return neu?.id === p.id && neu.name === p.name && (neu.rolle ?? "mitglied") === (p.rolle ?? "mitglied");
+    });
+}
+
 // Darf der Akteur diese Aktion ausfuehren? o: das vorhandene Objekt (ausser beim Anlegen), daten: die Eingabe.
 export function darf(a, aktion, typ, o = null, daten = null) {
   // Oeffentliche, Webleser und Dienste schreiben nie; Dienste haben ihren eigenen, engen Eingang (dienst.js). Einzige Ausnahme:
@@ -68,8 +83,10 @@ export function darf(a, aktion, typ, o = null, daten = null) {
   if (!istMitglied(a) && !planer) return false;
   const eigen = !!o && !!a.uuid && o.erstelltVon?.art === "minecraft" && o.erstelltVon.id === a.uuid;
   switch (typ) {
-    case "waypoint_set":
     case "waypoint":
+      return istTeam(a) ? ["anlegen", "aendern", "loeschen"].includes(aktion) :
+        aktion === "aendern" && darfMitbearbeiten(a, o, daten);
+    case "waypoint_set":
     case "event":
     case "zone":
     case "notice":
@@ -103,7 +120,7 @@ export function darf(a, aktion, typ, o = null, daten = null) {
     case "board":
       if (aktion === "anlegen") return !!a.uuid;
       return ["einladen", "ausladen", "loeschen"].includes(aktion) && leitet(a, o);
-    // Gebiete legt jedes Mitglied an. Wem es zugewiesen ist, der aendert nur die Form; zuweisen darf nur das Team.
+    // Gebiete legt jedes Mitglied an. Alte Zuweisungen berechtigen weiterhin nur zur Formaenderung.
     // Dorfplan-Objekte pflegen Team und Helfer, Projektflaechen nur das Team (loeschen nur der Betreiber).
     case "area": {
       const gruppe = gebiet;
@@ -113,13 +130,14 @@ export function darf(a, aktion, typ, o = null, daten = null) {
       if (aktion === "loeschen") return istTeam(a) || pflegt;
       if (aktion !== "aendern") return false;
       if (istTeam(a)) return true;
+      if (gruppe === "flaeche" && !eigen && darfMitbearbeiten(a, o, daten)) return true;
       if (daten?.zugewiesen !== undefined) return false;
       if (pflegt) return true;
       return !!a.uuid && o.daten.zugewiesen?.id === a.uuid && Object.keys(daten || {}).every((k) => k === "ringe");
     }
     case "foto":
       if (aktion === "anlegen") return !!a.uuid;
-      if (aktion === "aendern") return istTeam(a);
+      if (aktion === "aendern") return istTeam(a) || (eigen && Object.keys(daten || {}).every((k) => k === "set"));
       return aktion === "loeschen" && (istTeam(a) || eigen);
     // Beobachtungen aus der Mod. Wegnehmen (nicht mehr verfolgen) darf nur der Besitzer.
     case "behaelter":

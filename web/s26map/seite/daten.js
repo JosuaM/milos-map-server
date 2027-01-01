@@ -27,7 +27,8 @@ const markerLayerGroup = L.layerGroup().addTo(map);
 const spielerEbene = S26Karte.spieler(map, () => (ansicht && !(version && !version.current) ? { meta: shownMeta(), nether: inNether, dimension: currentDimension() } : null));
 const areaLayerGroup = L.layerGroup().addTo(map);
 let markersVisible = !EINGEBETTET;
-let areasVisible = !EINGEBETTET;
+// Auch im Rahmen sind frisch geteilte Bereiche direkt zu sehen.
+let areasVisible = true;
 // Schalter oben in der Mitgliederliste: Mitglieder-Inseln und andere Icons (Dorf, Schloss, Farmen ...) getrennt
 const markerGroups = { inseln: L.layerGroup(), icons: L.layerGroup() };
 let markerShow = { inseln: true, icons: true };

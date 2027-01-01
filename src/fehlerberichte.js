@@ -62,13 +62,15 @@ export function diagnosePruefen(eingabe) {
   }
   if (eingabe.umgebung && typeof eingabe.umgebung === "object") {
     const u = {};
-    for (const name of ["os", "java", "speicher", "grafik"]) {
+    for (const name of ["os", "java", "speicher", "grafik", "prozessor", "fps", "sichtweite", "aufloesung", "speicherAktuell"]) {
       const wert = text(eingabe.umgebung[name], 120);
       if (wert !== undefined) u[name] = wert;
     }
     aus.umgebung = u;
   }
   setze("einstellungen", text(eingabe.einstellungen, BERICHT.einstellungen));
+  setze("messwerte", text(eingabe.messwerte, 8192));
+  setze("absturz", text(eingabe.absturz, 32768));
   setze("notiz", text(eingabe.notiz, BERICHT.notiz));
   setze("log", text(eingabe.log, BERICHT.log, true));
   return aus;

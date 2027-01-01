@@ -77,8 +77,8 @@ export class Kanal {
     return this.geheim;
   }
 
-  async listeHolen() {
-    this.liste = await mitglieder(this.k.env, this.name);
+  async listeHolen(manuell = false) {
+    this.liste = await mitglieder(this.k.env, this.name, manuell);
     return this.liste;
   }
 
@@ -103,7 +103,7 @@ export class Kanal {
 
   // Was der Server kann: Die Mod zeigt nur, was hier steht.
   funktionen(a) {
-    return ["aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", "gebiete", "gebietssets", "behaelter", "loeschmodus", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder"];
+    return ["aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", "gebiete", "gebietssets", "behaelter", "loeschmodus", ...(this.objekte.direkt(a) ? ["fotos_direkt"] : []), "wegpunktbilder", "spielerrollen", "objektsets"];
   }
 
   // Ein Spieler dieser Karte (als Empfaenger einer Nachricht oder zum Anzeigen), sonst null.
@@ -128,7 +128,28 @@ export class Kanal {
     return verw.v.mitglieder?.[uuid]?.discord ? null : uuid;
   }
   discordName(uuid) {
-    return this.k.verw.v.mitglieder?.[uuid]?.discordName || this.liste?.personen?.get(uuid)?.discordName || "";
+    const m = this.k.verw.v.mitglieder?.[uuid];
+    if (m?.discord) return m.discordName || (this.liste?.discord.get(m.discord) === uuid ? this.liste.personen.get(uuid)?.discordName : "") || "";
+    return m?.discordName || this.liste?.personen?.get(uuid)?.discordName || "";
+  }
+
+  // Nur eine eindeutige Verbindung ist ein Ziel. Keine Zuordnung anhand von Anzeigenamen.
+  discordId(uuid) {
+    const fest = this.k.verw.v.mitglieder?.[uuid];
+    if (fest?.discord) return this.spielerZu(fest.discord) === uuid ? fest.discord : "";
+    const ids = [...(this.liste?.discord || [])].filter(([, u]) => u === uuid);
+    if (ids.length !== 1) return "";
+    const id = ids[0][0];
+    return Object.entries(this.k.verw.v.mitglieder || {}).some(([u, m]) => u !== uuid && m.discord === id) ? "" : id;
+  }
+
+  discordVorschlaege() {
+    const namen = new Map(this.liste?.discordNamen);
+    for (const [discord, e] of Object.entries(this.k.verw.v.webleser || {})) {
+      if (e.status !== "abgelehnt" && !namen.has(discord)) namen.set(discord, e.name);
+    }
+    for (const m of Object.values(this.k.verw.v.mitglieder || {})) if (m.discord && m.discordName) namen.set(m.discord, m.discordName);
+    return [...namen].map(([discord, discordName]) => ({ discord, discordName: discordName || "" }));
   }
 
   // Alle, die man auf dieser Karte kennt (eigene Liste und wer schon gesendet hat), fuer Suche und Postfach-Empfaenger.
@@ -146,10 +167,13 @@ export class Kanal {
     const aus = [];
     for (const uuid of new Set([...clan, ...Object.keys(verw.p.spieler)])) {
       if (verw.gesperrt(uuid)) continue;
-      const name = verw.p.spieler[uuid]?.name || v.mitglieder?.[uuid]?.name || liste?.personen?.get(uuid)?.name || v.team?.[uuid] || v.helfer?.[uuid];
+      const name = v.mitglieder?.[uuid]?.name || liste?.personen?.get(uuid)?.name || verw.p.spieler[uuid]?.name || v.team?.[uuid] || v.helfer?.[uuid] || (team && clan.has(uuid) ? uuid.slice(0, 8) : "");
       if (!name) continue;
       const e = { uuid, name, clan: clan.has(uuid), online: online.has(uuid) };
+      const rollen = liste?.rollen?.get(uuid);
+      if (rollen?.length) e.rollen = rollen;
       if (team) {
+        if (e.clan) e.rolle = verw.rolle(uuid) || (Object.hasOwn(v.helfer || {}, uuid) ? "helfer" : "mitglied");
         const id = v.mitglieder?.[uuid]?.discord || discord.get(uuid), discordName = this.discordName(uuid), basis = v.mitglieder?.[uuid]?.basis;
         Object.assign(e, id ? { discord: id } : {}, discordName ? { discordName } : {}, basis ? { basis } : {});
       }
@@ -550,9 +574,10 @@ export class Kanal {
     const wer = { art: "dienst", name: zeile(String(t.name || "Dienst").slice(0, 40), 40) };
     const ereignisse = [];
     await this.listeHolen();
+    const mitId = m?.discordId === true;
     const faellig = () => this.ablage.lebende("inbox").filter((n) => !n.daten.gelesenAm && !n.daten.discordWeitergeleitetAm && !n.daten.verborgenEmpfaengerAm
       && !this.ablage.stumm(n.daten.empfaenger.id).includes(n.daten.sender.id)
-      && Date.parse(n.erstelltAm) <= jetzt - KANAL.weiterleitenNachMs && this.discordName(n.daten.empfaenger.id));
+      && Date.parse(n.erstelltAm) <= jetzt - KANAL.weiterleitenNachMs && (mitId ? this.discordId(n.daten.empfaenger.id) : this.discordName(n.daten.empfaenger.id)));
     let daten = null;
     try {
       if (m?.was === "ankuendigung") {
@@ -567,7 +592,9 @@ export class Kanal {
         }, sichtbarkeit, null, wer, ereignisse);
         daten = { ok: true, id: o.id };
       } else if (m?.was === "faellige") {
-        daten = { ok: true, nachrichten: faellig().slice(0, 20).map((n) => ({ id: n.id, discordName: this.discordName(n.daten.empfaenger.id), an: n.daten.empfaenger.name, von: n.daten.sender.name, text: n.daten.text, gesendet: n.erstelltAm })) };
+        daten = { ok: true, nachrichten: faellig().slice(0, 20).map((n) => ({ id: n.id, discordName: this.discordName(n.daten.empfaenger.id),
+          ...(mitId ? { discordId: this.discordId(n.daten.empfaenger.id) } : {}),
+          an: n.daten.empfaenger.name, von: n.daten.sender.name, text: n.daten.text, gesendet: n.erstelltAm })) };
         if (daten.nachrichten.length) this.ablage.audit("dienst.faellige", wer, { anzahl: daten.nachrichten.length }, jetzt);
       } else if (m?.was === "weitergeleitet" && Array.isArray(m.ids)) {
         const ids = new Set(m.ids.slice(0, 20));

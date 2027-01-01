@@ -11,7 +11,7 @@ export const beitretenMethoden = {
   // Mitglied zum automatischen Beitritt: laut Liste (UUID), vom Team eingetragen, oder unter dem Namen schon frueher
   // aufgenommen. Die offene Testkarte prueft ohnehin keine Ausweise.
   async mitgliedErlaubt(karte, art, uuid, name) {
-    return Object.hasOwn(this.verw.v.mitglieder || {}, uuid) ||
+    return !!this.verw.rolle(uuid) || Object.hasOwn(this.verw.v.helfer || {}, uuid) || Object.hasOwn(this.verw.v.mitglieder || {}, uuid) ||
       istMitglied(this.env, karte, uuid, name, (u) => art === "offen" || this.verw.hatZugang(u));
   },
 
@@ -39,7 +39,10 @@ export const beitretenMethoden = {
       server: [...new Set((w.server && w.server.length ? w.server : w.adressen) || [])],
       ips: w.ips || [],
     })).filter((w) => w.server.length || w.ips.length);
-    return antwort({ karte, welten, mitglieder: await fingerabdruecke(listeMitglieder), ...mehr });
+    const eigene = this.verw.v;
+    const uuids = new Set([...listeMitglieder.uuids, ...Object.keys(eigene.mitglieder || {}), ...Object.keys(eigene.team || {}),
+      ...Object.keys(eigene.helfer || {}), ...(eigene.besitzer ? [eigene.besitzer] : [])]);
+    return antwort({ karte, welten, mitglieder: await fingerabdruecke({ ...listeMitglieder, uuids }), ...mehr });
   },
 
   // Automatischer Beitritt: GET gibt eine Zufallszahl, POST den dazu unterschriebenen Mojang-Ausweis. Nur fuer Mitglieder,

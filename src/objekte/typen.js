@@ -80,7 +80,8 @@ const personen = (v) => {
   const aus = new Map();
   for (const p of v) {
     const id = uuid(p?.id);
-    aus.set(id, { id, name: zeile(p?.name, 32, true, "Name") });
+    const rolle = p.rolle === undefined ? undefined : wahl(p.rolle, ["besitzer", "mitglied"], "Rolle");
+    aus.set(id, { id, name: zeile(p?.name, 32, true, "Name"), ...(rolle ? { rolle } : {}) });
   }
   return [...aus.values()];
 };
@@ -206,6 +207,7 @@ const FELDER = {
     text: (v) => absatz(v, GRENZEN.inbox.textHart, true),
   },
   drawing: {
+    set: (v) => (v == null || v === "" ? "" : kennung(v, "Set")),
     form: (v) => wahl(v, ["freihand", "linie", "rechteck"], "Form"),
     farbe: (v) => farbe(v) ?? falsch("Farbe"),
     breite: (v) => (Number.isInteger(v) && v >= 1 && v <= 32 ? v : falsch("Breite")),
@@ -217,6 +219,7 @@ const FELDER = {
     name: (v) => zeile(v, 40, true, "Name"),
   },
   foto: {
+    set: (v) => (v == null || v === "" ? "" : kennung(v, "Set")),
     blob: (v) => kennung(v, "Bild"),
     richtung: (v) => (Number.isFinite(v) && v >= 0 && v < 360 ? Math.round(v) % 360 : falsch("Richtung")),
     neigung: (v) => (Number.isFinite(v) && v >= -90 && v <= 90 ? Math.round(v) : falsch("Neigung")),

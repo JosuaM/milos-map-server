@@ -435,6 +435,7 @@ export class Objekte {
       }
       case "drawing": {
         o.welt = this.welt(daten.welt, true);
+        this.setGibt(felder.set, o.welt, a);
         o.dimension = dimension(daten.dimension);
         this.grenze(lebende.length, GRENZEN.drawing.karte, "Zeichnungen je Karte");
         this.grenze(lebende.filter((d) => d.erstelltVon.id === a.uuid).length, GRENZEN.drawing.ersteller, "Zeichnungen je Ersteller");
@@ -474,12 +475,13 @@ export class Objekte {
           if (!b || b.geloescht || !(istTeam(a) || imBoard(a, b))) throw new Fehler("nicht_gefunden", "Gruppe");
         }
         felder.zugewiesen = this.zugewiesen(felder.zugewiesen);
-        this.setGibt(felder.set, o.welt);
+        this.setGibt(felder.set, o.welt, a);
         this.gebietRichten(o, felder.ringe);
         break;
       }
       case "foto": {
         o.welt = this.welt(daten.welt, true);
+        this.setGibt(felder.set, o.welt, a);
         o.dimension = dimension(daten.dimension);
         o.ort = ort(daten.ort);
         this.grenze(lebende.length, GRENZEN.foto.karte, "Fotos je Karte");
@@ -591,18 +593,18 @@ export class Objekte {
     if (!p) throw new Fehler("nicht_gefunden", "Spieler");
     return { id: p.id, name: p.name };
   }
-  setGibt(id, welt) {
+  setGibt(id, welt, a) {
     if (!id) return;
     const set = this.ablage.holen("waypoint_set", id);
-    if (!set || set.geloescht || set.welt !== welt) throw new Fehler("nicht_gefunden", "Set");
+    if (!set || set.geloescht || set.welt !== welt || !this.sieht(a, set, { jetzt: this.jetzt() })) throw new Fehler("nicht_gefunden", "Set");
   }
   // Ein Set geht: Seine Gebiete bleiben, ohne Set. Wer keine eigene Farbe hat, behaelt die bisherige des Sets.
   setLoesen(set, wer, ereignisse) {
     const zeit = new Date(this.jetzt()).toISOString();
-    for (const g of [...this.ablage.lebende("area")]) {
+    for (const g of [...this.ablage.lebende("area"), ...this.ablage.lebende("drawing"), ...this.ablage.lebende("foto")]) {
       if (g.daten.set !== set.id) continue;
       const { set: weg, ...daten } = g.daten;
-      if (!daten.farbe && artGruppe(daten.art, daten.plan) === "flaeche") daten.farbe = set.daten.farbe || "#ffaa00";
+      if (g.typ === "area" && !daten.farbe && artGruppe(daten.art, daten.plan) === "flaeche") daten.farbe = set.daten.farbe || "#ffaa00";
       this.speichern({ ...g, daten, rev: g.rev + 1, geaendertVon: wer, geaendertAm: zeit }, "aendern", wer, ereignisse, g);
     }
   }
@@ -775,6 +777,7 @@ export class Objekte {
     const NEHMBAR = { waypoint: ["icon", "farbe"], waypoint_set: ["farbe", "linienart", "staerke"], area: ["farbe"] };
     const weg = (NEHMBAR[typ] || []).filter((n) => daten?.[n] === null);
     const felder = felderPruefen(typ, weg.length ? Object.fromEntries(Object.entries(daten).filter(([n]) => !weg.includes(n))) : daten, false);
+    if (["drawing", "foto", "area"].includes(typ)) this.setGibt(felder.set, neu.welt, a);
     Object.assign(neu.daten, felder);
     for (const n of weg) delete neu.daten[n];
     if (daten.sichtbarkeit !== undefined && typ !== "waypoint") neu.sichtbarkeit = this.sichtbarkeit(typ, daten.sichtbarkeit);
@@ -829,7 +832,6 @@ export class Objekte {
       case "area": {
         if (artGruppe(neu.daten.art, neu.daten.plan) !== artGruppe(alt.daten.art, alt.daten.plan)) throw new Fehler("ungueltig", "Art ist fest");
         if (felder.zugewiesen !== undefined) neu.daten.zugewiesen = this.zugewiesen(felder.zugewiesen);
-        this.setGibt(felder.set, neu.welt);
         const ringeNeu = felder.ringe ?? alt.daten.p?.map(entpackenPunkte) ?? null;
         delete neu.daten.p;
         this.gebietRichten(neu, ringeNeu);
