@@ -15,7 +15,7 @@
   // Ragt im Bild etwas weit auf oder geht es tief hinunter, steigt die Kamera (bei gleichem Ausschnitt, wie mit laengerer Brennweite):
   // Hohes nimmt dann hoechstens etwa HOCH ihrer Hoehe ein, Tiefes TIEF. Sonst zerrt eine Klippe oder ein Loch das ganze Bild.
   const HOCH = 0.36, TIEF = 0.8;
-  const PFLANZEN_BIS = 12, PFLANZEN_WEG = 24;   // Punkte je Block: dazwischen verschwindet das Bild der Pflanzen von oben (saeulen.js, FERN)
+  const PFLANZEN_BIS = 7, PFLANZEN_WEG = 14;   // Punkte je Block: dazwischen verschwindet das Bild der Pflanzen von oben (saeulen.js, FERN)
   const weich = (v) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
   // hoehe: Hoehe des Bildes in Bloecken; hoch, tief: wie weit es im Bild ueber die Ebene hinauf und unter sie hinab geht. Zurueck: 1 / Kamerahoehe.
   const kippung = (punkte, halbeDiagonale, hoehe, hoch = 0, tief = 0) => {
